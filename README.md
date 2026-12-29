@@ -71,7 +71,7 @@ Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](
 | --- | --- | --- |
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | |
 | `DB_TYPE` | `mysql` | `mysql`, `postgres` oder `sqlite` |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL. `DB_HOST` darf den Port enthalten (`10.0.0.5:3306`), wie Plesk ihn anzeigt. |
 | `DB_FILE` | `tarno-link.db` | für SQLite |
 | `DATABASE_URL` | – | statt der `DB_…`-Einstellungen: `mysql://…`, `postgres://…` oder `sqlite:Pfad` |
 | `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
@@ -94,11 +94,19 @@ Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen
 | --- | --- |
 | `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Zugang zur MySQL-Datenbank |
 | oder `DB_TYPE`, `DB_FILE` | `sqlite` und `../tarno-data/tarno-link.db` |
-| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar. Den Ordner vorher anlegen |
+| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar |
 | `CLIENT_IP_HEADER` | `!~passenger-client-address`, damit die Limits je Adresse greifen |
 | `ANDROID_FINGERPRINTS` | nur für Passkeys in der Android-App, siehe oben |
 
-Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich daneben, damit niemand die Dateien abrufen kann. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
+Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich außerhalb, damit niemand die Dateien abrufen kann. Ist der Anwendungsstamm ein Unterordner von `httpdocs`, zum Beispiel `httpdocs/example.org`, müssen sie mit `../../` beginnen. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
+
+**Updates per GitHub Actions:** Einmal eingerichtet, kommt jeder Stand von `main`, der die Tests besteht, per FTP auf den Server, und die App startet neu. *Actions → CI → Run workflow* macht dasselbe von Hand. Dafür in den Einstellungen des Repositorys eintragen, am besten in der Umgebung `production`, beschränkt auf den Branch `main`:
+
+- Secrets `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD` und `FTP_REMOTE_DIR` (der Anwendungsstamm, vom Startordner des FTP-Zugangs aus, z. B. `httpdocs`). Nicht als Variablen, denn die stehen in den öffentlichen Protokollen.
+- Variable `APP_URL` (z. B. `https://example.org`), um danach zu prüfen, ob der Server antwortet
+- bei Bedarf die Variablen `FTP_PORT`, `FTP_REMOTE_FILE` (andere Startdatei), `FTP_VERIFY_CERT=false` (selbst signiertes Zertifikat) und `FTP_INSECURE=true` (FTP ohne TLS)
+
+Der vorige Server bleibt als `tarno-link-server.cjs.prev` daneben liegen.
 
 ## Entwicklung
 
