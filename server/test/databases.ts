@@ -5,6 +5,7 @@ import { Database } from '../src/db.ts';
  * Datenbanken für die Tests. SQLite läuft immer mit, die anderen nur, wenn eine
  * Test-Datenbank angegeben ist:
  *   TEST_DATABASE_URLS="mysql://… postgres://…" npm test
+ * Die Testdateien laufen nacheinander, weil sie sich diese Datenbanken teilen.
  */
 export const databases = ['sqlite::memory:', ...(process.env['TEST_DATABASE_URLS'] ?? '').split(' ')]
   .filter((url) => url !== '')

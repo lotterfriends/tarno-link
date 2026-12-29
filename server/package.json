@@ -16,7 +16,7 @@
     "keygen": "node src/main.ts keygen",
     "build": "node build.mjs",
     "typecheck": "tsc",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.1",
