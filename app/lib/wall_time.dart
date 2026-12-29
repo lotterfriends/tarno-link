@@ -19,6 +19,9 @@ DateTime today() => dayOf(DateTime.now());
 DateTime addDays(DateTime t, int days) =>
     DateTime.utc(t.year, t.month, t.day + days, t.hour, t.minute);
 
+/// Montag der Woche von [day].
+DateTime mondayOf(DateTime day) => addDays(dayOf(day), 1 - day.weekday);
+
 String _two(int n) => n.toString().padLeft(2, '0');
 
 String formatDay(DateTime t) =>

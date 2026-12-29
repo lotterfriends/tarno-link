@@ -10,11 +10,17 @@ import '../widgets/common.dart';
 
 /// Liste anlegen oder ändern.
 class ListEditor extends StatefulWidget {
-  const ListEditor({super.key, this.list, this.categoryId, this.childId});
+  const ListEditor(
+      {super.key,
+      this.list,
+      this.newListId,
+      this.categoryId,
+      this.childId});
 
   final PlannerList? list;
 
   /// Vorgaben für neue Listen.
+  final String? newListId;
   final String? categoryId;
   final String? childId;
 
@@ -44,7 +50,7 @@ class _ListEditorState extends State<ListEditor> {
       return false;
     }
     await context.read<AppState>().put(PlannerList(
-          id: _old?.id ?? newId(),
+          id: _old?.id ?? widget.newListId ?? newId(),
           sort: _old?.sort ?? newSort(),
           name: name,
           icon: _icon,

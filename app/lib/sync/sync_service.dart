@@ -194,6 +194,9 @@ class SyncService extends ChangeNotifier {
 
   static const _maxPerPush = 200;
 
+  /// Der Server trennt bei Nachrichten über 4 MB (MAX_MESSAGE_BYTES).
+  static const _maxPushBytes = 2 * 1024 * 1024;
+
   /// Ohne Daten vom Server wird nach dieser Zeit ein PING gesendet …
   static const _pingAfter = Duration(seconds: 10);
 
@@ -262,7 +265,9 @@ class SyncService extends ChangeNotifier {
         ? 'eine Notiz'
         : names.any((n) => n.startsWith('k:'))
             ? 'ein Kind (Bild)'
-            : 'ein Eintrag';
+            : names.any((n) => n.startsWith('r:'))
+                ? 'ein Rezept'
+                : 'ein Eintrag';
     return 'Mindestens $what ist zu groß für die Synchronisation und wird '
         'nicht übertragen. Bitte den Inhalt kürzen.';
   }
@@ -1083,8 +1088,9 @@ class SyncService extends ChangeNotifier {
     final wire = <WireRecord>[];
     final sent = <(String, int)>[];
     final tooLarge = <String>[];
+    var bytes = 0;
     for (final name in st.toPush) {
-      if (wire.length >= _maxPerPush) break;
+      if (wire.length >= _maxPerPush || bytes >= _maxPushBytes) break;
       final plain = utf8.encode(st.payload(name));
       // Der Server lehnt zu große Datensätze ab – und damit den ganzen PUSH.
       // Ein einzelner (z. B. eine sehr lange Notiz) würde so jede weitere
@@ -1093,6 +1099,7 @@ class SyncService extends ChangeNotifier {
         tooLarge.add(name);
         continue;
       }
+      bytes += plain.length;
       final key = await crypto.recordKey(name);
       wire.add(WireRecord(key, await crypto.encrypt(plain, key)));
       sent.add((name, st.records[name]!.modified));

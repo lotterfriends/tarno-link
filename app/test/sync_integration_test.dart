@@ -174,6 +174,27 @@ void main() {
 
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
+  test('Viele Bilder auf einmal passen nicht in eine Nachricht', () async {
+    final a = FakeDevice();
+    addTearDown(a.sync.dispose);
+    // Zusammen über den 4 MB, bei denen der Server trennt.
+    await a.edit((d) {
+      for (var i = 0; i < 110; i++) {
+        d.put(Recipe(id: 'r$i', sort: i, name: '$i', photo: 'A' * 40960));
+      }
+    });
+    await a.sync.enable(
+        url: url!, code: SyncCrypto.generateCode(), join: false);
+    await waitFor(
+        () =>
+            a.storage.state != null &&
+            SyncState.fromJson(
+                    jsonDecode(a.storage.state!) as Map<String, dynamic>)
+                .pending
+                .isEmpty,
+        'alles hochgeladen');
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
   test('Familie: gründen, Kind einladen, abhaken, Zugang verlieren', () async {
     final server = (url: url!, key: null);
     final suffix = DateTime.now().microsecondsSinceEpoch;

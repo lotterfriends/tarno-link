@@ -78,9 +78,14 @@ void main() {
     big.exif.imageIfd.make = 'Kamera';
     final photo = await preparePhoto(img.encodeJpg(big));
     final small = img.decodeJpg(base64Decode(photo!))!;
-    expect((small.width, small.height), (photoSize, photoSize));
+    expect((small.width, small.height), (childPhoto.width, childPhoto.height));
     expect(small.exif.imageIfd.make, isNull);
     expect(photo.length, lessThan(47 * 1024));
+    final wide = (await preparePhoto(img.encodeJpg(big), recipePhoto))!;
+    final wideJpg = img.decodeJpg(base64Decode(wide))!;
+    expect((wideJpg.width, wideJpg.height),
+        (recipePhoto.width, recipePhoto.height));
+    expect(base64Decode(wide).length, lessThanOrEqualTo(recipePhoto.maxBytes));
     expect(await preparePhoto(Uint8List.fromList([1, 2, 3])), isNull);
   }));
 }

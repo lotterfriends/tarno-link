@@ -10,6 +10,7 @@ import 'repository.dart';
 import 'screens/account_screens.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/children_screen.dart';
+import 'screens/cooking_screen.dart';
 import 'screens/lists_screen.dart';
 import 'screens/settings_screen.dart';
 import 'sync/hosting_server.dart';
@@ -81,11 +82,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Version, auf die schon hingewiesen wurde.
   String? _announced;
 
-  static const _settings = 3;
+  static const _settings = 4;
   static const _pages = <(IconData, IconData, String, Widget)>[
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
       CalendarScreen()),
     (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen()),
+    (Icons.restaurant_outlined, Icons.restaurant, 'Kochen', CookingScreen()),
     (Icons.child_care_outlined, Icons.child_care, 'Kinder', ChildrenScreen()),
     (Icons.settings_outlined, Icons.settings, 'Einstellungen',
       SettingsScreen()),
@@ -177,16 +179,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: wide
           ? null
           : ClickCursorArea(
-              child: NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: _go,
-                destinations: [
-                  for (final (i, (icon, active, label, _)) in _pages.indexed)
-                    NavigationDestination(
-                        icon: _icon(i, icon),
-                        selectedIcon: _icon(i, active),
-                        label: label),
-                ],
+              // Fünf Beschriftungen nebeneinander: nur so groß, wie es passt.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor:
+                    (MediaQuery.sizeOf(context).width / 360).clamp(1.0, 1.3),
+                child: NavigationBar(
+                  labelTextStyle: WidgetStatePropertyAll(Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(letterSpacing: 0)),
+                  selectedIndex: _index,
+                  onDestinationSelected: _go,
+                  destinations: [
+                    for (final (i, (icon, active, label, _)) in _pages.indexed)
+                      NavigationDestination(
+                          icon: _icon(i, icon),
+                          selectedIcon: _icon(i, active),
+                          label: label),
+                  ],
+                ),
               ),
             ),
     );

@@ -50,7 +50,26 @@ AppData fullData() => AppData()
   ..put(const Note(id: 'n', sort: 6, childId: 'k', title: 'Größe', text: '116'))
   ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'))
   ..put(const Member(
-      id: 'm2', sort: 8, name: 'Ben', childRole: true, removed: true));
+      id: 'm2', sort: 8, name: 'Ben', childRole: true, removed: true))
+  ..put(const Recipe(
+      id: 'r',
+      sort: 9,
+      name: 'Suppe',
+      servings: 2,
+      minutes: 30,
+      ingredients: ['1 l Brühe'],
+      steps: 'Kochen.',
+      source: 'https://rezepte.example/suppe',
+      photo: 'AAAA'))
+  ..put(Meal(
+      id: 'p',
+      sort: 10,
+      day: parseWall('2027-01-05'),
+      name: 'Suppe',
+      recipeId: 'r',
+      time: MealTime.lunch,
+      servings: 3,
+      shopped: true));
 
 SyncState state() =>
     SyncState(url: 'http://x', code: SyncCrypto.generateCode());
@@ -95,7 +114,10 @@ void main() {
 
   test('Alle Daten werden zu Datensätzen und zurück', () {
     final records = recordsOf(fullData());
-    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'p:l:frische milch'});
+    expect(records.keys, {
+      'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'c:p', //
+      'p:l:frische milch',
+    });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
     expect(recordsOf(copy), records);

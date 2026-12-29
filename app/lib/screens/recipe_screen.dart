@@ -1,0 +1,196 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../format.dart';
+import '../ingredients.dart';
+import '../models.dart';
+import '../wall_time.dart';
+import '../widgets/common.dart';
+import 'cooking_editors.dart';
+
+Future<void> openRecipe(BuildContext context, String id, {String? mealId}) =>
+    Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+            builder: (_) => RecipeScreen(recipeId: id, mealId: mealId)));
+
+/// Ein Rezept zum Kochen, umgerechnet auf die gewünschten Portionen.
+class RecipeScreen extends StatefulWidget {
+  const RecipeScreen({super.key, required this.recipeId, this.mealId});
+
+  final String recipeId;
+
+  /// Geöffnet aus dem Kochplan: Es gelten dessen Portionen.
+  final String? mealId;
+
+  @override
+  State<RecipeScreen> createState() => _RecipeScreenState();
+}
+
+class _RecipeScreenState extends State<RecipeScreen> {
+  int? _servings;
+
+  void _copySource(String source) {
+    Clipboard.setData(ClipboardData(text: source));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Link kopiert')));
+  }
+
+  Future<void> _shop(Recipe recipe, int servings, Meal? meal) async {
+    if (meal != null &&
+        meal.shopped &&
+        !await confirmDelete(context,
+            title: 'Noch einmal hinzufügen?',
+            text: 'Die Zutaten für dieses Gericht stehen schon auf der '
+                'Einkaufsliste. Die Mengen würden sich verdoppeln.',
+            action: 'Hinzufügen')) {
+      return;
+    }
+    if (!mounted) return;
+    await showEditor(
+        context,
+        ShoppingEditor(
+            lines: shoppingLines([(recipe, servings)]), meals: [?meal]));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context.watch<AppState>().data;
+    final recipe = data.recipe(widget.recipeId);
+    if (recipe == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(
+            child: EmptyHint(
+                icon: Icons.delete_outline,
+                text: 'Dieses Rezept gibt es nicht mehr.')),
+      );
+    }
+    final meal = data.meal(widget.mealId);
+    final servings = _servings ?? meal?.servings ?? recipe.servings;
+    final factor = servings / recipe.servings;
+    final theme = Theme.of(context);
+    final muted = TextStyle(color: theme.colorScheme.onSurfaceVariant);
+    final steps = [
+      for (final s in recipe.steps.split('\n'))
+        if (s.trim().isNotEmpty) s.trim(),
+    ];
+    var number = 0;
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: 'Rezept bearbeiten',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => showEditor(context, RecipeEditor(recipe: recipe)),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Narrow(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          children: [
+            if (recipe.photo != null)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: AspectRatio(
+                    aspectRatio: 3 / 2,
+                    child: RecipePhoto(recipe,
+                        width: double.infinity, height: double.infinity),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            Semantics(
+              header: true,
+              child: Text(recipe.name,
+                  style: theme.textTheme.headlineMedium
+                      ?.copyWith(color: theme.colorScheme.primary)),
+            ),
+            if (recipe.minutes != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(formatMinutes(recipe.minutes!), style: muted),
+              ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  icon: const Icon(Icons.event_outlined),
+                  label: const Text('Einplanen'),
+                  onPressed: () => showEditor(
+                      context,
+                      MealEditor(
+                          day: today(), recipe: recipe, servings: servings)),
+                ),
+                if (recipe.ingredients.isNotEmpty)
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.add_shopping_cart),
+                    label: const Text('Auf die Einkaufsliste'),
+                    onPressed: () => _shop(recipe, servings, meal),
+                  ),
+              ],
+            ),
+            if (recipe.ingredients.isNotEmpty) ...[
+              const SectionTitle('Zutaten'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ServingsStepper(
+                    value: servings,
+                    onChanged: (v) => setState(() => _servings = v)),
+              ),
+              for (final i in recipe.ingredients)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(4, isHeading(i) ? 12 : 4, 4, 4),
+                  child: Text(scaleIngredient(i, factor),
+                      style: isHeading(i)
+                          ? theme.textTheme.titleSmall
+                          : theme.textTheme.bodyLarge),
+                ),
+            ],
+            if (steps.isNotEmpty) const SectionTitle('Zubereitung'),
+            for (final s in steps)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                child: isHeading(s)
+                    ? Text(s, style: theme.textTheme.titleSmall)
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (steps.length > 1)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(minWidth: 32),
+                              child: Text('${++number}.',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                      color: theme.colorScheme.primary)),
+                            ),
+                          Expanded(
+                              child:
+                                  Text(s, style: theme.textTheme.bodyLarge)),
+                        ],
+                      ),
+              ),
+            if (recipe.source case final source?)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  leading: const Icon(Icons.link),
+                  title: Text(Uri.tryParse(source)?.host ?? source),
+                  subtitle: const Text('Tippen, um den Link zu kopieren'),
+                  onTap: () => _copySource(source),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -4,28 +4,34 @@ import 'dart:ui' as ui;
 
 import 'package:image/image.dart' as img;
 
-/// Kantenlänge der gespeicherten Bilder.
-const photoSize = 256;
+/// Format eines gespeicherten Bildes. Mit [maxBytes] als Obergrenze der
+/// JPEG-Datei bleibt der Eintrag verschlüsselt und base64-kodiert unter der
+/// Datensatzgröße des Servers (48 KB).
+typedef PhotoFormat = ({int width, int height, int maxBytes});
 
-/// Obergrenze der JPEG-Datei. Verschlüsselt und base64-kodiert bleibt das
-/// Kind damit unter der Datensatzgröße des Servers (48 KB).
-const _maxBytes = 30 * 1024;
+const childPhoto = (width: 256, height: 256, maxBytes: 30 * 1024);
 
-/// Schneidet ein Bild quadratisch zu und verkleinert es. Liefert ein JPEG als
+/// Klein, weil es viele Rezepte geben kann: Der Browser speichert höchstens
+/// etwa 5 MB, und jedes Bild liegt dort zweimal (Daten und Stand des Syncs).
+const recipePhoto = (width: 480, height: 320, maxBytes: 12 * 1024);
+
+/// Schneidet ein Bild auf [format] zu und verkleinert es. Liefert ein JPEG als
 /// base64 (ohne Metadaten wie den Aufnahmeort) oder `null`, wenn die Datei
 /// kein lesbares Bild ist.
 ///
 /// Lesen und verkleinern übernimmt das System: Das geht auch im Browser
 /// schnell, dreht Handyfotos richtig und kennt dessen Bildformate.
-Future<String?> preparePhoto(Uint8List file) async {
+Future<String?> preparePhoto(Uint8List file,
+    [PhotoFormat format = childPhoto]) async {
+  final (:width, :height, :maxBytes) = format;
   final ui.Image source;
   try {
     final buffer = await ui.ImmutableBuffer.fromUint8List(file);
     final codec = await ui.instantiateImageCodecWithSize(
       buffer,
-      getTargetSize: (w, h) => w < h
-          ? ui.TargetImageSize(width: photoSize)
-          : ui.TargetImageSize(height: photoSize),
+      getTargetSize: (w, h) => w * height < h * width
+          ? ui.TargetImageSize(width: width)
+          : ui.TargetImageSize(height: height),
     );
     source = (await codec.getNextFrame()).image;
     codec.dispose();
@@ -34,29 +40,28 @@ Future<String?> preparePhoto(Uint8List file) async {
   }
 
   // Mitte ausschneiden, Durchsichtiges auf Weiß.
-  const size = photoSize + 0.0;
   final recorder = ui.PictureRecorder();
   ui.Canvas(recorder)
     ..drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src)
     ..drawImage(
         source,
-        ui.Offset((size - source.width) / 2, (size - source.height) / 2),
+        ui.Offset((width - source.width) / 2, (height - source.height) / 2),
         ui.Paint());
   final picture = recorder.endRecording();
-  final square = await picture.toImage(photoSize, photoSize);
-  final pixels = await square.toByteData();
+  final cut = await picture.toImage(width, height);
+  final pixels = await cut.toByteData();
   source.dispose();
   picture.dispose();
-  square.dispose();
+  cut.dispose();
   if (pixels == null) return null;
 
   final image = img.Image.fromBytes(
-      width: photoSize,
-      height: photoSize,
+      width: width,
+      height: height,
       bytes: pixels.buffer,
       numChannels: 4);
   var jpg = img.encodeJpg(image, quality: 85);
-  for (var quality = 70; jpg.length > _maxBytes && quality > 0; quality -= 15) {
+  for (var quality = 70; jpg.length > maxBytes && quality > 0; quality -= 15) {
     jpg = img.encodeJpg(image, quality: quality);
   }
   return base64Encode(jpg);
