@@ -18,6 +18,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
 - **Kinder** mit Name, Bild und Farbe. Jedes Kind hat eigene Termine, Listen und Notizen.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
+- **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen.
 
 ## Familie und Konten
@@ -109,3 +110,16 @@ cd app && flutter run -d chrome                                  # Server von Ha
 Tests: `npm run typecheck && npm test` im Server, `flutter analyze && flutter test` in der App. Die Servertests laufen mit SQLite, mit `TEST_DATABASE_URLS="mysql://… postgres://…"` auch gegen andere Datenbanken. Der Test des Abgleichs braucht einen laufenden Server, siehe [`app/test/sync_integration_test.dart`](app/test/sync_integration_test.dart).
 
 **Android:** `flutter build apk --release`. Ohne `app/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) wird mit dem Debug-Schlüssel signiert. Eine so signierte App lässt sich später nicht durch eine richtig signierte aktualisieren.
+
+## Neue Version veröffentlichen
+
+`version` in `app/pubspec.yaml` erhöhen und nach `main` übernehmen. Die CI legt dann ein GitHub-Release mit APK und Serverdatei an. Die Android-App sucht dort höchstens alle 12 Stunden oder von Hand (*Einstellungen → Über*), prüft das APK mit der SHA-256 von GitHub und installiert es nach Bestätigung. Die Webapp kommt mit dem Server.
+
+Dafür braucht das Repository zwei Secrets (*Settings → Secrets and variables → Actions*), sonst entsteht kein Release:
+
+| Secret | Inhalt |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Keystore (PKCS12, Alias `tarnolink`), Base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | sein Passwort |
+
+Android nimmt ein Update nur an, wenn es mit demselben Schlüssel signiert ist. Geht er verloren, müssen alle die App neu installieren.

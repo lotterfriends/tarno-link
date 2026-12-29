@@ -64,6 +64,8 @@ flutter {
 }
 
 dependencies {
+    // FileProvider (AppUpdate.kt)
+    implementation("androidx.core:core-ktx:1.13.1")
     // Abgleich im Hintergrund (BackgroundSync.kt)
     implementation("androidx.work:work-runtime:2.10.0")
     implementation("androidx.concurrent:concurrent-futures:1.2.0")

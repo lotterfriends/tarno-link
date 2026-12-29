@@ -14,6 +14,7 @@ import 'screens/lists_screen.dart';
 import 'screens/settings_screen.dart';
 import 'sync/hosting_server.dart';
 import 'theme.dart';
+import 'update/update_service.dart';
 import 'widgets/common.dart';
 
 Future<void> main() async {
@@ -28,6 +29,7 @@ Future<void> main() async {
   // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.
   await state.sync.start();
   unawaited(state.listenBackground());
+  unawaited(UpdateService.instance.start());
   runApp(TarnoLinkApp(state: state, invite: invite));
 }
 
@@ -74,7 +76,12 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
+  final _updates = UpdateService.instance;
 
+  /// Version, auf die schon hingewiesen wurde.
+  String? _announced;
+
+  static const _settings = 3;
   static const _pages = <(IconData, IconData, String, Widget)>[
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
       CalendarScreen()),
@@ -88,10 +95,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _updates.addListener(_announceUpdate);
   }
 
   @override
   void dispose() {
+    _updates.removeListener(_announceUpdate);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -101,11 +110,37 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final sync = context.read<AppState>().sync;
     if (state == AppLifecycleState.resumed) {
       sync.resume();
+      _announceUpdate();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       sync.pause();
     }
   }
+
+  /// Einmal je Version und nur, wenn jemand hinsieht; danach bleibt der Punkt
+  /// an „Einstellungen“.
+  void _announceUpdate() {
+    final version = _updates.available?.version;
+    if (version == null ||
+        version == _announced ||
+        _index == _settings ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _announced = version;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Version $version ist verfügbar'),
+      action: SnackBarAction(label: 'Ansehen', onPressed: () => _go(_settings)),
+    ));
+  }
+
+  /// Mit Punkt an „Einstellungen“, wenn es ein Update gibt.
+  Widget _icon(int i, IconData icon) => i != _settings
+      ? Icon(icon)
+      : ListenableBuilder(
+          listenable: _updates,
+          builder: (_, _) => Badge(
+              isLabelVisible: _updates.available != null, child: Icon(icon)));
 
   void _go(int i) => setState(() => _index = i);
 
@@ -127,10 +162,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     selectedIndex: _index,
                     onDestinationSelected: _go,
                     destinations: [
-                      for (final (icon, active, label, _) in _pages)
+                      for (final (i, (icon, active, label, _)) in _pages.indexed)
                         NavigationRailDestination(
-                            icon: Icon(icon),
-                            selectedIcon: Icon(active),
+                            icon: _icon(i, icon),
+                            selectedIcon: _icon(i, active),
                             label: Text(label)),
                     ],
                   ),
@@ -146,10 +181,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 selectedIndex: _index,
                 onDestinationSelected: _go,
                 destinations: [
-                  for (final (icon, active, label, _) in _pages)
+                  for (final (i, (icon, active, label, _)) in _pages.indexed)
                     NavigationDestination(
-                        icon: Icon(icon),
-                        selectedIcon: Icon(active),
+                        icon: _icon(i, icon),
+                        selectedIcon: _icon(i, active),
                         label: label),
                 ],
               ),

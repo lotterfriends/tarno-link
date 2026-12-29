@@ -3,12 +3,24 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Wenn jemand aus der Familie etwas abhakt (abschaltbar) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Updates ohne Play Store (AppUpdate.kt); das System fragt jedes Mal nach -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Keine Sicherung ins Google-Konto: Sie enthielte auch den Sync-Code. -->
     <application
         android:allowBackup="false"
         android:label="Tarno Link"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Gibt dem Paketinstaller das heruntergeladene APK zum Lesen frei -->
+        <provider
+            android:name=".UpdateFileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths"/>
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
-import '../widgets/common.dart';
 import '../widgets/account_tiles.dart';
+import '../widgets/common.dart';
+import '../widgets/update_tiles.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -39,11 +40,16 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SectionTitle('Über'),
             Card(
-              child: ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('Lizenzen'),
-                onTap: () =>
-                    showLicensePage(context: context, applicationName: 'Tarno Link'),
+              child: Column(
+                children: [
+                  const UpdateTiles(),
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: const Text('Lizenzen'),
+                    onTap: () => showLicensePage(
+                        context: context, applicationName: 'Tarno Link'),
+                  ),
+                ],
               ),
             ),
           ],

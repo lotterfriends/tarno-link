@@ -1,6 +1,6 @@
 {
   "name": "tarno-link-server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Ende-zu-Ende-verschlüsselter Sync-Server für Tarno Link",
   "private": true,
   "type": "module",

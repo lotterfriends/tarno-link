@@ -8,7 +8,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Auf main nicht: Dort entsteht das Release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -86,15 +87,73 @@ jobs:
 
   android:
     runs-on: ubuntu-24.04
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - run: flutter build apk --release
+      # Ohne die Secrets (z. B. bei Forks) mit einem Debug-Schlüssel signiert.
+      - name: Signatur einrichten
+        id: signing
+        working-directory: app/android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then exit 0; fi
+          umask 077
+          PASSWORD=$(printf '%s' "$PASSWORD" | tr -d '[:space:]')
+          printf '%s' "$KEYSTORE" | base64 -d -i > "$RUNNER_TEMP/release.p12"
+          printf '%s\n' "storeFile=$RUNNER_TEMP/release.p12" "storePassword=$PASSWORD" \
+            "keyAlias=tarnolink" "keyPassword=$PASSWORD" > key.properties
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      # Build-Nummer: Sekunden seit 2025. Android installiert nur höhere
+      # über eine vorhandene App.
+      - run: flutter build apk --release --build-number=$(( $(date -u +%s) - 1735689600 ))
         working-directory: app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
           path: app/build/app/outputs/flutter-apk/app-release.apk
+
+  # Ist die Version in app/pubspec.yaml neu, entsteht auf main das Release, aus
+  # dem sich die Android-App aktualisiert (app/lib/update/).
+  release:
+    needs: [server, app, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SIGNED: ${{ needs.android.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Neue Version?
+        id: version
+        run: |
+          version=$(sed -nE 's/^version: ([0-9.]+).*/\1/p' app/pubspec.yaml)
+          if gh api "repos/$GH_REPO/releases/tags/v$version" --silent 2>/dev/null; then
+            echo "Version $version ist schon veröffentlicht."
+          elif [ "$SIGNED" != true ]; then
+            echo "::warning title=Kein Release::Die Secrets ANDROID_KEYSTORE_BASE64 und ANDROID_KEYSTORE_PASSWORD fehlen (siehe README)."
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: steps.version.outputs.new
+        with:
+          path: dist
+      - name: Release anlegen
+        if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.new }}
+        run: |
+          mv dist/android/app-release.apk "tarno-link-$VERSION.apk"
+          zip -j "tarno-link-server-$VERSION.zip" dist/server/tarno-link-server.cjs
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Tarno Link $VERSION" \
+            --generate-notes "tarno-link-$VERSION.apk" "tarno-link-server-$VERSION.zip"
