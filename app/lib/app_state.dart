@@ -47,6 +47,7 @@ class AppState extends ChangeNotifier {
   SyncAccount? _account;
   bool? _signedIn;
   bool? _backgroundSync;
+  bool _rolesChecked = false;
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
@@ -61,7 +62,25 @@ class AppState extends ChangeNotifier {
       _account = sync.account;
       notifyListeners();
     }
+    _checkRoles();
     _updateBackgroundSync();
+  }
+
+  /// Gleicht einmal je Start die Rollen der Mitglieder mit dem Server ab:
+  /// Konten aus älteren App-Versionen haben sie noch nicht in den Daten.
+  void _checkRoles() {
+    if (_rolesChecked ||
+        sync.status != SyncStatus.online ||
+        sync.account == null ||
+        !can(Permission.manageFamily)) {
+      return;
+    }
+    _rolesChecked = true;
+    unawaited(accounts.members().then((_) {}, onError: (Object e) {
+      // Beim nächsten Verbinden erneut versuchen.
+      _rolesChecked = false;
+      debugPrint('Rollen nicht abgeglichen: $e');
+    }));
   }
 
   /// Erst aufrufen, wenn der Sync gestartet ist: Android holt darüber den
