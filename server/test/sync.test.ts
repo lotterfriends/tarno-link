@@ -6,7 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 
 import { loadConfig } from '../src/config.ts';
-import { Database } from '../src/db.ts';
+import { databases } from './databases.ts';
 import { DEFAULT_TRUSTED_PROXIES, TrustedProxies, clientIp, ipKey } from '../src/limits.ts';
 import { Op, Reader, encodeHello, encodePush } from '../src/protocol.ts';
 import { MemoryStore } from '../src/store.ts';
@@ -848,13 +848,4 @@ describe('Limits pro IP', () => {
   });
 });
 
-// Gegen MySQL nur, wenn eine Test-Datenbank angegeben ist:
-//   TEST_DATABASE_URL=mysql://tarnolink:tarnolink@127.0.0.1:3306/tarnolink npm test
-const dbUrl = process.env['TEST_DATABASE_URL'];
-if (dbUrl) {
-  suite('Sync-Server (MySQL)', async () => {
-    const db = new Database(loadConfig({ DATABASE_URL: dbUrl }).db);
-    await db.init(5);
-    return db;
-  });
-}
+for (const { name, open } of databases) suite(`Sync-Server (${name})`, open);

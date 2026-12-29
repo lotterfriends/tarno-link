@@ -1,6 +1,11 @@
 import { DEFAULT_TRUSTED_PROXIES, TrustedProxies } from './limits.ts';
 
 export interface DbConfig {
+  type: 'mysql' | 'postgres' | 'sqlite';
+  /** `DATABASE_URL`, leer wenn nicht gesetzt. */
+  url: string;
+  /** Nur SQLite: Pfad der Datei. */
+  file: string;
   host: string;
   port: number;
   user: string;
@@ -87,31 +92,54 @@ function fingerprints(env: NodeJS.ProcessEnv, name: string): string[] {
   return entries;
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  let db: DbConfig = {
+const DB_SCHEMES: Record<string, DbConfig['type']> = {
+  'mysql:': 'mysql',
+  'postgres:': 'postgres',
+  'postgresql:': 'postgres',
+  'sqlite:': 'sqlite',
+};
+
+function dbConfig(env: NodeJS.ProcessEnv): DbConfig {
+  const url = (env['DATABASE_URL'] ?? '').trim();
+  const type = url ? DB_SCHEMES[url.slice(0, url.indexOf(':') + 1)] : (env['DB_TYPE'] ?? '').trim() || 'mysql';
+  if (type !== 'mysql' && type !== 'postgres' && type !== 'sqlite') {
+    throw new Error(
+      url
+        ? 'DATABASE_URL muss mit mysql://, postgres:// oder sqlite: beginnen'
+        : 'DB_TYPE muss mysql, postgres oder sqlite sein',
+    );
+  }
+  const defaultPort = type === 'postgres' ? 5432 : 3306;
+  const db: DbConfig = {
+    type,
+    url,
+    file: env['DB_FILE'] || 'tarno-link.db',
     host: env['DB_HOST'] ?? 'localhost',
-    port: int(env, 'DB_PORT', 3306),
+    port: int(env, 'DB_PORT', defaultPort),
     user: env['DB_USER'] ?? 'tarnolink',
     password: env['DB_PASSWORD'] ?? '',
     database: env['DB_NAME'] ?? 'tarnolink',
     connectionLimit: int(env, 'DB_CONNECTION_LIMIT', 10),
   };
-  // Alternativ alles in einer URL: mysql://user:pass@host:3306/db
-  if (env['DATABASE_URL']) {
-    const u = new URL(env['DATABASE_URL']);
-    db = {
-      ...db,
-      host: u.hostname,
-      port: u.port ? Number(u.port) : 3306,
-      user: decodeURIComponent(u.username),
-      password: decodeURIComponent(u.password),
-      database: u.pathname.replace(/^\//, '') || db.database,
-    };
-  }
+  if (!url) return db;
+  // sqlite:data/tarno.db, sqlite:///srv/tarno.db
+  if (type === 'sqlite') return { ...db, file: url.slice('sqlite:'.length).replace(/^\/\//, '') || db.file };
+  const u = new URL(url);
+  return {
+    ...db,
+    host: u.hostname,
+    port: u.port ? Number(u.port) : defaultPort,
+    user: decodeURIComponent(u.username),
+    password: decodeURIComponent(u.password),
+    database: u.pathname.replace(/^\//, '') || db.database,
+  };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     host: env['HOST'] ?? '0.0.0.0',
     port: int(env, 'PORT', 8080),
-    db,
+    db: dbConfig(env),
     webDir: env['WEB_DIR'] ?? '',
     maxRecordBytes: int(env, 'MAX_RECORD_BYTES', 48 * 1024),
     maxRecordsPerPush: int(env, 'MAX_RECORDS_PER_PUSH', 1000),

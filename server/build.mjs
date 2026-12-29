@@ -103,8 +103,8 @@ await build({
   sourcemap: false,
   legalComments: 'none',
   banner: { js: '#!/usr/bin/env node' },
-  // Optionale native Beschleuniger von `ws`; ohne sie läuft alles in JS.
-  external: ['bufferutil', 'utf-8-validate'],
+  // Optionale native Teile von `ws` und `pg`; ohne sie läuft alles in JS.
+  external: ['bufferutil', 'utf-8-validate', 'pg-native'],
   plugins: [embedPlugin],
   logLevel: 'info',
 });

@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 
 import { loadConfig } from '../src/config.ts';
-import { Database } from '../src/db.ts';
+import { databases } from './databases.ts';
 import { ErrorCode, Op, encodeAccount, encodeHello, encodePush } from '../src/protocol.ts';
 import { MemoryStore } from '../src/store.ts';
 import type { Store } from '../src/store.ts';
@@ -385,11 +385,4 @@ test('TOTP entspricht RFC 6238', () => {
 
 suite('Konten im Arbeitsspeicher', async () => new MemoryStore());
 
-const url = process.env['TEST_DATABASE_URL'];
-if (url) {
-  suite('Konten in MySQL', async () => {
-    const db = new Database(loadConfig({ DATABASE_URL: url }).db);
-    await db.init();
-    return db;
-  });
-}
+for (const { name, open } of databases) suite(`Konten in ${name}`, open);

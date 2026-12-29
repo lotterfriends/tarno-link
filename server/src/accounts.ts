@@ -1,10 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
+import type { Table } from './db.ts';
 import { TokenBucket } from './limits.ts';
 import { PasskeyVerifier } from './passkeys.ts';
 import type { Passkey, RelyingParty } from './passkeys.ts';
 import { ErrorCode, ProtocolError } from './protocol.ts';
+import type { Conn, Dialect, Row, Sql } from './sql.ts';
 import { newRecoveryCodes, normalizeRecoveryCode, totpStep } from './totp.ts';
 
 /** Elternteile verwalten die Konten der Familie, Kinder nicht. */
@@ -238,55 +239,64 @@ export class MemoryAccounts implements AccountStore {
 
 // ---------------------------------------------------------------------------
 
-export const ACCOUNT_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS accounts (
-     nr         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-     id         CHAR(16)        CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     user       VARCHAR(64)     CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     vault      BINARY(32)      NOT NULL,
-     role       ENUM('parent', 'child') NOT NULL,
-     auth       BINARY(32)      NOT NULL,
-     box        VARCHAR(512)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     totp       JSON            NULL,
-     created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-     PRIMARY KEY (nr),
-     UNIQUE KEY by_id (id),
-     UNIQUE KEY by_user (user),
-     CONSTRAINT fk_accounts_vault FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE
-   ) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS sessions (
-     token      BINARY(32)      NOT NULL,
-     account    CHAR(16)        CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     created_at TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
-     PRIMARY KEY (token),
-     CONSTRAINT fk_sessions_account FOREIGN KEY (account) REFERENCES accounts (id) ON DELETE CASCADE
-   ) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS passkeys (
-     nr         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-     id         VARCHAR(1400)   CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     account    CHAR(16)        CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     rp_id      VARCHAR(255)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     name       VARCHAR(100)    CHARACTER SET utf8mb4 NOT NULL,
-     public_key BLOB            NOT NULL,
-     counter    BIGINT UNSIGNED NOT NULL,
-     box        VARCHAR(512)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     created_at BIGINT UNSIGNED NOT NULL,
-     PRIMARY KEY (nr),
-     UNIQUE KEY by_id (id),
-     CONSTRAINT fk_passkeys_account FOREIGN KEY (account) REFERENCES accounts (id) ON DELETE CASCADE
-   ) ENGINE=InnoDB`,
-  `CREATE TABLE IF NOT EXISTS invites (
-     id         BINARY(32)      NOT NULL,
-     vault      BINARY(32)      NOT NULL,
-     role       ENUM('parent', 'child') NOT NULL,
-     box        VARCHAR(512)    CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-     expires_at BIGINT UNSIGNED NOT NULL,
-     PRIMARY KEY (id),
-     CONSTRAINT fk_invites_vault FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE
-   ) ENGINE=InnoDB`,
+export const accountTables = (d: Dialect): Table[] => [
+  {
+    name: 'accounts',
+    columns: [
+      `nr ${d.serial}`,
+      `id ${d.ascii(16)} NOT NULL UNIQUE`,
+      `username ${d.ascii(64)} NOT NULL UNIQUE`,
+      `vault ${d.bytes(32)} NOT NULL`,
+      `role ${d.ascii(16)} NOT NULL`,
+      `auth ${d.bytes(32)} NOT NULL`,
+      `box ${d.ascii(512)} NOT NULL`,
+      `totp ${d.ascii(4000)}`,
+      `created_at ${d.time}`,
+      'FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE',
+    ],
+    indexes: { by_vault: 'vault' },
+  },
+  {
+    name: 'sessions',
+    columns: [
+      `token ${d.bytes(32)} NOT NULL PRIMARY KEY`,
+      `account ${d.ascii(16)} NOT NULL`,
+      `created_at ${d.time}`,
+      'FOREIGN KEY (account) REFERENCES accounts (id) ON DELETE CASCADE',
+    ],
+    indexes: { by_account: 'account' },
+  },
+  {
+    name: 'passkeys',
+    columns: [
+      `nr ${d.serial}`,
+      `id ${d.ascii(1400)} NOT NULL UNIQUE`,
+      `account ${d.ascii(16)} NOT NULL`,
+      `rp_id ${d.ascii(255)} NOT NULL`,
+      `name ${d.text(100)} NOT NULL`,
+      `public_key ${d.blob} NOT NULL`,
+      `counter ${d.big} NOT NULL`,
+      `box ${d.ascii(512)} NOT NULL`,
+      `created_at ${d.big} NOT NULL`,
+      'FOREIGN KEY (account) REFERENCES accounts (id) ON DELETE CASCADE',
+    ],
+    indexes: { by_account: 'account' },
+  },
+  {
+    name: 'invites',
+    columns: [
+      `id ${d.bytes(32)} NOT NULL PRIMARY KEY`,
+      `vault ${d.bytes(32)} NOT NULL`,
+      `role ${d.ascii(16)} NOT NULL`,
+      `box ${d.ascii(512)} NOT NULL`,
+      `expires_at ${d.big} NOT NULL`,
+      'FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE',
+    ],
+    indexes: { by_vault: 'vault' },
+  },
 ];
 
-const SELECT = 'SELECT a.id, a.user, a.vault, a.role, a.auth, a.box, CAST(a.totp AS CHAR) AS totp FROM accounts a';
+const SELECT = 'SELECT a.id, a.username, a.vault, a.role, a.auth, a.box, a.totp FROM accounts a';
 
 function totpToJson(t: Totp | null): string | null {
   return t && JSON.stringify({ secret: t.secret.toString('base64'), step: t.step, recovery: t.recovery });
@@ -298,7 +308,7 @@ function totpFromJson(json: string | null): Totp | null {
   return { secret: Buffer.from(j.secret, 'base64'), step: j.step, recovery: j.recovery };
 }
 
-function passkeyOf(r: RowDataPacket): Passkey {
+function passkeyOf(r: Row): Passkey {
   return {
     id: r['id'],
     account: r['account'],
@@ -311,11 +321,11 @@ function passkeyOf(r: RowDataPacket): Passkey {
   };
 }
 
-function accountOf(row: RowDataPacket | undefined): Account | null {
+function accountOf(row: Row | undefined): Account | null {
   if (!row) return null;
   return {
     id: row['id'],
-    user: row['user'],
+    user: row['username'],
     vault: row['vault'],
     role: row['role'],
     auth: row['auth'],
@@ -324,18 +334,18 @@ function accountOf(row: RowDataPacket | undefined): Account | null {
   };
 }
 
-export class MySqlAccounts implements AccountStore {
-  private readonly pool: Pool;
+export class SqlAccounts implements AccountStore {
+  private readonly sql: Sql;
   private readonly touchVault: (vault: Buffer) => Promise<void>;
 
   /** [touchVault] legt den Vault an, falls er fehlt. */
-  constructor(pool: Pool, touchVault: (vault: Buffer) => Promise<void>) {
-    this.pool = pool;
+  constructor(sql: Sql, touchVault: (vault: Buffer) => Promise<void>) {
+    this.sql = sql;
     this.touchVault = touchVault;
   }
 
   private async one(where: string, value: unknown): Promise<Account | null> {
-    const [rows] = await this.pool.query<RowDataPacket[]>(`${SELECT} ${where}`, [value]);
+    const { rows } = await this.sql.query(`${SELECT} ${where}`, [value]);
     return accountOf(rows[0]);
   }
 
@@ -344,7 +354,7 @@ export class MySqlAccounts implements AccountStore {
   }
 
   byUser(user: string) {
-    return this.one('WHERE a.user = ?', user);
+    return this.one('WHERE a.username = ?', user);
   }
 
   bySession(token: Buffer) {
@@ -352,20 +362,11 @@ export class MySqlAccounts implements AccountStore {
   }
 
   /** Läuft, solange die Zeile des Vaults gesperrt ist: Änderungen an einer Familie nacheinander. */
-  private async locked<T>(vault: Buffer, action: (conn: PoolConnection) => Promise<T>): Promise<T> {
-    const conn = await this.pool.getConnection();
-    try {
-      await conn.beginTransaction();
-      await conn.query('SELECT id FROM vaults WHERE id = ? FOR UPDATE', [vault]);
-      const result = await action(conn);
-      await conn.commit();
-      return result;
-    } catch (e) {
-      await conn.rollback().catch(() => {});
-      throw e;
-    } finally {
-      conn.release();
-    }
+  private locked<T>(vault: Buffer, action: (conn: Conn) => Promise<T>): Promise<T> {
+    return this.sql.transaction(async (conn) => {
+      await conn.query(`SELECT id FROM vaults WHERE id = ? ${this.sql.dialect.forUpdate}`, [vault]);
+      return action(conn);
+    });
   }
 
   async create(account: Account, inviteId: Buffer | null): Promise<CreateResult> {
@@ -377,18 +378,18 @@ export class MySqlAccounts implements AccountStore {
           const invite = await this.invite(inviteId, conn);
           if (!invite) return 'inviteInvalid';
           account.role = invite.role;
-          const [used] = await conn.query<ResultSetHeader>(
+          const { affected } = await conn.query(
             'DELETE FROM invites WHERE id = ? AND vault = ? AND expires_at > ?',
             [inviteId, account.vault, Date.now()],
           );
-          if (used.affectedRows !== 1) return 'inviteInvalid';
+          if (affected !== 1) return 'inviteInvalid';
         } else {
-          const [rows] = await conn.query<RowDataPacket[]>('SELECT id FROM accounts WHERE vault = ? LIMIT 1', [
+          const { rows } = await conn.query('SELECT id FROM accounts WHERE vault = ? LIMIT 1', [
             account.vault,
           ]);
           if (rows.length) return 'vaultTaken';
         }
-        await conn.query('INSERT INTO accounts (id, user, vault, role, auth, box) VALUES (?, ?, ?, ?, ?, ?)', [
+        await conn.query('INSERT INTO accounts (id, username, vault, role, auth, box) VALUES (?, ?, ?, ?, ?, ?)', [
           account.id,
           account.user,
           account.vault,
@@ -400,24 +401,24 @@ export class MySqlAccounts implements AccountStore {
       });
     } catch (e) {
       // Zurückgerollt: Die Einladung gilt weiter.
-      if ((e as { code?: string }).code === 'ER_DUP_ENTRY') return 'userTaken';
+      if (this.sql.isDuplicate(e)) return 'userTaken';
       throw e;
     }
   }
 
   async setPassword(id: string, auth: Buffer, box: string) {
-    await this.pool.query('UPDATE accounts SET auth = ?, box = ? WHERE id = ?', [auth, box, id]);
-    await this.pool.query('DELETE FROM sessions WHERE account = ?', [id]);
+    await this.sql.query('UPDATE accounts SET auth = ?, box = ? WHERE id = ?', [auth, box, id]);
+    await this.sql.query('DELETE FROM sessions WHERE account = ?', [id]);
   }
 
   async members(vault: Buffer) {
-    const [rows] = await this.pool.query<RowDataPacket[]>(`${SELECT} WHERE a.vault = ? ORDER BY a.nr`, [vault]);
+    const { rows } = await this.sql.query(`${SELECT} WHERE a.vault = ? ORDER BY a.nr`, [vault]);
     return rows.map((r) => accountOf(r)!);
   }
 
-  private async others(conn: PoolConnection, account: Account): Promise<{ count: number; parents: number }> {
-    const [rows] = await conn.query<RowDataPacket[]>(
-      "SELECT COUNT(*) AS n, COALESCE(SUM(role = 'parent'), 0) AS p FROM accounts WHERE vault = ? AND id <> ?",
+  private async others(conn: Conn, account: Account): Promise<{ count: number; parents: number }> {
+    const { rows } = await conn.query(
+      "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN role = 'parent' THEN 1 ELSE 0 END), 0) AS p FROM accounts WHERE vault = ? AND id <> ?",
       [account.vault, account.id],
     );
     return { count: Number(rows[0]!['n']), parents: Number(rows[0]!['p']) };
@@ -442,55 +443,55 @@ export class MySqlAccounts implements AccountStore {
   }
 
   async setTotp(id: string, totp: Totp | null) {
-    await this.pool.query('UPDATE accounts SET totp = ? WHERE id = ?', [totpToJson(totp), id]);
+    await this.sql.query('UPDATE accounts SET totp = ? WHERE id = ?', [totpToJson(totp), id]);
   }
 
   async useTotp(id: string, before: Totp, after: Totp) {
-    const [r] = await this.pool.query<ResultSetHeader>(
-      'UPDATE accounts SET totp = ? WHERE id = ? AND totp = CAST(? AS JSON)',
+    const { affected } = await this.sql.query(
+      'UPDATE accounts SET totp = ? WHERE id = ? AND totp = ?',
       [totpToJson(after), id, totpToJson(before)],
     );
-    return r.affectedRows === 1;
+    return affected === 1;
   }
 
   async addPasskey(k: Passkey) {
-    await this.pool.query(
+    await this.sql.query(
       'INSERT INTO passkeys (id, account, rp_id, name, public_key, counter, box, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [k.id, k.account, k.rpId, k.name, k.publicKey, k.counter, k.box, k.createdAt],
     );
   }
 
   async passkey(id: string) {
-    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT * FROM passkeys WHERE id = ?', [id]);
+    const { rows } = await this.sql.query('SELECT * FROM passkeys WHERE id = ?', [id]);
     return rows[0] ? passkeyOf(rows[0]) : null;
   }
 
   async passkeys(accountId: string) {
-    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT * FROM passkeys WHERE account = ? ORDER BY nr', [
+    const { rows } = await this.sql.query('SELECT * FROM passkeys WHERE account = ? ORDER BY nr', [
       accountId,
     ]);
     return rows.map(passkeyOf);
   }
 
   async setPasskeyCounter(id: string, counter: number) {
-    await this.pool.query('UPDATE passkeys SET counter = ? WHERE id = ?', [counter, id]);
+    await this.sql.query('UPDATE passkeys SET counter = ? WHERE id = ?', [counter, id]);
   }
 
   async removePasskey(accountId: string, id: string) {
-    await this.pool.query('DELETE FROM passkeys WHERE account = ? AND id = ?', [accountId, id]);
+    await this.sql.query('DELETE FROM passkeys WHERE account = ? AND id = ?', [accountId, id]);
   }
 
   async addSession(accountId: string, token: Buffer) {
-    await this.pool.query('INSERT INTO sessions (token, account) VALUES (?, ?)', [token, accountId]);
+    await this.sql.query('INSERT INTO sessions (token, account) VALUES (?, ?)', [token, accountId]);
   }
 
   async removeSession(token: Buffer) {
-    await this.pool.query('DELETE FROM sessions WHERE token = ?', [token]);
+    await this.sql.query('DELETE FROM sessions WHERE token = ?', [token]);
   }
 
   async addInvite(i: Invite) {
-    await this.pool.query('DELETE FROM invites WHERE expires_at <= ?', [Date.now()]);
-    await this.pool.query('INSERT INTO invites (id, vault, role, box, expires_at) VALUES (?, ?, ?, ?, ?)', [
+    await this.sql.query('DELETE FROM invites WHERE expires_at <= ?', [Date.now()]);
+    await this.sql.query('INSERT INTO invites (id, vault, role, box, expires_at) VALUES (?, ?, ?, ?, ?)', [
       i.id,
       i.vault,
       i.role,
@@ -499,8 +500,8 @@ export class MySqlAccounts implements AccountStore {
     ]);
   }
 
-  async invite(id: Buffer, conn: Pool | PoolConnection = this.pool): Promise<Invite | null> {
-    const [rows] = await conn.query<RowDataPacket[]>(
+  async invite(id: Buffer, conn: Conn = this.sql): Promise<Invite | null> {
+    const { rows } = await conn.query(
       'SELECT id, vault, role, box, expires_at FROM invites WHERE id = ? AND expires_at > ?',
       [id, Date.now()],
     );

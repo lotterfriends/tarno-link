@@ -83,7 +83,7 @@ export interface Head {
   epoch: number;
 }
 
-/** Speicher für die verschlüsselten Datensätze (MySQL oder im Speicher für Tests). */
+/** Speicher für die verschlüsselten Datensätze (Datenbank oder im Speicher für Tests). */
 export interface Store {
   readonly accounts: AccountStore;
   head(vault: Buffer): Promise<Head>;

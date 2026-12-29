@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 
 import { ServerAuth, answerChallenge, decodeKey, encodeKey, generateServerKey } from '../src/auth.ts';
 import { loadConfig } from '../src/config.ts';
-import { Database } from '../src/db.ts';
+import { databases } from './databases.ts';
 import { ErrorCode, Op, encodeAuth, encodeHello, encodePush } from '../src/protocol.ts';
 import { MemoryStore } from '../src/store.ts';
 import type { Store } from '../src/store.ts';
@@ -316,11 +316,4 @@ function maxVaultsSuite(name: string, makeStore: () => Promise<Store>) {
 
 maxVaultsSuite('MAX_VAULTS (Arbeitsspeicher)', async () => new MemoryStore());
 
-const dbUrl = process.env['TEST_DATABASE_URL'];
-if (dbUrl) {
-  maxVaultsSuite('MAX_VAULTS (MySQL)', async () => {
-    const db = new Database(loadConfig({ DATABASE_URL: dbUrl }).db);
-    await db.init();
-    return db;
-  });
-}
+for (const { name, open } of databases) maxVaultsSuite(`MAX_VAULTS (${name})`, open);

@@ -5,7 +5,7 @@ Familienplaner für **Web** und **Android**: Kalender, Listen und alles rund um 
 | Teil | Ordner | Technik |
 | --- | --- | --- |
 | App | [`app`](app) | Flutter |
-| Server | [`server`](server) | Node.js 26, MySQL 8.4 |
+| Server | [`server`](server) | Node.js 26, MySQL, PostgreSQL oder SQLite |
 
 Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, steht in [docs/SYNC.md](docs/SYNC.md).
 
@@ -50,13 +50,15 @@ cd server
 docker compose up --build
 ```
 
-Ohne Docker braucht der Server Node.js 26 und eine MySQL-Datenbank (ab 8.0.19). Das Schema legt er selbst an:
+Ohne Docker braucht der Server Node.js 26 und eine Datenbank. Das Schema legt er selbst an:
 
 ```bash
 (cd app && flutter build web --release --no-web-resources-cdn)
 cd server && npm ci && npm run build        # dist/tarno-link-server.cjs, eine Datei mit Webapp
 DB_HOST=… DB_USER=… DB_PASSWORD=… DB_NAME=… node dist/tarno-link-server.cjs
 ```
+
+**Datenbank:** Voreingestellt ist MySQL (ab 8.0.19). Mit `DB_TYPE=postgres` nimmt er PostgreSQL, mit `DB_TYPE=sqlite` eine einzelne Datei (`DB_FILE`) ganz ohne Datenbankserver, was für eine Familie genügt. Ein späterer Wechsel übernimmt die Daten nicht. Bei SQLite gehören zur Datei im laufenden Betrieb auch `….db-wal` und `….db-shm`; für eine Sicherung den Server anhalten und alle drei kopieren.
 
 Der Server spricht nur HTTP. Öffentlich gehört ein Reverse-Proxy mit TLS davor, der WebSockets auf `/sync` durchreicht und den Header `Host` unverändert lässt.
 
@@ -67,13 +69,35 @@ Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](
 | Variable | Standard | |
 | --- | --- | --- |
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306`, `tarnolink`, –, `tarnolink` | oder alles in `DATABASE_URL` |
+| `DB_TYPE` | `mysql` | `mysql`, `postgres` oder `sqlite` |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL |
+| `DB_FILE` | `tarno-link.db` | für SQLite |
+| `DATABASE_URL` | – | statt der `DB_…`-Einstellungen: `mysql://…`, `postgres://…` oder `sqlite:Pfad` |
 | `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
 | `MAX_VAULTS` | `0` | Höchstzahl an Familien, `0` = unbegrenzt |
 | `VAULT_TTL_DAYS` | `365` | Daten einer Familie, die so lange kein Gerät benutzt hat, werden gelöscht, `0` = nie |
 | `ANDROID_FINGERPRINTS` | – | Für Passkeys in der Android-App: SHA-256 des Signaturzertifikats, mehrere mit Komma |
 | `CLIENT_IP_HEADER` | – | Hinter einem Proxy: Header mit der Client-IP, z. B. `x-forwarded-for` |
 | `LOG_FILE` | – | Meldungen zusätzlich in diese Datei schreiben |
+
+### Plesk
+
+Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen Abhängigkeiten. `npm install` ist nicht nötig. Die Datei baut `npm run build`, und jeder CI-Lauf legt sie als Artefakt `server` ab.
+
+1. Eine eigene (Sub-)Domain mit SSL-Zertifikat anlegen und die Datei in ihren Anwendungsstamm hochladen (`httpdocs`).
+2. Entweder unter *Datenbanken* eine MySQL-Datenbank mit Benutzer anlegen oder SQLite verwenden.
+3. Unter *Node.js* Version 26 wählen, als Startdatei `tarno-link-server.cjs` eintragen und als Dokumentenstamm einen leeren Unterordner, z. B. `httpdocs/public`. So liefert nginx keine Dateien aus dem Anwendungsstamm aus.
+4. Die Umgebungsvariablen setzen und die App neu starten:
+
+| Variable | Wert |
+| --- | --- |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Zugang zur MySQL-Datenbank |
+| oder `DB_TYPE`, `DB_FILE` | `sqlite` und `../tarno-data/tarno-link.db` |
+| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar. Den Ordner vorher anlegen |
+| `CLIENT_IP_HEADER` | `!~passenger-client-address`, damit die Limits je Adresse greifen |
+| `ANDROID_FINGERPRINTS` | nur für Passkeys in der Android-App, siehe oben |
+
+Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich daneben, damit niemand die Dateien abrufen kann. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
 
 ## Entwicklung
 
@@ -82,6 +106,6 @@ cd server && STORE=memory WEB_DIR=../app/build/web npm run dev   # ohne Datenban
 cd app && flutter run -d chrome                                  # Server von Hand eintragen
 ```
 
-Tests: `npm run typecheck && npm test` im Server, `flutter analyze && flutter test` in der App. Der Test des Abgleichs braucht einen laufenden Server, siehe [`app/test/sync_integration_test.dart`](app/test/sync_integration_test.dart).
+Tests: `npm run typecheck && npm test` im Server, `flutter analyze && flutter test` in der App. Die Servertests laufen mit SQLite, mit `TEST_DATABASE_URLS="mysql://… postgres://…"` auch gegen andere Datenbanken. Der Test des Abgleichs braucht einen laufenden Server, siehe [`app/test/sync_integration_test.dart`](app/test/sync_integration_test.dart).
 
 **Android:** `flutter build apk --release`. Ohne `app/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) wird mit dem Debug-Schlüssel signiert. Eine so signierte App lässt sich später nicht durch eine richtig signierte aktualisieren.
