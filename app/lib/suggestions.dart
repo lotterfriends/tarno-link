@@ -26,10 +26,14 @@ List<String> suggestions(
 
   for (final i in data.table(Kind.item).values.cast<ListItem>()) {
     if (i.listId != listId) continue;
-    i.done ? add(i.text, i.sort, 1) : open.add(PastItem.keyOf(i.text));
+    if (!i.done) {
+      open.add(PastItem.keyOf(i.text));
+    } else if (i.sort > (data.past(listId, i.text)?.hidden ?? 0)) {
+      add(i.text, i.sort, 1);
+    }
   }
   for (final p in data.table(Kind.past).values.cast<PastItem>()) {
-    if (p.listId == listId) add(p.text, p.sort, p.count);
+    if (p.listId == listId && p.count > 0) add(p.text, p.sort, p.count);
   }
 
   final q = PastItem.keyOf(query);

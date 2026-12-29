@@ -482,6 +482,7 @@ class PastItem extends Entity {
     required this.listId,
     required this.text,
     this.count = 1,
+    this.hidden = 0,
   }) : super(id: id ?? idOf(listId, text));
 
   /// Längeres wird nicht vorgeschlagen.
@@ -500,12 +501,16 @@ class PastItem extends Entity {
   /// Wie oft der Eintrag gelöscht wurde.
   final int count;
 
+  /// „Nicht mehr vorschlagen“: Was bis dahin (ms) angelegt wurde, zählt nicht.
+  final int hidden;
+
   @override
   Kind get kind => Kind.past;
 
   @override
   Map<String, dynamic> toJson() =>
-      {'id': id, 'sort': sort, 'list': listId, 'text': text, 'count': count};
+      {'id': id, 'sort': sort, 'list': listId, 'text': text, 'count': count,
+        if (hidden > 0) 'hidden': hidden};
 
   factory PastItem.fromJson(Map<String, dynamic> j) => PastItem(
         id: j['id'] as String,
@@ -513,6 +518,7 @@ class PastItem extends Entity {
         listId: j['list'] as String,
         text: j['text'] as String,
         count: (j['count'] as num?)?.toInt() ?? 1,
+        hidden: (j['hidden'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -557,8 +563,8 @@ class AppData {
   List<PlannerList> listsOf(String? childId) =>
       lists.where((l) => child(l.childId)?.id == childId).toList();
 
-  PastItem? _past(ListItem i) =>
-      table(Kind.past)[PastItem.idOf(i.listId, i.text)] as PastItem?;
+  PastItem? past(String listId, String text) =>
+      table(Kind.past)[PastItem.idOf(listId, text)] as PastItem?;
 
   void _remember(ListItem i) {
     // Womöglich schon auf einem anderen Gerät gelöscht und dort gezählt.
@@ -566,13 +572,15 @@ class AppData {
         PastItem.keyOf(i.text).length > PastItem.maxLength) {
       return;
     }
-    final old = _past(i);
+    final old = past(i.listId, i.text);
+    if (old != null && i.sort <= old.hidden) return;
     final newer = old == null || i.sort >= old.sort;
     put(PastItem(
       sort: newer ? i.sort : old.sort,
       listId: i.listId,
       text: newer ? i.text : old.text,
       count: (old?.count ?? 0) + 1,
+      hidden: old?.hidden ?? 0,
     ));
   }
 
@@ -580,14 +588,15 @@ class AppData {
   void restore(ListItem i) {
     if (table(Kind.item).containsKey(i.id)) return;
     put(i);
-    final old = _past(i);
-    if (old == null) return;
-    old.count > 1
+    final old = past(i.listId, i.text);
+    if (old == null || old.count == 0 || i.sort <= old.hidden) return;
+    old.count > 1 || old.hidden > 0
         ? put(PastItem(
             sort: old.sort,
             listId: old.listId,
             text: old.text,
-            count: old.count - 1))
+            count: old.count - 1,
+            hidden: old.hidden))
         : table(Kind.past).remove(old.id);
   }
 

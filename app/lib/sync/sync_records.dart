@@ -244,6 +244,13 @@ class SyncState {
   Iterable<String> get pending =>
       records.entries.where((e) => e.value.pending).map((e) => e.key);
 
+  /// Was der nächste PUSH enthält: Löschungen zuerst und für sich. Ein voller
+  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht.
+  Iterable<String> get toPush {
+    final deleted = pending.where((n) => records[n]!.content == null);
+    return deleted.isEmpty ? pending : deleted;
+  }
+
   /// Server hat [sent] (Name, Zeitstempel) gespeichert.
   void acked(Iterable<(String, int)> sent) {
     for (final (name, modified) in sent) {

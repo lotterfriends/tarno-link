@@ -54,13 +54,49 @@ class _ListScreenState extends State<ListScreen> {
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
     _text.clear();
-    await context.read<AppState>().put(ListItem(
-          id: newId(),
-          sort: newSort(),
-          listId: list.id,
-          text: text,
-          store: list.offers ? _store : null,
-        ));
+    final item = ListItem(
+      id: newId(),
+      sort: newSort(),
+      listId: list.id,
+      text: text,
+      store: list.offers ? _store : null,
+    );
+    final key = PastItem.keyOf(text);
+    await context.read<AppState>().update((d) {
+      // Doppelt getippt, bevor der Vorschlag verschwunden ist.
+      if (suggestion != null &&
+          d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+        return;
+      }
+      d.put(item);
+    });
+  }
+
+  /// Schlägt [text] nicht mehr vor, bis er wieder eingetragen wird.
+  Future<void> _hide(PlannerList list, String text) async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    PastItem? old;
+    final hidden = PastItem(
+        sort: newSort(),
+        listId: list.id,
+        text: text,
+        count: 0,
+        hidden: newSort());
+    await state.update((d) {
+      old = d.past(list.id, text);
+      d.put(hidden);
+    });
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('„$text“ wird nicht mehr vorgeschlagen'),
+        action: SnackBarAction(
+          label: 'Rückgängig',
+          onPressed: () => state.update((d) =>
+              old == null ? d.table(Kind.past).remove(hidden.id) : d.put(old!)),
+        ),
+      ));
   }
 
   /// Löscht [items] mit der Möglichkeit, es zurückzunehmen.
@@ -200,7 +236,7 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
-  /// Früheres zum Antippen, passend zur Eingabe.
+  /// Früheres zum Antippen, passend zur Eingabe; lange drücken entfernt es.
   Widget _suggestions(PlannerList list) => ListenableBuilder(
         listenable: _text,
         builder: (context, _) {
@@ -219,17 +255,20 @@ class _ListScreenState extends State<ListScreen> {
                 for (final t in texts)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      avatar: Icon(Icons.add_circle_outline,
-                          color: scheme.primary),
-                      label: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 220),
-                        child: Text(t, overflow: TextOverflow.ellipsis),
+                    child: GestureDetector(
+                      onLongPress: () => _hide(list, t),
+                      child: ActionChip(
+                        avatar: Icon(Icons.add_circle_outline,
+                            color: scheme.primary),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: Text(t, overflow: TextOverflow.ellipsis),
+                        ),
+                        backgroundColor: scheme.surfaceContainerHighest,
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        onPressed: () => _add(list, t),
                       ),
-                      backgroundColor: scheme.surfaceContainerHighest,
-                      side: BorderSide.none,
-                      shape: const StadiumBorder(),
-                      onPressed: () => _add(list, t),
                     ),
                   ),
               ],

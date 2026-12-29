@@ -41,6 +41,27 @@ void main() {
         ['Milch', 'Frische Milch', 'Buttermilch']);
   });
 
+  test('Ausgeblendetes kommt erst wieder, wenn es neu eingetragen wird', () {
+    final old = item('Mlich', 5);
+    final d = AppData()
+      ..put(old)
+      ..put(PastItem(
+          sort: ago(1), listId: 'l', text: 'Mlich', count: 0, hidden: ago(1)));
+    expect(suggestions(d, 'l', now: now), isEmpty);
+    d
+      ..delete(old)
+      ..restore(old)
+      ..delete(old);
+    expect(suggestions(d, 'l', now: now), isEmpty);
+    final again = item('Mlich', 0);
+    d
+      ..put(again)
+      ..delete(again);
+    expect(suggestions(d, 'l', now: now), ['Mlich']);
+    d.restore(again);
+    expect(d.past('l', 'Mlich')!.hidden, ago(1));
+  });
+
   test('Gelöschtes bleibt Vorschlag, Rückgängig zählt nicht doppelt', () {
     final a = item('Brot', 5), b = item('Brot', 2);
     final d = AppData()

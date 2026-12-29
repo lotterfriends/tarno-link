@@ -79,10 +79,20 @@ void main() {
     await tester.tap(find.byTooltip('Eintrag hinzufügen'));
     await tester.pumpAndSettle();
     expect(find.byType(ActionChip), findsNWidgets(3));
+    await tester.longPress(find.widgetWithText(ActionChip, 'Hafermilch'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, 'Hafermilch'), findsNothing);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ActionChip), findsNWidgets(3));
     await tester.enterText(find.byType(TextField), 'mil');
     await tester.pumpAndSettle();
     expect(find.byType(ActionChip), findsNWidgets(2));
-    await tester.tap(find.widgetWithText(ActionChip, 'Milch'));
+    // Doppelt getippt trägt nur einmal ein.
+    final chip =
+        tester.widget<ActionChip>(find.widgetWithText(ActionChip, 'Milch'));
+    chip.onPressed!();
+    chip.onPressed!();
     await tester.pumpAndSettle();
     expect(state.data.items.single.text, 'Milch');
     expect(find.widgetWithText(ActionChip, 'Milch'), findsNothing);
