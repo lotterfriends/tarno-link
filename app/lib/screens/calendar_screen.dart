@@ -52,8 +52,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final header = Row(
       children: [
         Expanded(
-          child: Text(formatMonth(_month),
-              style: Theme.of(context).textTheme.titleLarge),
+          // Bei großer Schrift kleiner statt mitten im Wort umbrochen.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(formatMonth(_month),
+                style: Theme.of(context).appBarTheme.titleTextStyle),
+          ),
         ),
         TextButton(
             onPressed: () => _select(today()), child: const Text('Heute')),
@@ -103,7 +108,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
         child: Text(formatDateLong(_day),
-            style: Theme.of(context).textTheme.titleMedium),
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(color: Theme.of(context).colorScheme.primary)),
       ),
       if (onDay.isEmpty)
         const EmptyHint(
@@ -115,11 +123,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
     ];
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
+      floatingActionButton: AddButton(
+        tooltip: 'Neuer Termin',
         onPressed: _add,
-        icon: const Icon(Icons.add),
-        label: const Text('Termin'),
       ),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, box) {
@@ -162,9 +168,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
             );
           }
           return ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.all(8),
             children: [
-              Padding(padding: const EdgeInsets.only(left: 4), child: header),
+              Padding(padding: const EdgeInsets.only(left: 8), child: header),
               ?filters,
               const SizedBox(height: 4),
               SizedBox(

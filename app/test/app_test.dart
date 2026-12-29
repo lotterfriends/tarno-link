@@ -44,6 +44,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Supermarkt'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Milch');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();

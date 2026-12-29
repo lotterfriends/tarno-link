@@ -16,7 +16,7 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Einstellungen')),
       body: Narrow(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
           children: [
             const SectionTitle('Konto und Familie'),
             const Card(child: AccountTiles()),

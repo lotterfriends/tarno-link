@@ -5,6 +5,7 @@ import '../activity.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 import 'list_screen.dart';
 
@@ -25,12 +26,15 @@ class ActivityScreen extends StatelessWidget {
         child: items.isEmpty
             ? const EmptyHint(
                 icon: Icons.history, text: 'Noch nichts abgehakt.')
-            : ListView.builder(
+            : ListView.separated(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
+                separatorBuilder: (_, _) => const SizedBox(height: rowGap),
                 itemCount: items.length,
                 itemBuilder: (context, n) {
                   final item = items[n];
                   final list = data.list(item.listId)!;
-                  return ListTile(
+                  return Card(
+                      child: ListTile(
                     leading: Icon(listIcon(list.icon)),
                     title: Text(item.text),
                     subtitle:
@@ -39,7 +43,7 @@ class ActivityScreen extends StatelessWidget {
                         context,
                         MaterialPageRoute<void>(
                             builder: (_) => ListScreen(listId: list.id))),
-                  );
+                  ));
                 },
               ),
       ),

@@ -61,16 +61,14 @@ class ListsScreen extends StatelessWidget {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: null,
+      floatingActionButton: AddButton(
+        tooltip: 'Neue Liste',
         onPressed: () => showEditor(context, const ListEditor()),
-        icon: const Icon(Icons.add),
-        label: const Text('Liste'),
       ),
       body: Narrow(
         width: 960,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
           children: [
             if (empty)
               EmptyHint(
