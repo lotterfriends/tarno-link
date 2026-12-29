@@ -116,6 +116,43 @@ void main() {
         hasLength(2));
   });
 
+  testWidgets('Termin für ein Elternteil anlegen und danach filtern',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna'))
+      ..put(const Member(id: 'b', sort: 2, name: 'Ben'))
+      ..put(const Member(id: 'm', sort: 3, name: 'Mias Konto', childId: 'k'))
+      ..put(const Member(id: 'o', sort: 4, name: 'Oskar', childRole: true))
+      ..put(const Member(id: 'w', sort: 5, name: 'Weg', removed: true)));
+    await start(tester);
+    // Gefiltert nach Anna ist sie im neuen Termin schon gewählt.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Anna'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Neuer Termin'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, 'Ben'), findsOneWidget);
+    for (final other in ['Mias Konto', 'Oskar', 'Weg']) {
+      expect(find.text(other), findsNothing);
+    }
+    await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Zahnarzt');
+    await tester.tap(find.widgetWithText(FilterChip, 'Mia'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.events.single.parentIds, ['a']);
+    expect(state.data.events.single.childIds, ['k']);
+    expect(find.byTooltip('Anna'), findsOneWidget);
+    for (final (chip, shown) in [('Ben', 0), ('Mia', 1), ('Familie', 0)]) {
+      await tester.ensureVisible(find.widgetWithText(ChoiceChip, chip));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, chip));
+      await tester.pumpAndSettle();
+      expect(find.text('Zahnarzt'), findsNWidgets(shown), reason: chip);
+    }
+  });
+
   testWidgets('Große Schrift läuft auf schmalen Bildschirmen nicht über',
       (tester) async {
     init();

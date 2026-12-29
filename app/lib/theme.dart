@@ -101,10 +101,21 @@ Color childColor(BuildContext context, int index) {
   return Theme.of(context).brightness == Brightness.dark ? c.$3 : c.$2;
 }
 
-/// Farbe eines Kalendereintrags: die des ersten Kindes, sonst die der App.
+/// Farbe eines Mitglieds. Sie steht nicht in den Daten, sondern ergibt sich
+/// aus der Reihenfolge: ab der Mitte der Palette, weil Kinder vorn beginnen.
+Color memberColor(BuildContext context, AppData data, String id) {
+  final at = data.members.indexWhere((m) => m.id == id);
+  return childColor(context, childColors.length ~/ 2 + at);
+}
+
+/// Farbe eines Kalendereintrags: die des ersten Kindes, sonst des ersten
+/// Elternteils, sonst die der App.
 Color entryColor(BuildContext context, CalendarEntry e, AppData data) {
-  final children = e.children(data);
-  return children.isEmpty
-      ? Theme.of(context).colorScheme.primary
-      : childColor(context, children.first.color);
+  if (e.children(data).firstOrNull case final kid?) {
+    return childColor(context, kid.color);
+  }
+  if (e.parents(data).firstOrNull case final parent?) {
+    return memberColor(context, data, parent.id);
+  }
+  return Theme.of(context).colorScheme.primary;
 }

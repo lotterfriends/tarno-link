@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
+import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
@@ -37,13 +38,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
       });
 
   void _add() => showEditor(
-      context, EventEditor(day: _day, childId: _filter.childId));
+      context, EventEditor(
+          day: _day, childId: _filter.childId, parentId: _filter.parentId));
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
-    // Das gefilterte Kind kann inzwischen gelöscht sein.
-    if (_filter.childId != null && data.child(_filter.childId) == null) {
+    final parents = data.parents;
+    // Wer gefiltert ist, kann inzwischen gelöscht sein.
+    if (_filter.childId != null && data.child(_filter.childId) == null ||
+        _filter.parentId != null &&
+            !parents.any((m) => m.id == _filter.parentId)) {
       _filter = const CalendarFilter.all();
     }
     final days = monthDays(_month);
@@ -74,7 +79,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
 
     void filter(CalendarFilter f) => setState(() => _filter = f);
-    final filters = data.children.isEmpty
+    final filters = data.children.isEmpty && parents.isEmpty
         ? null
         : SizedBox(
             height: 48,
@@ -85,6 +90,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ('Alle', const CalendarFilter.all(), null),
                   ('Familie', const CalendarFilter.family(),
                     const Icon(Icons.family_restroom)),
+                  for (final m in parents)
+                    (m.name, CalendarFilter.parent(m.id),
+                      MemberAvatar(
+                          name: m.name,
+                          color: memberColor(context, data, m.id),
+                          radius: 12)),
                   for (final c in data.children)
                     (c.name, CalendarFilter.child(c.id),
                       ChildAvatar(c, radius: 12)),
