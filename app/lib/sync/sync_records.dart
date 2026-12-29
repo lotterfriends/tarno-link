@@ -150,7 +150,7 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 3;
+  static const schema = 4;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
@@ -243,6 +243,13 @@ class SyncState {
 
   Iterable<String> get pending =>
       records.entries.where((e) => e.value.pending).map((e) => e.key);
+
+  /// Was der nächste PUSH enthält: Löschungen zuerst und für sich. Ein voller
+  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht.
+  Iterable<String> get toPush {
+    final deleted = pending.where((n) => records[n]!.content == null);
+    return deleted.isEmpty ? pending : deleted;
+  }
 
   /// Server hat [sent] (Name, Zeitstempel) gespeichert.
   void acked(Iterable<(String, int)> sent) {
