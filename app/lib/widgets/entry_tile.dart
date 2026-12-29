@@ -1,0 +1,95 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../calendar.dart';
+import '../format.dart';
+import '../models.dart';
+import '../screens/event_editor.dart';
+import '../screens/list_editors.dart';
+import '../theme.dart';
+import 'common.dart';
+
+/// Ein Kalendereintrag in der Tagesliste. Listeneinträge lassen sich hier
+/// auch abhaken.
+class EntryTile extends StatelessWidget {
+  const EntryTile(
+      {super.key, required this.entry, required this.day, this.showDay = false});
+
+  final CalendarEntry entry;
+  final DateTime day;
+
+  /// Den Tag mit anzeigen (Übersicht über mehrere Tage).
+  final bool showDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final e = entry;
+    final event = e.event;
+    final children = e.children(state.data);
+    final details = [
+      if (showDay && !(e.allDay && e.firstDay != e.lastDay)) formatDayName(day),
+      if (e.item == null || !e.allDay) formatEntryTime(e, day),
+      if (e.list != null) e.list!.name,
+      if (event != null && event.location.isNotEmpty) event.location,
+      if (event != null && event.repeat != Repeat.none) event.repeat.label,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Card(
+        child: InkWell(
+          onTap: () => showEditor(
+              context,
+              event != null
+                  ? EventEditor(event: event, occurrence: e)
+                  : ItemEditor(item: e.item!, list: e.list!)),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(width: 5, color: entryColor(context, e, state.data)),
+                if (e.item case final item?)
+                  Checkbox(
+                    value: item.done,
+                    onChanged: (v) => state.put(item.withDone(v!)),
+                  )
+                else
+                  const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(e.title,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                                decoration: e.done
+                                    ? TextDecoration.lineThrough
+                                    : null)),
+                        Text(details,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ),
+                for (final c in children)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Center(
+                      child: Tooltip(
+                          message: c.name, child: ChildAvatar(c, radius: 14)),
+                    ),
+                  ),
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

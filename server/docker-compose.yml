@@ -1,0 +1,48 @@
+# Lokale Entwicklung:
+#   docker compose up -d mysql        → nur die Datenbank, Server per `npm run dev`
+#   docker compose up --build         → Datenbank + Server mit Web-App auf http://localhost:8080
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: tarnolink
+      MYSQL_USER: tarnolink
+      MYSQL_PASSWORD: tarnolink
+      MYSQL_ROOT_PASSWORD: root
+    # Nur für die lokale Entwicklung erreichbar, nicht aus dem Netz.
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-utarnolink", "-ptarnolink"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  server:
+    build:
+      context: .
+      # Die Web-App wird im Image aus dem App-Projekt gebaut.
+      additional_contexts:
+        app: ../app
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: tarnolink
+      DB_PASSWORD: tarnolink
+      DB_NAME: tarnolink
+      # Optional: Zugang beschränken (siehe README)
+      SERVER_PRIVATE_KEY: ${SERVER_PRIVATE_KEY:-}
+      MAX_VAULTS: ${MAX_VAULTS:-0}
+    # Hinter einem Reverse-Proxy auf demselben Rechner besser nur lokal binden:
+    #   "127.0.0.1:${SERVER_PORT:-8080}:8080"
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mysql-data:

@@ -1,0 +1,444 @@
+import 'dart:math';
+
+import 'wall_time.dart';
+
+/// Arten von Einträgen. Der [prefix] steht im Namen des Datensatzes beim
+/// Sync und im Speicher-Schlüssel – nicht mehr ändern.
+enum Kind {
+  child('k'),
+  category('g'),
+  list('l'),
+  item('i'),
+  event('e'),
+  note('n');
+
+  const Kind(this.prefix);
+  final String prefix;
+
+  static Kind? ofPrefix(String p) =>
+      values.where((k) => k.prefix == p).firstOrNull;
+
+  Entity fromJson(Map<String, dynamic> j) => switch (this) {
+        child => Child.fromJson(j),
+        category => ListCategory.fromJson(j),
+        list => PlannerList.fromJson(j),
+        item => ListItem.fromJson(j),
+        event => CalendarEvent.fromJson(j),
+        note => Note.fromJson(j),
+      };
+}
+
+final _rnd = Random.secure();
+
+/// Neue zufällige ID (16 Zeichen, 80 Bit).
+String newId() {
+  const chars = '0123456789abcdefghjkmnpqrstvwxyz';
+  return String.fromCharCodes(
+      List.generate(16, (_) => chars.codeUnitAt(_rnd.nextInt(32))));
+}
+
+/// Ein einzeln gespeicherter und synchronisierter Eintrag.
+sealed class Entity {
+  const Entity({required this.id, required this.sort});
+
+  final String id;
+
+  /// Reihenfolge: Zeitpunkt des Anlegens in ms.
+  final int sort;
+
+  Kind get kind;
+  Map<String, dynamic> toJson();
+}
+
+int newSort() => DateTime.now().millisecondsSinceEpoch;
+
+int _sortOf(Map<String, dynamic> j) => (j['sort'] as num?)?.toInt() ?? 0;
+
+class Child extends Entity {
+  const Child({
+    required super.id,
+    required super.sort,
+    required this.name,
+    this.color = 0,
+    this.photo,
+  });
+
+  final String name;
+
+  /// Platz in der Palette (siehe `childColors`).
+  final int color;
+
+  /// Kleines JPEG, base64-kodiert (siehe photo.dart).
+  final String? photo;
+
+  @override
+  Kind get kind => Kind.child;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'name': name,
+        'color': color,
+        if (photo != null) 'photo': photo,
+      };
+
+  factory Child.fromJson(Map<String, dynamic> j) => Child(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        name: j['name'] as String,
+        color: (j['color'] as num?)?.toInt() ?? 0,
+        photo: j['photo'] as String?,
+      );
+}
+
+/// Gruppe von Listen, z. B. „Einkaufen“.
+class ListCategory extends Entity {
+  const ListCategory({
+    required super.id,
+    required super.sort,
+    required this.name,
+    this.icon = 'folder',
+  });
+
+  final String name;
+  final String icon;
+
+  @override
+  Kind get kind => Kind.category;
+
+  @override
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'sort': sort, 'name': name, 'icon': icon};
+
+  factory ListCategory.fromJson(Map<String, dynamic> j) => ListCategory(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        name: j['name'] as String,
+        icon: j['icon'] as String? ?? 'folder',
+      );
+}
+
+class PlannerList extends Entity {
+  const PlannerList({
+    required super.id,
+    required super.sort,
+    required this.name,
+    this.icon = 'list',
+    this.categoryId,
+    this.childId,
+    this.offers = false,
+  });
+
+  final String name;
+  final String icon;
+
+  /// Kategorie, z. B. „Einkaufen“. Gibt es sie nicht (mehr), steht die Liste
+  /// unter „Ohne Kategorie“.
+  final String? categoryId;
+
+  /// Kind, zu dem die Liste gehört; `null` = Familie.
+  final String? childId;
+
+  /// Angebotsliste: Einträge haben Markt, Preis und Gültigkeit.
+  final bool offers;
+
+  @override
+  Kind get kind => Kind.list;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'name': name,
+        'icon': icon,
+        if (categoryId != null) 'category': categoryId,
+        if (childId != null) 'child': childId,
+        if (offers) 'offers': true,
+      };
+
+  factory PlannerList.fromJson(Map<String, dynamic> j) => PlannerList(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        name: j['name'] as String,
+        icon: j['icon'] as String? ?? 'list',
+        categoryId: j['category'] as String?,
+        childId: j['child'] as String?,
+        offers: j['offers'] == true,
+      );
+}
+
+class ListItem extends Entity {
+  const ListItem({
+    required super.id,
+    required super.sort,
+    required this.listId,
+    required this.text,
+    this.done = false,
+    this.due,
+    this.dueHasTime = false,
+    this.note = '',
+    this.store,
+    this.price,
+    this.validUntil,
+  });
+
+  final String listId;
+  final String text;
+  final bool done;
+
+  /// Termin des Eintrags (siehe wall_time.dart).
+  final DateTime? due;
+
+  /// Hat [due] eine Uhrzeit oder gilt der Termin für den ganzen Tag?
+  final bool dueHasTime;
+  final String note;
+
+  /// Nur Angebote: Markt, Preis in Cent, letzter Tag.
+  final String? store;
+  final int? price;
+  final DateTime? validUntil;
+
+  bool expiredOn(DateTime today) =>
+      validUntil != null && validUntil!.isBefore(today);
+
+  ListItem withDone(bool done) => ListItem(
+        id: id,
+        sort: sort,
+        listId: listId,
+        text: text,
+        done: done,
+        due: due,
+        dueHasTime: dueHasTime,
+        note: note,
+        store: store,
+        price: price,
+        validUntil: validUntil,
+      );
+
+  @override
+  Kind get kind => Kind.item;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'list': listId,
+        'text': text,
+        if (done) 'done': true,
+        if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
+        if (note.isNotEmpty) 'note': note,
+        if (store != null) 'store': store,
+        if (price != null) 'price': price,
+        if (validUntil != null) 'until': formatDay(validUntil!),
+      };
+
+  factory ListItem.fromJson(Map<String, dynamic> j) {
+    final due = j['due'] as String?;
+    final until = j['until'] as String?;
+    return ListItem(
+      id: j['id'] as String,
+      sort: _sortOf(j),
+      listId: j['list'] as String,
+      text: j['text'] as String,
+      done: j['done'] == true,
+      due: due == null ? null : parseWall(due),
+      dueHasTime: due != null && due.contains('T'),
+      note: j['note'] as String? ?? '',
+      store: j['store'] as String?,
+      price: (j['price'] as num?)?.toInt(),
+      validUntil: until == null ? null : parseWall(until),
+    );
+  }
+}
+
+enum Repeat {
+  none('Einmalig'),
+  daily('Täglich'),
+  weekly('Wöchentlich'),
+  biweekly('Alle zwei Wochen'),
+  monthly('Monatlich'),
+  yearly('Jährlich');
+
+  const Repeat(this.label);
+  final String label;
+}
+
+class CalendarEvent extends Entity {
+  const CalendarEvent({
+    required super.id,
+    required super.sort,
+    required this.title,
+    required this.start,
+    required this.end,
+    this.allDay = false,
+    this.childIds = const [],
+    this.location = '',
+    this.note = '',
+    this.repeat = Repeat.none,
+    this.repeatUntil,
+    this.skip = const [],
+  });
+
+  final String title;
+
+  /// Beginn und Ende als Ortszeit (siehe wall_time.dart). Ganztägig: erster
+  /// und letzter Tag, jeweils 0 Uhr.
+  final DateTime start;
+  final DateTime end;
+  final bool allDay;
+
+  /// Beteiligte Kinder; leer = Termin der ganzen Familie.
+  final List<String> childIds;
+  final String location;
+  final String note;
+  final Repeat repeat;
+
+  /// Letzter Tag, an dem eine Wiederholung beginnen darf.
+  final DateTime? repeatUntil;
+
+  /// Einzeln gelöschte Wiederholungen (Tag des Beginns, `yyyy-MM-dd`).
+  final List<String> skip;
+
+  CalendarEvent copyWith({List<String>? childIds, List<String>? skip}) =>
+      CalendarEvent(
+        id: id,
+        sort: sort,
+        title: title,
+        start: start,
+        end: end,
+        allDay: allDay,
+        childIds: childIds ?? this.childIds,
+        location: location,
+        note: note,
+        repeat: repeat,
+        repeatUntil: repeatUntil,
+        skip: skip ?? this.skip,
+      );
+
+  @override
+  Kind get kind => Kind.event;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'title': title,
+        'start': allDay ? formatDay(start) : formatWall(start),
+        'end': allDay ? formatDay(end) : formatWall(end),
+        if (childIds.isNotEmpty) 'children': childIds,
+        if (location.isNotEmpty) 'location': location,
+        if (note.isNotEmpty) 'note': note,
+        if (repeat != Repeat.none) 'repeat': repeat.name,
+        if (repeatUntil != null) 'until': formatDay(repeatUntil!),
+        if (skip.isNotEmpty) 'skip': skip,
+      };
+
+  factory CalendarEvent.fromJson(Map<String, dynamic> j) {
+    final start = parseWall(j['start'] as String);
+    final end = parseWall(j['end'] as String);
+    if (end.isBefore(start)) throw const FormatException('Ende vor Beginn');
+    final until = j['until'] as String?;
+    return CalendarEvent(
+      id: j['id'] as String,
+      sort: _sortOf(j),
+      title: j['title'] as String,
+      start: start,
+      end: end,
+      allDay: !(j['start'] as String).contains('T'),
+      childIds: (j['children'] as List?)?.cast<String>().toList() ?? const [],
+      location: j['location'] as String? ?? '',
+      note: j['note'] as String? ?? '',
+      repeat: Repeat.values.asNameMap()[j['repeat']] ?? Repeat.none,
+      repeatUntil: until == null ? null : parseWall(until),
+      skip: (j['skip'] as List?)?.cast<String>().toList() ?? const [],
+    );
+  }
+}
+
+class Note extends Entity {
+  const Note({
+    required super.id,
+    required super.sort,
+    required this.childId,
+    this.title = '',
+    this.text = '',
+  });
+
+  final String childId;
+  final String title;
+  final String text;
+
+  @override
+  Kind get kind => Kind.note;
+
+  @override
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'sort': sort, 'child': childId, 'title': title, 'text': text};
+
+  factory Note.fromJson(Map<String, dynamic> j) => Note(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        childId: j['child'] as String,
+        title: j['title'] as String? ?? '',
+        text: j['text'] as String? ?? '',
+      );
+}
+
+/// Alle Daten der App.
+class AppData {
+  final _tables = {for (final k in Kind.values) k: <String, Entity>{}};
+
+  Map<String, Entity> table(Kind kind) => _tables[kind]!;
+
+  void put(Entity e) => table(e.kind)[e.id] = e;
+
+  List<T> _sorted<T extends Entity>(Kind kind) =>
+      table(kind).values.cast<T>().toList()
+        ..sort((a, b) {
+          final c = a.sort.compareTo(b.sort);
+          return c != 0 ? c : a.id.compareTo(b.id);
+        });
+
+  List<Child> get children => _sorted(Kind.child);
+  List<ListCategory> get categories => _sorted(Kind.category);
+  List<PlannerList> get lists => _sorted(Kind.list);
+  List<ListItem> get items => _sorted(Kind.item);
+  List<CalendarEvent> get events => _sorted(Kind.event);
+  List<Note> get notes => _sorted(Kind.note);
+
+  Child? child(String? id) => table(Kind.child)[id] as Child?;
+  ListCategory? category(String? id) =>
+      table(Kind.category)[id] as ListCategory?;
+  PlannerList? list(String? id) => table(Kind.list)[id] as PlannerList?;
+  CalendarEvent? event(String? id) => table(Kind.event)[id] as CalendarEvent?;
+  Note? note(String? id) => table(Kind.note)[id] as Note?;
+
+  List<ListItem> itemsOf(String listId) =>
+      items.where((i) => i.listId == listId).toList();
+
+  /// Listen eines Kindes bzw. (mit `null`) der Familie.
+  List<PlannerList> listsOf(String? childId) =>
+      lists.where((l) => child(l.childId)?.id == childId).toList();
+
+  /// Löscht [e] samt allem, was nur dazu gehört.
+  void delete(Entity e) {
+    switch (e) {
+      case Child():
+        for (final l in lists.where((l) => l.childId == e.id)) {
+          delete(l);
+        }
+        table(Kind.note).removeWhere((_, n) => (n as Note).childId == e.id);
+        for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
+          final rest = ev.childIds.where((c) => c != e.id).toList();
+          // Nicht zum Familientermin machen, was nur dieses Kind betraf.
+          rest.isEmpty ? delete(ev) : put(ev.copyWith(childIds: rest));
+        }
+      case PlannerList():
+        table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
+      case ListCategory() || ListItem() || CalendarEvent() || Note():
+        break;
+    }
+    table(e.kind).remove(e.id);
+  }
+}

@@ -1,0 +1,147 @@
+import 'dart:async';
+
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'app_state.dart';
+import 'click_cursor.dart';
+import 'repository.dart';
+import 'screens/calendar_screen.dart';
+import 'screens/children_screen.dart';
+import 'screens/lists_screen.dart';
+import 'screens/settings_screen.dart';
+import 'theme.dart';
+import 'widgets/common.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('de_DE');
+  final repo = Repository();
+  final state = AppState(repo, await repo.load(),
+      themeMode: await repo.loadThemeMode());
+  runApp(TarnoLinkApp(state: state));
+  unawaited(state.sync.start());
+}
+
+class TarnoLinkApp extends StatelessWidget {
+  const TarnoLinkApp({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) => ChangeNotifierProvider.value(
+        value: state,
+        child: Builder(
+          builder: (context) => MaterialApp(
+            title: 'Tarno Link',
+            debugShowCheckedModeBanner: false,
+            themeMode: context.select((AppState s) => s.themeMode),
+            theme: appTheme(Brightness.light),
+            darkTheme: appTheme(Brightness.dark),
+            locale: const Locale('de', 'DE'),
+            supportedLocales: const [Locale('de', 'DE')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            // Auch im Browser Uhrzeiten mit 24 Stunden eingeben.
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+              child: child!,
+            ),
+            home: const HomeShell(),
+          ),
+        ),
+      );
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  int _index = 0;
+
+  static const _pages = <(IconData, IconData, String, Widget)>[
+    (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
+      CalendarScreen()),
+    (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen()),
+    (Icons.child_care_outlined, Icons.child_care, 'Kinder', ChildrenScreen()),
+    (Icons.settings_outlined, Icons.settings, 'Einstellungen',
+      SettingsScreen()),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final sync = context.read<AppState>().sync;
+    if (state == AppLifecycleState.resumed) {
+      sync.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      sync.pause();
+    }
+  }
+
+  void _go(int i) => setState(() => _index = i);
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= wideLayout;
+    final body = IndexedStack(
+      index: _index,
+      children: [for (final p in _pages) p.$4],
+    );
+    return Scaffold(
+      body: !wide
+          ? body
+          : Row(
+              children: [
+                ClickCursorArea(
+                  child: NavigationRail(
+                    labelType: NavigationRailLabelType.all,
+                    selectedIndex: _index,
+                    onDestinationSelected: _go,
+                    destinations: [
+                      for (final (icon, active, label, _) in _pages)
+                        NavigationRailDestination(
+                            icon: Icon(icon),
+                            selectedIcon: Icon(active),
+                            label: Text(label)),
+                    ],
+                  ),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            ),
+      bottomNavigationBar: wide
+          ? null
+          : ClickCursorArea(
+              child: NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _go,
+                destinations: [
+                  for (final (icon, active, label, _) in _pages)
+                    NavigationDestination(
+                        icon: Icon(icon),
+                        selectedIcon: Icon(active),
+                        label: label),
+                ],
+              ),
+            ),
+    );
+  }
+}
