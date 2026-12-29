@@ -202,6 +202,7 @@ void main() {
     await waitFor(() => b.state.data.items.length == 2, 'Mia sieht die Liste');
     await waitFor(() => a.state.data.member(mia.id) != null, 'Anna sieht Mia');
     expect(a.state.data.member(mia.id)!.childId, 'k');
+    expect(a.state.data.parents.map((m) => m.name), ['Anna']);
     expect(b.state.can(Permission.manageFamily), isFalse);
     expect(() => b.state.accounts.invite(Role.parent),
         throwsA(isA<AccountException>()));
@@ -232,7 +233,14 @@ void main() {
     await a.state.accounts.setRole(mia.id, Role.parent);
     await b.state.sync.syncNow(const Duration(seconds: 5));
     await waitFor(() => b.state.can(Permission.manageFamily), 'neue Rolle');
+    await a.state.put(a.state.data.member(mia.id)!.copyWith(childId: () => null));
+    await a.state.accounts.members();
+    await waitFor(
+        () => b.state.data.parents.length == 2, 'Mia gilt als Elternteil');
     await a.state.accounts.setRole(mia.id, Role.child);
+    await a.state.accounts.members();
+    await waitFor(
+        () => b.state.data.parents.length == 1, 'Mia gilt wieder als Kind');
 
     // Passwort ändern meldet das andere Gerät ab; ungesendete Änderungen
     // kommen nach der neuen Anmeldung trotzdem an.
@@ -248,6 +256,8 @@ void main() {
     await waitFor(() => b.state.sync.problem == SyncProblem.signedOut,
         'Mia hat keinen Zugang mehr');
     expect(formatChecked(done, a.state.data), startsWith('Mia, Heute'));
+    await a.state.accounts.members();
+    expect(a.state.data.member(mia.id)!.removed, isTrue);
 
     await a2.state.accounts.logout();
     expect(a2.state.data.lists, isEmpty);

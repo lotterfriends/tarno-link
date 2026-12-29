@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'app_state.dart';
 import 'models.dart';
 import 'passkeys.dart';
+import 'permissions.dart';
 import 'sync/account_client.dart';
 import 'sync/sync_crypto.dart';
 import 'sync/sync_records.dart';
@@ -121,7 +122,11 @@ class Accounts {
         user);
     await _enter(server, code, account);
     await _state.put(Member(
-        id: account.id, sort: newSort(), name: name, childId: childId));
+        id: account.id,
+        sort: newSort(),
+        name: name,
+        childId: childId,
+        childRole: account.role == Role.child));
   }
 
   Future<void> login({
@@ -202,8 +207,10 @@ class Accounts {
   }
 
   Future<List<ServerMember>> members() async {
+    // Vor der Anfrage merken: Wer erst danach dazukommt, fehlt in der Antwort.
+    final known = _state.data.members.map((m) => m.id).toSet();
     final r = await _client.call({'op': 'members'});
-    return [
+    final members = <ServerMember>[
       for (final m in (r['members'] as List).cast<Map<String, dynamic>>())
         (
           id: m['id'] as String,
@@ -211,6 +218,29 @@ class Accounts {
           role: Role.of(m['role']),
         ),
     ];
+    if (_state.can(Permission.manageFamily)) {
+      await _adopt(known, {for (final m in members) m.id: m.role});
+    }
+    return members;
+  }
+
+  /// Überträgt Rollen und entfernte Konten in die [Member] mit den IDs
+  /// [known], damit alle Geräte wissen, wer Elternteil ist.
+  Future<void> _adopt(Set<String> known, Map<String, Role> roles) async {
+    Iterable<Member> changed(AppData d) => [
+          for (final m in d.members)
+            if (known.contains(m.id))
+              m.copyWith(
+                  childRole: roles.containsKey(m.id)
+                      ? roles[m.id] == Role.child
+                      : null,
+                  removed: !roles.containsKey(m.id)),
+        ].where((m) {
+          final old = d.member(m.id)!;
+          return old.childRole != m.childRole || old.removed != m.removed;
+        });
+    if (changed(_state.data).isEmpty) return;
+    await _state.update((d) => changed(d).forEach(d.put));
   }
 
   /// Einladungslink, sieben Tage und für eine Person gültig. Das Konto gehört

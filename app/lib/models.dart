@@ -290,6 +290,7 @@ class CalendarEvent extends Entity {
     required this.end,
     this.allDay = false,
     this.childIds = const [],
+    this.parentIds = const [],
     this.location = '',
     this.note = '',
     this.repeat = Repeat.none,
@@ -305,8 +306,10 @@ class CalendarEvent extends Entity {
   final DateTime end;
   final bool allDay;
 
-  /// Beteiligte Kinder; leer = Termin der ganzen Familie.
+  /// Beteiligte Kinder und Elternteile (IDs der [Member]); beides leer =
+  /// Termin der ganzen Familie.
   final List<String> childIds;
+  final List<String> parentIds;
   final String location;
   final String note;
   final Repeat repeat;
@@ -326,6 +329,7 @@ class CalendarEvent extends Entity {
         end: end,
         allDay: allDay,
         childIds: childIds ?? this.childIds,
+        parentIds: parentIds,
         location: location,
         note: note,
         repeat: repeat,
@@ -344,6 +348,7 @@ class CalendarEvent extends Entity {
         'start': allDay ? formatDay(start) : formatWall(start),
         'end': allDay ? formatDay(end) : formatWall(end),
         if (childIds.isNotEmpty) 'children': childIds,
+        if (parentIds.isNotEmpty) 'parents': parentIds,
         if (location.isNotEmpty) 'location': location,
         if (note.isNotEmpty) 'note': note,
         if (repeat != Repeat.none) 'repeat': repeat.name,
@@ -364,6 +369,7 @@ class CalendarEvent extends Entity {
       end: end,
       allDay: !(j['start'] as String).contains('T'),
       childIds: (j['children'] as List?)?.cast<String>().toList() ?? const [],
+      parentIds: (j['parents'] as List?)?.cast<String>().toList() ?? const [],
       location: j['location'] as String? ?? '',
       note: j['note'] as String? ?? '',
       repeat: Repeat.values.asNameMap()[j['repeat']] ?? Repeat.none,
@@ -411,6 +417,8 @@ class Member extends Entity {
     required super.sort,
     required this.name,
     this.childId,
+    this.childRole = false,
+    this.removed = false,
   });
 
   final String name;
@@ -418,11 +426,25 @@ class Member extends Entity {
   /// Kind, dem das Konto gehört.
   final String? childId;
 
-  Member copyWith({String? name, String? Function()? childId}) => Member(
+  /// Kopie dessen, was der Server über das Konto weiß: ob es die Rolle Kind
+  /// hat und ob es entfernt wurde. Für Rechte zählt nur der Server.
+  final bool childRole;
+  final bool removed;
+
+  bool get isParent => !childRole && childId == null && !removed;
+
+  Member copyWith(
+          {String? name,
+          String? Function()? childId,
+          bool? childRole,
+          bool? removed}) =>
+      Member(
         id: id,
         sort: sort,
         name: name ?? this.name,
         childId: childId == null ? this.childId : childId(),
+        childRole: childRole ?? this.childRole,
+        removed: removed ?? this.removed,
       );
 
   @override
@@ -434,6 +456,8 @@ class Member extends Entity {
         'sort': sort,
         'name': name,
         if (childId != null) 'child': childId,
+        if (childRole) 'childRole': true,
+        if (removed) 'removed': true,
       };
 
   factory Member.fromJson(Map<String, dynamic> j) => Member(
@@ -441,6 +465,8 @@ class Member extends Entity {
         sort: _sortOf(j),
         name: j['name'] as String,
         childId: j['child'] as String?,
+        childRole: j['childRole'] == true,
+        removed: j['removed'] == true,
       );
 }
 
@@ -465,6 +491,10 @@ class AppData {
   List<ListItem> get items => _sorted(Kind.item);
   List<CalendarEvent> get events => _sorted(Kind.event);
   List<Note> get notes => _sorted(Kind.note);
+  List<Member> get members => _sorted(Kind.member);
+
+  /// Mitglieder, denen sich Termine zuordnen lassen.
+  List<Member> get parents => members.where((m) => m.isParent).toList();
 
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
@@ -492,7 +522,9 @@ class AppData {
         for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
           final rest = ev.childIds.where((c) => c != e.id).toList();
           // Nicht zum Familientermin machen, was nur dieses Kind betraf.
-          rest.isEmpty ? delete(ev) : put(ev.copyWith(childIds: rest));
+          rest.isEmpty && ev.parentIds.isEmpty
+              ? delete(ev)
+              : put(ev.copyWith(childIds: rest));
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);

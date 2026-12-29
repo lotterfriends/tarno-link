@@ -40,13 +40,16 @@ AppData fullData() => AppData()
       start: parseWall('2027-01-05T15:00'),
       end: parseWall('2027-01-05T16:00'),
       childIds: const ['k'],
+      parentIds: const ['m2'],
       location: 'Halle',
       note: 'Schuhe',
       repeat: Repeat.weekly,
       repeatUntil: parseWall('2027-06-30'),
       skip: const ['2027-01-12']))
   ..put(const Note(id: 'n', sort: 6, childId: 'k', title: 'Größe', text: '116'))
-  ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'));
+  ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'))
+  ..put(const Member(
+      id: 'm2', sort: 8, name: 'Ben', childRole: true, removed: true));
 
 SyncState state() =>
     SyncState(url: 'http://x', code: SyncCrypto.generateCode());
@@ -91,7 +94,7 @@ void main() {
 
   test('Alle Daten werden zu Datensätzen und zurück', () {
     final records = recordsOf(fullData());
-    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m'});
+    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2'});
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
     expect(recordsOf(copy), records);

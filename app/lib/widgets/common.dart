@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../app_state.dart';
 import '../icons.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -42,7 +44,6 @@ class ChildAvatar extends StatelessWidget {
     final photo = kid.photo;
     // Je Kind-Objekt nur einmal dekodieren, sonst flackert das Bild.
     final bytes = photo == null ? null : _photos[kid] ??= base64Decode(photo);
-    final onColor = ThemeData.estimateBrightnessForColor(color);
     return Container(
       width: radius * 2,
       height: radius * 2,
@@ -56,36 +57,58 @@ class ChildAvatar extends StatelessWidget {
               fit: BoxFit.cover,
               gaplessPlayback: true,
               excludeFromSemantics: true)
-          : ExcludeSemantics(
-              child: Text(
-                kid.name.isEmpty
-                    ? '?'
-                    : kid.name.characters.first.toUpperCase(),
-                textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: radius,
-                  fontWeight: FontWeight.w600,
-                  color: onColor == Brightness.dark
-                      ? Colors.white
-                      : Colors.black87,
-                ),
-              ),
-            ),
+          : _Initial(kid.name, color: color, size: radius),
     );
   }
 }
 
-/// Bild eines Mitglieds: das des verknüpften Kindes, sonst der Anfangsbuchstabe.
-class MemberAvatar extends StatelessWidget {
-  const MemberAvatar({super.key, required this.name, this.kid});
+/// Anfangsbuchstabe von [name], lesbar auf [color].
+class _Initial extends StatelessWidget {
+  const _Initial(this.name, {required this.color, required this.size});
 
   final String name;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: Text(
+          name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w600,
+            color: ThemeData.estimateBrightnessForColor(color) ==
+                    Brightness.dark
+                ? Colors.white
+                : Colors.black87,
+          ),
+        ),
+      );
+}
+
+/// Bild eines Mitglieds: das des verknüpften Kindes, sonst der
+/// Anfangsbuchstabe auf [color].
+class MemberAvatar extends StatelessWidget {
+  const MemberAvatar(
+      {super.key,
+      required this.name,
+      required this.color,
+      this.kid,
+      this.radius = 20});
+
+  final String name;
+  final Color color;
   final Child? kid;
+  final double radius;
 
   @override
   Widget build(BuildContext context) => kid != null
-      ? ChildAvatar(kid!)
-      : CircleAvatar(child: Text(name.characters.first.toUpperCase()));
+      ? ChildAvatar(kid!, radius: radius)
+      : CircleAvatar(
+          radius: radius,
+          backgroundColor: color,
+          child: _Initial(name, color: color, size: radius));
 }
 
 /// Runder Haken zum Erledigen.
@@ -282,20 +305,22 @@ class IconPicker extends StatelessWidget {
   }
 }
 
-/// Auswahl beteiligter Kinder; keines = Familie.
-class ChildrenPicker extends StatelessWidget {
-  const ChildrenPicker(
+/// Auswahl beteiligter Personen über ihre IDs; niemand = Familie.
+class PeoplePicker extends StatelessWidget {
+  const PeoplePicker(
       {super.key,
+      this.parents = const [],
       required this.children,
       required this.selected,
       required this.onChanged,
       this.single = false});
 
+  final List<Member> parents;
   final List<Child> children;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
 
-  /// Höchstens ein Kind wählbar.
+  /// Höchstens eine Person wählbar.
   final bool single;
 
   @override
@@ -310,15 +335,28 @@ class ChildrenPicker extends StatelessWidget {
             selected: selected.isEmpty,
             onSelected: (_) => onChanged({}),
           ),
-          for (final c in children)
+          for (final (id, name, avatar) in [
+            for (final m in parents)
+              (
+                m.id,
+                m.name,
+                MemberAvatar(
+                    name: m.name,
+                    color: memberColor(
+                        context, context.read<AppState>().data, m.id),
+                    radius: 12)
+              ),
+            for (final c in children)
+              (c.id, c.name, ChildAvatar(c, radius: 12)),
+          ])
             FilterChip(
-              avatar: ChildAvatar(c, radius: 12),
-              label: Text(c.name),
+              avatar: avatar,
+              label: Text(name),
               showCheckmark: false,
-              selected: selected.contains(c.id),
+              selected: selected.contains(id),
               onSelected: (on) => onChanged({
-                if (!single) ...selected.where((id) => id != c.id),
-                if (on) c.id,
+                if (!single) ...selected.where((other) => other != id),
+                if (on) id,
               }),
             ),
         ],
