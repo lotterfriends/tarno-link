@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import 'list_editors.dart';
@@ -35,6 +36,9 @@ class _ListScreenState extends State<ListScreen> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   String? _store;
+
+  /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
+  bool _adding = false;
 
   @override
   void dispose() {
@@ -110,21 +114,25 @@ class _ListScreenState extends State<ListScreen> {
     final expired = item.expiredOn(today());
     final overdue =
         !item.done && item.due != null && dayOf(item.due!).isBefore(today());
-    final details = <InlineSpan>[
-      if (item.doneAt != null) TextSpan(text: formatChecked(item, state.data)),
+    final details = <(IconData?, String, bool)>[
+      if (item.doneAt != null) (null, formatChecked(item, state.data), false),
       if (item.due != null)
-        TextSpan(
-            text: formatDue(item.due!, item.dueHasTime),
-            style: overdue ? TextStyle(color: scheme.error) : null),
+        (
+          Icons.calendar_today_outlined,
+          formatDue(item.due!, item.dueHasTime),
+          overdue
+        ),
       if (item.validUntil != null)
-        TextSpan(
-            text: expired
-                ? 'abgelaufen'
-                : 'gültig bis ${formatDateShort(item.validUntil!)}',
-            style: expired ? TextStyle(color: scheme.error) : null),
-      if (item.note.isNotEmpty) TextSpan(text: item.note),
+        (
+          null,
+          expired
+              ? 'abgelaufen'
+              : 'gültig bis ${formatDateShort(item.validUntil!)}',
+          expired
+        ),
+      if (item.note.isNotEmpty) (null, item.note, false),
     ];
-    return Dismissible(
+    final tile = Dismissible(
       key: ValueKey(item.id),
       background: Container(
         color: scheme.errorContainer,
@@ -135,11 +143,12 @@ class _ListScreenState extends State<ListScreen> {
       direction: DismissDirection.endToStart,
       onDismissed: (_) => _remove([item]),
       child: ListTile(
-        contentPadding: const EdgeInsets.only(left: 4, right: 16),
-        leading: Checkbox(
-          semanticLabel: '${item.text} erledigt',
+        contentPadding:
+            const EdgeInsets.fromLTRB(8, 2, 16, 2),
+        leading: DoneCheckbox(
+          label: '${item.text} erledigt',
           value: item.done,
-          onChanged: (v) => state.setDone(item, v!),
+          onChanged: (v) => state.setDone(item, v),
         ),
         title: Text(
           item.text,
@@ -153,9 +162,23 @@ class _ListScreenState extends State<ListScreen> {
             ? null
             : Text.rich(
                 TextSpan(children: [
-                  for (final (i, d) in details.indexed) ...[
+                  for (final (i, (icon, text, red)) in details.indexed) ...[
                     if (i > 0) const TextSpan(text: ' · '),
-                    d,
+                    if (icon != null)
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(icon,
+                              size: 14,
+                              color: red
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    TextSpan(
+                        text: text,
+                        style: red ? TextStyle(color: scheme.error) : null),
                   ],
                 ]),
                 maxLines: 2,
@@ -168,7 +191,77 @@ class _ListScreenState extends State<ListScreen> {
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
       ),
     );
+    return Padding(
+      key: ValueKey(item.id),
+      padding: const EdgeInsets.only(bottom: rowGap),
+      child: Card(child: tile),
+    );
   }
+
+  /// Eingabe für neue Einträge am unteren Rand.
+  Widget _addBar(PlannerList list, List<String> stores, {required bool wide}) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (list.offers)
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final s in stores)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(s),
+                          selected: _store == s,
+                          onSelected: (on) =>
+                              setState(() => _store = on ? s : null),
+                        ),
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.add),
+                      label: const Text('Anderer'),
+                      onPressed: _newStore,
+                    ),
+                  ],
+                ),
+              ),
+            TextField(
+              controller: _text,
+              focusNode: _focus,
+              autofocus: !wide,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.done,
+              // Tastatur für den nächsten Eintrag offen lassen.
+              onEditingComplete: () {},
+              onSubmitted: (_) => _add(list),
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.all(16),
+                hintText: list.offers
+                    ? _store == null
+                        ? 'Angebot hinzufügen'
+                        : 'Angebot bei $_store hinzufügen'
+                    : 'Eintrag hinzufügen',
+                prefixIcon: wide
+                    ? null
+                    : IconButton(
+                        tooltip: 'Eingabe schließen',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => _adding = false),
+                      ),
+                suffixIcon: IconButton(
+                  tooltip: 'Hinzufügen',
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _add(list),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   /// Offene Einträge einer Angebotsliste, je Markt ein Abschnitt.
   List<Widget> _byStore(
@@ -187,7 +280,7 @@ class _ListScreenState extends State<ListScreen> {
     return [
       for (final n in names) ...[
         Padding(
-          padding: const EdgeInsets.only(left: 12),
+          padding: const EdgeInsets.only(left: 4),
           child: SectionTitle(n.isEmpty ? 'Ohne Supermarkt' : n,
               leading: const Icon(Icons.storefront_outlined, size: 20)),
         ),
@@ -222,124 +315,116 @@ class _ListScreenState extends State<ListScreen> {
     }.toList()
       ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            child == null
-                ? Icon(listIcon(list.icon))
-                : ChildAvatar(child, radius: 16),
-            const SizedBox(width: 12),
-            Flexible(child: Text(list.name, overflow: TextOverflow.ellipsis)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Liste bearbeiten',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => showEditor(context, ListEditor(list: list)),
-          ),
-          if (expired.isNotEmpty)
-            PopupMenuButton<void>(
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  onTap: () => _remove(expired),
-                  child: const Text('Abgelaufene löschen'),
-                ),
-              ],
+    final wide = MediaQuery.sizeOf(context).width >= wideLayout;
+    final theme = Theme.of(context);
+    final scaler =
+        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6);
+    final titleStyle = theme.appBarTheme.titleTextStyle!
+        .copyWith(fontSize: 28, height: 1.25);
+    return PopScope(
+      canPop: wide || !_adding,
+      // „Zurück“ schließt zuerst die Eingabe.
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _adding = false);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          actions: [
+            IconButton(
+              tooltip: 'Liste bearbeiten',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => showEditor(context, ListEditor(list: list)),
             ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: SafeArea(
-        child: Narrow(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (list.offers)
-                SizedBox(
-                  height: 48,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: [
-                      for (final s in stores)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text(s),
-                            selected: _store == s,
-                            onSelected: (on) =>
-                                setState(() => _store = on ? s : null),
-                          ),
-                        ),
-                      ActionChip(
-                        avatar: const Icon(Icons.add),
-                        label: const Text('Anderer'),
-                        onPressed: _newStore,
-                      ),
-                    ],
+            if (expired.isNotEmpty)
+              PopupMenuButton<void>(
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    onTap: () => _remove(expired),
+                    child: const Text('Abgelaufene löschen'),
                   ),
+                ],
+              ),
+            const SizedBox(width: 8),
+          ],
+          bottom: PreferredSize(
+            preferredSize: Size.fromHeight(scaler.scale(35) + 16),
+            child: Narrow(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Row(
+                  children: [
+                    child == null
+                        ? Icon(listIcon(list.icon),
+                            size: 30, color: theme.colorScheme.primary)
+                        : ChildAvatar(child, radius: 16),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(list.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textScaler: scaler,
+                            style: titleStyle),
+                      ),
+                    ),
+                  ],
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: TextField(
-                  controller: _text,
-                  focusNode: _focus,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.done,
-                  // Tastatur für den nächsten Eintrag offen lassen.
-                  onEditingComplete: () {},
-                  onSubmitted: (_) => _add(list),
-                  decoration: InputDecoration(
-                    hintText: list.offers
-                        ? _store == null
-                            ? 'Angebot hinzufügen'
-                            : 'Angebot bei $_store hinzufügen'
-                        : 'Eintrag hinzufügen',
-                    suffixIcon: IconButton(
-                      tooltip: 'Hinzufügen',
-                      icon: const Icon(Icons.add),
-                      onPressed: () => _add(list),
+              ),
+            ),
+          ),
+        ),
+        floatingActionButton: wide || _adding
+            ? null
+            : AddButton(
+                tooltip:
+                    list.offers ? 'Angebot hinzufügen' : 'Eintrag hinzufügen',
+                onPressed: () => setState(() => _adding = true),
+              ),
+        body: SafeArea(
+          child: Narrow(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  // Eigener Bereich für Bildschirmleser: Sonst verliert das
+                  // Eingabefeld im Browser den Fokus, wenn sich die Liste
+                  // ändert.
+                  child: Semantics(
+                    container: true,
+                    explicitChildNodes: true,
+                    child: ListView(
+                      // Unten Platz für den runden Knopf.
+                      padding: EdgeInsets.fromLTRB(
+                          8, 0, 8, wide || _adding ? 8 : 88),
+                      children: [
+                        if (items.isEmpty)
+                          EmptyHint(
+                              icon: listIcon(list.icon),
+                              text: 'Diese Liste ist noch leer.'),
+                        if (list.offers)
+                          ..._byStore(context, open, list)
+                        else
+                          for (final i in open) _tile(context, i, list),
+                        if (done.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: SectionTitle(
+                              'Erledigt',
+                              trailing: TextButton(
+                                  onPressed: () => _remove(done),
+                                  child: const Text('Alle löschen')),
+                            ),
+                          ),
+                          for (final i in done) _tile(context, i, list),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-              ),
-              Expanded(
-                // Eigener Bereich für Bildschirmleser: Sonst verliert das
-                // Eingabefeld im Browser den Fokus, wenn sich die Liste ändert.
-                child: Semantics(
-                  container: true,
-                  explicitChildNodes: true,
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    children: [
-                      if (items.isEmpty)
-                        EmptyHint(
-                            icon: listIcon(list.icon),
-                            text: 'Diese Liste ist noch leer.'),
-                      if (list.offers)
-                        ..._byStore(context, open, list)
-                      else
-                        for (final i in open) _tile(context, i, list),
-                      if (done.isNotEmpty) ...[
-                        Padding(
-                          padding: const EdgeInsets.only(left: 12, right: 8),
-                          child: SectionTitle(
-                            'Erledigt',
-                            trailing: TextButton(
-                                onPressed: () => _remove(done),
-                                child: const Text('Alle löschen')),
-                          ),
-                        ),
-                        for (final i in done) _tile(context, i, list),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
+                if (wide || _adding) _addBar(list, stores, wide: wide),
+              ],
+            ),
           ),
         ),
       ),

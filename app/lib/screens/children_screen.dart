@@ -6,6 +6,7 @@ import '../calendar.dart';
 import '../format.dart';
 import '../models.dart';
 import '../permissions.dart';
+import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
@@ -40,15 +41,13 @@ class ChildrenScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('Kinder')),
       floatingActionButton: !state.can(Permission.manageChildren)
           ? null
-          : FloatingActionButton.extended(
-        heroTag: null,
+          : AddButton(
+        tooltip: 'Neues Kind',
         onPressed: () => showEditor(context, const ChildEditor()),
-        icon: const Icon(Icons.add),
-        label: const Text('Kind'),
       ),
       body: Narrow(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
           children: [
             if (children.isEmpty)
               const EmptyHint(
@@ -58,7 +57,7 @@ class ChildrenScreen extends StatelessWidget {
               ),
             for (final c in children)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: rowGap),
                 child: _card(context, c, data),
               ),
           ],
@@ -134,7 +133,7 @@ class ChildScreen extends StatelessWidget {
       ),
       body: Narrow(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
           children: [
             Center(child: ChildAvatar(child, radius: 56)),
             const SizedBox(height: 12),
@@ -159,7 +158,7 @@ class ChildScreen extends StatelessWidget {
             if (notes.isEmpty) none('Noch keine Notizen.'),
             for (final n in notes)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(bottom: rowGap),
                 child: Card(
                   child: ListTile(
                     title: n.title.isEmpty ? null : Text(n.title),

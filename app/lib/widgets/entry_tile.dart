@@ -37,7 +37,7 @@ class EntryTile extends StatelessWidget {
       if (event != null && event.repeat != Repeat.none) event.repeat.label,
     ].join(' · ');
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
         child: InkWell(
           onTap: () => showEditor(
@@ -51,9 +51,10 @@ class EntryTile extends StatelessWidget {
               children: [
                 Container(width: 5, color: entryColor(context, e, state.data)),
                 if (e.item case final item?)
-                  Checkbox(
+                  DoneCheckbox(
+                    label: '${item.text} erledigt',
                     value: item.done,
-                    onChanged: (v) => state.setDone(item, v!),
+                    onChanged: (v) => state.setDone(item, v),
                   )
                 else
                   const SizedBox(width: 12),

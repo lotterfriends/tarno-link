@@ -4,19 +4,81 @@ import 'calendar.dart';
 import 'click_cursor.dart';
 import 'models.dart';
 
-const _seed = Color(0xFF2F6690);
+/// Abstand zwischen Karten, die eine Liste bilden.
+const rowGap = 2.0;
+
+final cardRadius = BorderRadius.circular(6);
+
+/// Dunkel fast schwarz mit grauen Karten, hell das Gegenstück dazu; Titel,
+/// Symbole und Knöpfe in Blauviolett.
+ColorScheme _scheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  final accent = dark ? const Color(0xFF788CDE) : const Color(0xFF4A5DB0);
+  final background = dark ? const Color(0xFF080808) : const Color(0xFFEFF0F6);
+  final card = dark ? const Color(0xFF212121) : Colors.white;
+  final raised = dark ? const Color(0xFF2C2C2C) : Colors.white;
+  return ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+      .copyWith(
+    primary: accent,
+    onPrimary: dark ? Colors.black : Colors.white,
+    secondaryContainer:
+        dark ? const Color(0xFF333B60) : const Color(0xFFD9DEF6),
+    onSecondaryContainer:
+        dark ? const Color(0xFFDDE2FA) : const Color(0xFF1F2B62),
+    error: dark ? const Color(0xFFFF5252) : const Color(0xFFC4282D),
+    onError: dark ? Colors.black : Colors.white,
+    surface: background,
+    surfaceContainerLowest: background,
+    surfaceContainerLow: card,
+    surfaceContainer: dark ? const Color(0xFF151515) : Colors.white,
+    surfaceContainerHigh: raised,
+    surfaceContainerHighest:
+        dark ? const Color(0xFF363636) : const Color(0xFFE2E4EE),
+    onSurface: dark ? const Color(0xFFE8E8E8) : const Color(0xFF1F1F24),
+    onSurfaceVariant: dark ? const Color(0xFF9E9E9E) : const Color(0xFF5C5E69),
+    outline: dark ? const Color(0xFF919191) : const Color(0xFF747684),
+    outlineVariant: dark ? const Color(0xFF3A3A3A) : const Color(0xFFD0D2DE),
+    surfaceTint: Colors.transparent,
+  );
+}
 
 ThemeData appTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(seedColor: _seed, brightness: brightness);
-  return withClickCursors(ThemeData(
-    colorScheme: scheme,
-    inputDecorationTheme:
-        const InputDecorationThemeData(border: OutlineInputBorder()),
+  final scheme = _scheme(brightness);
+  final base = ThemeData(colorScheme: scheme);
+  return withClickCursors(base.copyWith(
+    appBarTheme: AppBarThemeData(
+      backgroundColor: scheme.surface,
+      foregroundColor: scheme.primary,
+      scrolledUnderElevation: 0,
+      titleTextStyle: base.textTheme.headlineSmall?.copyWith(
+          color: scheme.primary, fontSize: 24, fontWeight: FontWeight.w500),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      filled: true,
+      fillColor: scheme.surfaceContainerLow,
+      border: UnderlineInputBorder(borderRadius: cardRadius),
+    ),
     cardTheme: CardThemeData(
       elevation: 0,
       margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: cardRadius),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      shape: const CircleBorder(),
+      side: BorderSide(color: scheme.outline, width: 1.5),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      shape: const CircleBorder(),
+      backgroundColor: scheme.primary,
+      foregroundColor: scheme.onPrimary,
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
     ),
   ));
 }

@@ -88,6 +88,47 @@ class MemberAvatar extends StatelessWidget {
       : CircleAvatar(child: Text(name.characters.first.toUpperCase()));
 }
 
+/// Runder Haken zum Erledigen.
+class DoneCheckbox extends StatelessWidget {
+  const DoneCheckbox(
+      {super.key, required this.value, required this.onChanged, this.label});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) => Transform.scale(
+        scale: 1.3,
+        child: Checkbox(
+          semanticLabel: label,
+          value: value,
+          onChanged: (v) => onChanged(v!),
+        ),
+      );
+}
+
+/// Runder Knopf zum Anlegen.
+class AddButton extends StatelessWidget {
+  const AddButton(
+      {super.key,
+      required this.tooltip,
+      required this.onPressed,
+      this.icon = Icons.add});
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => FloatingActionButton(
+        heroTag: null,
+        tooltip: tooltip,
+        onPressed: onPressed,
+        child: Icon(icon, size: 28),
+      );
+}
+
 /// Auswahl eines Kindes oder keines.
 class ChildDropdown extends StatelessWidget {
   const ChildDropdown({
@@ -164,12 +205,20 @@ class SectionTitle extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 40),
           child: Row(
             children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 10)],
+              if (leading != null) ...[
+                IconTheme.merge(
+                  data: IconThemeData(
+                      color: Theme.of(context).colorScheme.primary),
+                  child: leading!,
+                ),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Semantics(
                   header: true,
                   child: Text(text,
-                      style: Theme.of(context).textTheme.titleMedium),
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.primary)),
                 ),
               ),
               ?trailing,
@@ -348,7 +397,8 @@ class _EditorFrameState extends State<EditorFrame> {
             icon: const Icon(Icons.close),
             onPressed: () => Navigator.pop(context),
           ),
-          title: Text(widget.title),
+          // Kleiner als sonst: Daneben stehen noch die Knöpfe.
+          title: Text(widget.title, style: const TextStyle(fontSize: 20)),
           actions: [
             if (widget.onDelete != null)
               IconButton(
@@ -397,7 +447,7 @@ class PickerField extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         button: true,
         child: InkWell(
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: cardRadius,
           onTap: onTap,
           child: InputDecorator(
             isEmpty: value == null,

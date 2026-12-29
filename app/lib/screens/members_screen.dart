@@ -8,6 +8,7 @@ import '../models.dart';
 import '../permissions.dart';
 import '../sync/account_client.dart';
 import '../sync/sync_records.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// Konten der Familie: ansehen, einladen, entfernen.
@@ -174,11 +175,10 @@ class _MembersScreenState extends State<MembersScreen> {
       appBar: AppBar(title: const Text('Familienmitglieder')),
       floatingActionButton: !state.can(Permission.manageFamily)
           ? null
-          : FloatingActionButton.extended(
-        heroTag: null,
+          : AddButton(
+        tooltip: 'Einladen',
+        icon: Icons.person_add_outlined,
         onPressed: _busy ? null : _invite,
-        icon: const Icon(Icons.person_add_outlined),
-        label: const Text('Einladen'),
       ),
       body: Narrow(
         child: FutureBuilder(
@@ -201,7 +201,7 @@ class _MembersScreenState extends State<MembersScreen> {
             }
             final manage = state.can(Permission.manageFamily);
             return ListView(
-              padding: const EdgeInsets.only(bottom: 96),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
               children: [
                 for (final m in members)
                   () {
@@ -209,7 +209,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     final member = state.data.member(m.id);
                     final name = member?.name ?? m.user;
                     final kid = state.data.child(member?.childId);
-                    return ListTile(
+                    final tile = ListTile(
                       leading: MemberAvatar(name: name, kid: kid),
                       title: Text(self ? '$name (du)' : name),
                       subtitle: Text([
@@ -234,6 +234,10 @@ class _MembersScreenState extends State<MembersScreen> {
                                       last: members.length == 1),
                             )
                           : null,
+                    );
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: rowGap),
+                      child: Card(child: tile),
                     );
                   }(),
               ],

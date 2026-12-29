@@ -55,7 +55,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 const SizedBox(height: 16),
                 Text('Tarno Link',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.headlineMedium),
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w500)),
                 const SizedBox(height: 8),
                 const Text('Kalender, Listen und Notizen für die Familie',
                     textAlign: TextAlign.center),
