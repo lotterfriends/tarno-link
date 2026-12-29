@@ -119,7 +119,7 @@ class _ListEditorState extends State<ListEditor> {
         ),
         if (data.children.isNotEmpty) ...[
           const Text('Gehört zu'),
-          ChildrenPicker(
+          PeoplePicker(
             children: data.children,
             single: true,
             selected: {?data.child(_child)?.id},

@@ -50,9 +50,9 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `g` | Kategorie | `name`, `icon` |
 | `l` | Liste | `name`, `icon`, `category?`, `child?`, `offers?` (Angebotsliste) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
-| `e` | Termin | `title`, `start`, `end`, `children?` (IDs, fehlt = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
+| `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child`, `title`, `text` |
-| `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind). `id` ist die ID des Kontos |
+| `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

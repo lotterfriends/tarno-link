@@ -10,13 +10,15 @@ import 'package:tarno_link/wall_time.dart';
 
 void main() {
   test('Kind löschen nimmt mit, was nur dazu gehört', () {
-    CalendarEvent event(String id, List<String> children) => CalendarEvent(
+    CalendarEvent event(String id, List<String> children,
+            [List<String> parents = const []]) => CalendarEvent(
         id: id,
         sort: 0,
         title: id,
         start: DateTime.utc(2027),
         end: DateTime.utc(2027),
-        childIds: children);
+        childIds: children,
+        parentIds: parents);
     final mia = const Child(id: 'mia', sort: 1, name: 'Mia');
     final d = AppData()
       ..put(mia)
@@ -28,13 +30,16 @@ void main() {
       ..put(const Note(id: 'n1', sort: 1, childId: 'mia'))
       ..put(event('nurMia', ['mia']))
       ..put(event('beide', ['mia', 'ben']))
+      ..put(event('mitAnna', ['mia'], ['anna']))
       ..put(event('familie', []))
       ..delete(mia);
     expect(d.lists.map((l) => l.id), ['l2']);
     expect(d.items.map((i) => i.id), ['i2']);
     expect(d.notes, isEmpty);
-    expect(d.events.map((e) => e.id).toSet(), {'beide', 'familie'});
+    expect(d.events.map((e) => e.id).toSet(), {'beide', 'mitAnna', 'familie'});
     expect(d.event('beide')!.childIds, ['ben']);
+    expect(d.event('mitAnna')!.childIds, isEmpty);
+    expect(d.event('mitAnna')!.parentIds, ['anna']);
   });
 
   test('Kategorie löschen behält die Listen', () {

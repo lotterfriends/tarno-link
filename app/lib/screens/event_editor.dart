@@ -12,7 +12,12 @@ import '../widgets/common.dart';
 /// löschen lässt sich auch nur das gewählte Vorkommen ([occurrence]).
 class EventEditor extends StatefulWidget {
   const EventEditor(
-      {super.key, this.event, this.occurrence, this.day, this.childId});
+      {super.key,
+      this.event,
+      this.occurrence,
+      this.day,
+      this.childId,
+      this.parentId});
 
   final CalendarEvent? event;
   final CalendarEntry? occurrence;
@@ -20,6 +25,7 @@ class EventEditor extends StatefulWidget {
   /// Vorgabe für neue Termine.
   final DateTime? day;
   final String? childId;
+  final String? parentId;
 
   @override
   State<EventEditor> createState() => _EventEditorState();
@@ -35,8 +41,9 @@ class _EventEditorState extends State<EventEditor> {
   late DateTime _end = _old?.end ?? _start.add(const Duration(hours: 1));
   late Repeat _repeat = _old?.repeat ?? Repeat.none;
   late DateTime? _until = _old?.repeatUntil;
-  late Set<String> _children =
-      _old?.childIds.toSet() ?? {?widget.childId};
+  late Set<String> _people = _old == null
+      ? {?widget.childId, ?widget.parentId}
+      : {..._old.childIds, ..._old.parentIds};
   String? _titleError;
 
   /// Nächste volle Stunde am gewünschten Tag.
@@ -107,7 +114,11 @@ class _EventEditorState extends State<EventEditor> {
       allDay: _allDay,
       childIds: [
         for (final c in state.data.children)
-          if (_children.contains(c.id)) c.id,
+          if (_people.contains(c.id)) c.id,
+      ],
+      parentIds: [
+        for (final m in state.data.members)
+          if (_people.contains(m.id)) m.id,
       ],
       location: _location.text.trim(),
       note: _note.text.trim(),
@@ -189,7 +200,12 @@ class _EventEditorState extends State<EventEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final children = context.read<AppState>().data.children;
+    final data = context.read<AppState>().data;
+    final children = data.children;
+    // Wer schon eingetragen ist, bleibt wählbar, auch ohne Konto.
+    final parents = data.members
+        .where((m) => m.isParent || (_old?.parentIds.contains(m.id) ?? false))
+        .toList();
     return EditorFrame(
       title: _old == null ? 'Neuer Termin' : 'Termin',
       onSave: _save,
@@ -202,11 +218,12 @@ class _EventEditorState extends State<EventEditor> {
           decoration:
               InputDecoration(labelText: 'Titel', errorText: _titleError),
         ),
-        if (children.isNotEmpty)
-          ChildrenPicker(
+        if (children.isNotEmpty || parents.isNotEmpty)
+          PeoplePicker(
+            parents: parents,
             children: children,
-            selected: _children,
-            onChanged: (v) => setState(() => _children = v),
+            selected: _people,
+            onChanged: (v) => setState(() => _people = v),
           ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
