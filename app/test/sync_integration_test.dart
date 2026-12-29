@@ -218,6 +218,11 @@ void main() {
     expect(DateTime.now().millisecondsSinceEpoch - done.doneAt!,
         inInclusiveRange(0, 60000));
 
+    // Wie von einer älteren App-Version: Die Rolle fehlt in den Daten. Das
+    // nächste Gerät eines Elternteils trägt sie beim Verbinden nach.
+    await a.state.put(Member(id: mia.id, sort: 1, name: 'Mia'));
+    expect(a.state.data.parents, hasLength(2));
+
     // Neues Gerät: Was vorher war, meldet sich nicht.
     final a2 = await FakePhone.start();
     await expectLater(
@@ -228,12 +233,13 @@ void main() {
         server: server, user: 'anna$suffix', password: 'langes passwort');
     await waitFor(() => a2.state.data.items.length == 2, 'Annas zweites Gerät');
     expect(a2.shown, isEmpty);
+    await waitFor(
+        () => a.state.data.parents.length == 1, 'Rolle nachgetragen');
 
     // Rolle geändert: gilt ab der nächsten Verbindung.
     await a.state.accounts.setRole(mia.id, Role.parent);
     await b.state.sync.syncNow(const Duration(seconds: 5));
     await waitFor(() => b.state.can(Permission.manageFamily), 'neue Rolle');
-    await a.state.put(a.state.data.member(mia.id)!.copyWith(childId: () => null));
     await a.state.accounts.members();
     await waitFor(
         () => b.state.data.parents.length == 2, 'Mia gilt als Elternteil');
