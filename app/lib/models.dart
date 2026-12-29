@@ -10,7 +10,8 @@ enum Kind {
   list('l'),
   item('i'),
   event('e'),
-  note('n');
+  note('n'),
+  member('m');
 
   const Kind(this.prefix);
   final String prefix;
@@ -25,6 +26,7 @@ enum Kind {
         item => ListItem.fromJson(j),
         event => CalendarEvent.fromJson(j),
         note => Note.fromJson(j),
+        member => Member.fromJson(j),
       };
 }
 
@@ -175,6 +177,8 @@ class ListItem extends Entity {
     required this.listId,
     required this.text,
     this.done = false,
+    this.doneBy,
+    this.doneAt,
     this.due,
     this.dueHasTime = false,
     this.note = '',
@@ -186,6 +190,12 @@ class ListItem extends Entity {
   final String listId;
   final String text;
   final bool done;
+
+  /// Wer abgehakt hat (ID des [Member]); `null` ohne Konto.
+  final String? doneBy;
+
+  /// Wann abgehakt wurde, in ms seit 1970.
+  final int? doneAt;
 
   /// Termin des Eintrags (siehe wall_time.dart).
   final DateTime? due;
@@ -202,12 +212,15 @@ class ListItem extends Entity {
   bool expiredOn(DateTime today) =>
       validUntil != null && validUntil!.isBefore(today);
 
-  ListItem withDone(bool done) => ListItem(
+  /// Abgehakt von [by] bzw. wieder offen.
+  ListItem withDone(bool done, {String? by, DateTime? at}) => ListItem(
         id: id,
         sort: sort,
         listId: listId,
         text: text,
         done: done,
+        doneBy: done ? by : null,
+        doneAt: done ? at?.millisecondsSinceEpoch : null,
         due: due,
         dueHasTime: dueHasTime,
         note: note,
@@ -226,6 +239,8 @@ class ListItem extends Entity {
         'list': listId,
         'text': text,
         if (done) 'done': true,
+        if (doneBy != null) 'doneBy': doneBy,
+        if (doneAt != null) 'doneAt': doneAt,
         if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
         if (note.isNotEmpty) 'note': note,
         if (store != null) 'store': store,
@@ -242,6 +257,8 @@ class ListItem extends Entity {
       listId: j['list'] as String,
       text: j['text'] as String,
       done: j['done'] == true,
+      doneBy: j['doneBy'] as String?,
+      doneAt: (j['doneAt'] as num?)?.toInt(),
       due: due == null ? null : parseWall(due),
       dueHasTime: due != null && due.contains('T'),
       note: j['note'] as String? ?? '',
@@ -385,6 +402,48 @@ class Note extends Entity {
       );
 }
 
+/// Mitglied der Familie mit eigenem Konto. Die ID ist die des Kontos auf dem
+/// Server. Bleibt nach dem Entfernen des Kontos stehen, damit an abgehakten
+/// Einträgen weiter der Name steht.
+class Member extends Entity {
+  const Member({
+    required super.id,
+    required super.sort,
+    required this.name,
+    this.childId,
+  });
+
+  final String name;
+
+  /// Kind, dem das Konto gehört.
+  final String? childId;
+
+  Member copyWith({String? name, String? Function()? childId}) => Member(
+        id: id,
+        sort: sort,
+        name: name ?? this.name,
+        childId: childId == null ? this.childId : childId(),
+      );
+
+  @override
+  Kind get kind => Kind.member;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'name': name,
+        if (childId != null) 'child': childId,
+      };
+
+  factory Member.fromJson(Map<String, dynamic> j) => Member(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        name: j['name'] as String,
+        childId: j['child'] as String?,
+      );
+}
+
 /// Alle Daten der App.
 class AppData {
   final _tables = {for (final k in Kind.values) k: <String, Entity>{}};
@@ -413,6 +472,7 @@ class AppData {
   PlannerList? list(String? id) => table(Kind.list)[id] as PlannerList?;
   CalendarEvent? event(String? id) => table(Kind.event)[id] as CalendarEvent?;
   Note? note(String? id) => table(Kind.note)[id] as Note?;
+  Member? member(String? id) => table(Kind.member)[id] as Member?;
 
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
@@ -436,7 +496,11 @@ class AppData {
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
-      case ListCategory() || ListItem() || CalendarEvent() || Note():
+      case ListCategory() ||
+            ListItem() ||
+            CalendarEvent() ||
+            Note() ||
+            Member():
         break;
     }
     table(e.kind).remove(e.id);

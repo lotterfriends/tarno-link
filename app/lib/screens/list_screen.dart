@@ -111,6 +111,7 @@ class _ListScreenState extends State<ListScreen> {
     final overdue =
         !item.done && item.due != null && dayOf(item.due!).isBefore(today());
     final details = <InlineSpan>[
+      if (item.doneAt != null) TextSpan(text: formatChecked(item, state.data)),
       if (item.due != null)
         TextSpan(
             text: formatDue(item.due!, item.dueHasTime),
@@ -138,7 +139,7 @@ class _ListScreenState extends State<ListScreen> {
         leading: Checkbox(
           semanticLabel: '${item.text} erledigt',
           value: item.done,
-          onChanged: (v) => state.put(item.withDone(v!)),
+          onChanged: (v) => state.setDone(item, v!),
         ),
         title: Text(
           item.text,

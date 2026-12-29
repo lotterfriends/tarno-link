@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../widgets/common.dart';
-import '../widgets/sync_tiles.dart';
+import '../widgets/account_tiles.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -17,8 +17,12 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
-            const SectionTitle('Familie verbinden'),
-            const Card(child: SyncTiles()),
+            const SectionTitle('Konto und Familie'),
+            const Card(child: AccountTiles()),
+            if (state.sync.enabled) ...const [
+              SectionTitle('Benachrichtigungen'),
+              Card(child: NotifyTile()),
+            ],
             const SectionTitle('Darstellung'),
             Align(
               alignment: Alignment.centerLeft,

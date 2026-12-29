@@ -6,8 +6,8 @@ import 'package:cryptography/cryptography.dart';
 
 /// Ende-zu-Ende-Verschlüsselung für den Sync.
 ///
-/// Der Sync-Code (25 Zeichen Base32 = 125 Bit Zufall) ist das einzige
-/// Geheimnis. Daraus werden per HKDF-SHA256 abgeleitet:
+/// Der Sync-Code (25 Zeichen Base32 = 125 Bit Zufall) ist das Geheimnis der
+/// Familie; die Mitglieder bekommen ihn mit ihrem Konto (siehe [SecretBoxKey]). Daraus werden per HKDF-SHA256 abgeleitet:
 ///  * die Vault-ID (16 Byte), unter der der Server die Daten ablegt,
 ///  * ein AES-256-GCM-Schlüssel für die Inhalte,
 ///  * ein HMAC-Schlüssel, der die Datensatz-Namen (z. B. `s:<id>`) auf
@@ -98,6 +98,59 @@ class SyncCrypto {
         nonceLength: _aes.nonceLength, macLength: _aes.macAlgorithm.macLength);
     return _aes.decrypt(box, secretKey: _encKey, aad: aad);
   }
+}
+
+/// Verschließt den Sync-Code einer Familie für ein Konto oder eine Einladung.
+///
+/// Daneben gibt es je einen Wert, den der Server kennen darf: bei Konten den
+/// Nachweis für die Anmeldung, bei Einladungen ihre ID. Aus ihm lässt sich
+/// der Schlüssel nicht berechnen.
+class SecretBoxKey {
+  SecretBoxKey._(this.public, this._key);
+
+  /// Für den Server (Konto: 32 Byte, Einladung: 16 Byte).
+  final Uint8List public;
+  final SecretKey _key;
+
+  static final _aes = AesGcm.with256bits();
+
+  static Future<SecretBoxKey> _derive(
+      SecretKey ikm, String salt, String info, int publicLength) async {
+    Future<SecretKey> key(String info, int length) =>
+        Hkdf(hmac: Hmac.sha256(), outputLength: length).deriveKey(
+            secretKey: ikm, nonce: utf8.encode(salt), info: utf8.encode(info));
+    return SecretBoxKey._(
+        Uint8List.fromList(await (await key(info, publicLength)).extractBytes()),
+        await key('box', 32));
+  }
+
+  /// Aus Benutzername und Passwort. Argon2id macht das Ausprobieren von
+  /// Passwörtern teuer, falls jemand an die Datenbank des Servers kommt.
+  static Future<SecretBoxKey> ofPassword(String user, String password) async {
+    final master = await Argon2id(
+            parallelism: 1, memory: 19456, iterations: 2, hashLength: 32)
+        .deriveKey(
+            secretKey: SecretKey(utf8.encode(password)),
+            nonce: utf8.encode('tarno-link-account-v1:$user'));
+    return _derive(master, 'tarno-link-account-v1', 'auth', 32);
+  }
+
+  static Future<SecretBoxKey> ofInvite(String code) => _derive(
+      SecretKey(utf8.encode(code)), 'tarno-link-invite-v1', 'id', 16);
+
+  /// Aus dem geheimen Wert eines Passkeys (siehe passkeys.dart). [public]
+  /// wird hier nicht gebraucht.
+  static Future<SecretBoxKey> ofPasskey(List<int> secret) =>
+      _derive(SecretKey(secret), 'tarno-link-passkey-v1', 'unused', 16);
+
+  Future<String> seal(String text) async => base64Encode(
+      (await _aes.encrypt(utf8.encode(text), secretKey: _key)).concatenation());
+
+  Future<String> open(String box) async => utf8.decode(await _aes.decrypt(
+      SecretBox.fromConcatenation(base64Decode(box),
+          nonceLength: _aes.nonceLength,
+          macLength: _aes.macAlgorithm.macLength),
+      secretKey: _key));
 }
 
 /// Server-Schlüssel für Server mit Anmeldung (`SERVER_PRIVATE_KEY`) –

@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Für die Synchronisation über den eigenen Server -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Wenn jemand aus der Familie etwas abhakt (abschaltbar) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Keine Sicherung ins Google-Konto: Sie enthielte auch den Sync-Code. -->
     <application
         android:allowBackup="false"

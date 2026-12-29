@@ -2,32 +2,100 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'accounts.dart';
+import 'activity.dart';
 import 'models.dart';
+import 'notifier.dart';
+import 'permissions.dart';
 import 'repository.dart';
+import 'sync/sync_records.dart';
 import 'sync/sync_service.dart';
 import 'sync/tab_coordination.dart';
 
 /// Daten der App für die Oberfläche. Jede Änderung geht durch [update].
 class AppState extends ChangeNotifier {
-  AppState(this._repo, this.data, {this.themeMode = ThemeMode.system}) {
-    sync = SyncService(_repo, onRemoteData: _replace);
+  AppState(
+    this._repo,
+    this.data, {
+    this.themeMode = ThemeMode.system,
+    this.localOnly = false,
+    this.notify = false,
+    Notifier? notifier,
+    Stream<void> Function()? networkChanges,
+  }) : _notifier = notifier ?? Notifier() {
+    sync = SyncService(_repo,
+        onRemoteData: _onRemoteData, networkChanges: networkChanges)
+      ..addListener(_onSyncChanged);
     _tabs = otherTabChanges().listen((_) => _reload());
   }
 
   final Repository _repo;
+  final Notifier _notifier;
   late final SyncService sync;
+  late final accounts = Accounts(this);
   late final StreamSubscription<void> _tabs;
 
   AppData data;
   ThemeMode themeMode;
+
+  /// Ohne Konto, nur auf diesem Gerät.
+  bool localOnly;
+
+  /// Benachrichtigen, wenn andere etwas abhaken (nur dieses Gerät).
+  bool notify;
+
+  SyncAccount? _account;
+  bool? _signedIn;
+  bool? _backgroundSync;
+
+  /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
+  bool get unlocked => sync.enabled || localOnly;
+
+  /// Ohne Konto ist alles erlaubt.
+  bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
+
+  void _onSyncChanged() {
+    // Den Verbindungsstatus zeigen nur die Einstellungen, die selbst zuhören.
+    if (_signedIn != sync.enabled || _account != sync.account) {
+      _signedIn = sync.enabled;
+      _account = sync.account;
+      notifyListeners();
+    }
+    _updateBackgroundSync();
+  }
+
+  /// Erst aufrufen, wenn der Sync gestartet ist: Android holt darüber den
+  /// Stand des Servers, auch bei geschlossener App.
+  Future<void> listenBackground() =>
+      _notifier.listen(() => sync.syncNow(const Duration(seconds: 30)));
+
+  void _updateBackgroundSync() {
+    final active = sync.enabled && notify;
+    if (active == _backgroundSync) return;
+    _backgroundSync = active;
+    unawaited(_notifier.setBackgroundSync(active));
+  }
 
   void _replace(AppData next) {
     data = next;
     notifyListeners();
   }
 
+  void _onRemoteData(AppData next) {
+    final account = sync.account;
+    if (notify && account != null) {
+      final checked =
+          newlyChecked(data, next, me: account.id, since: account.since);
+      for (final n in checkedNotices(next, checked)) {
+        unawaited(_notifier.show(n.id, n.title, n.body));
+      }
+    }
+    _replace(next);
+  }
+
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
+    localOnly = await _repo.loadFlag(Repository.kLocalOnly);
     _replace(await _repo.exclusive(_repo.load));
     sync.localChanged();
   }
@@ -49,6 +117,35 @@ class AppState extends ChangeNotifier {
 
   Future<void> delete(Entity e) => update((d) => d.delete(e));
 
+  /// Hakt [item] ab (oder wieder auf) und merkt sich, wer das wann war.
+  Future<void> setDone(ListItem item, bool done) => put(
+      item.withDone(done, by: sync.account?.id, at: DateTime.now()));
+
+  /// Beendet den Sync und entfernt alle Daten von diesem Gerät.
+  Future<void> clear() async {
+    await sync.disable();
+    await _repo.exclusive(() => _repo.saveAll(AppData()));
+    localOnly = false;
+    await _repo.saveFlag(Repository.kLocalOnly, false);
+    _replace(AppData());
+  }
+
+  Future<void> useWithoutAccount() async {
+    localOnly = true;
+    notifyListeners();
+    await _repo.saveFlag(Repository.kLocalOnly, true);
+  }
+
+  /// Gibt `false` zurück, wenn das Gerät keine Benachrichtigungen erlaubt.
+  Future<bool> setNotify(bool on) async {
+    if (on && !await _notifier.request()) return false;
+    notify = on;
+    notifyListeners();
+    _updateBackgroundSync();
+    await _repo.saveFlag(Repository.kNotify, on);
+    return true;
+  }
+
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode = mode;
     notifyListeners();
@@ -58,7 +155,9 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _tabs.cancel();
-    sync.dispose();
+    sync
+      ..removeListener(_onSyncChanged)
+      ..dispose();
     super.dispose();
   }
 }

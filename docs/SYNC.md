@@ -2,6 +2,22 @@
 
 Für weitere Clients, etwa die geplante Integration für Home Assistant. Das binäre Protokoll beschreibt [`server/src/protocol.ts`](../server/src/protocol.ts), die Anmeldung mit Server-Schlüssel [`server/src/auth.ts`](../server/src/auth.ts).
 
+## Konten
+
+Ein Client meldet sich mit einem Konto an und bekommt dabei den Sync-Code der Familie. Hat eine Familie Mitglieder, lässt der Server nur noch deren Konten an die Daten; der Sync-Code allein genügt dann nicht.
+
+Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `ACCOUNT_OK` (`0x88`) oder `ERROR`. Byte-Werte sind Base64. Alle Befehle stehen in [`server/src/accounts.ts`](../server/src/accounts.ts), für einen Client genügen diese:
+
+| Befehl | Antwort |
+| --- | --- |
+| `{"op":"login","user","auth","code"?}` | `id`, `role`, `token`, `box`. Fehler 16: `code` (TOTP) fehlt |
+| `{"op":"session","token"}` | `id`, `role`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
+| `{"op":"logout","token"}` | – |
+
+`auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
+
+Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (hex) `3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536`.
+
 ## Schlüssel
 
 Der Sync-Code hat 25 Zeichen Crockford-Base32 (Großbuchstaben, ohne Bindestriche). Daraus leitet HKDF-SHA256 mit dem Salt `tarno-link-sync-v1` je 32 Byte ab:
@@ -33,9 +49,10 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` |
 | `l` | Liste | `name`, `icon`, `category?`, `child?`, `offers?` (Angebotsliste) |
-| `i` | Listeneintrag | `list`, `text`, `done?`, `due?`, `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
+| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs, fehlt = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child`, `title`, `text` |
+| `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind). `id` ist die ID des Kontos |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

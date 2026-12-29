@@ -76,6 +76,61 @@ class SyncEntry {
       pending: j.length > 2);
 }
 
+enum Role {
+  parent('Elternteil'),
+  child('Kind');
+
+  const Role(this.label);
+  final String label;
+
+  static Role of(Object? name) => name == 'child' ? child : parent;
+}
+
+/// Konto, mit dem dieses Gerät angemeldet ist (siehe account_client.dart).
+class SyncAccount {
+  const SyncAccount({
+    required this.id,
+    required this.user,
+    required this.token,
+    required this.since,
+    this.role = Role.parent,
+  });
+
+  final String id;
+
+  /// Benutzername.
+  final String user;
+
+  /// Sitzung auf dem Server (base64).
+  final String token;
+
+  /// Seit wann dieses Gerät angemeldet ist, in ms seit 1970.
+  final int since;
+
+  /// Vom Server vergeben; wird bei jeder Verbindung aufgefrischt.
+  final Role role;
+
+  SyncAccount withRole(Role role) =>
+      SyncAccount(id: id, user: user, token: token, since: since, role: role);
+
+  Map<String, dynamic> toJson() =>
+      {
+        'id': id,
+        'user': user,
+        'token': token,
+        'since': since,
+        'role': role.name,
+      };
+
+  factory SyncAccount.fromJson(Map<String, dynamic> j) => SyncAccount(
+        id: j['id'] as String,
+        user: j['user'] as String,
+        token: j['token'] as String,
+        since: (j['since'] as num).toInt(),
+        role: Role.of(j['role']),
+      );
+}
+
 /// Lokaler Sync-Zustand (Code, Server, letzter Stand, Snapshot je Datensatz).
 class SyncState {
   SyncState({
@@ -85,6 +140,7 @@ class SyncState {
     this.clock = 0,
     this.epoch,
     this.serverKey,
+    this.account,
     Map<String, SyncEntry>? records,
   }) : records = records ?? {};
 
@@ -94,11 +150,14 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 1;
+  static const schema = 2;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
   String? serverKey;
+
+  /// Angemeldetes Konto; `null` nur bei Sync von vor den Konten.
+  SyncAccount? account;
 
   /// Höchste Sequenznummer des Servers, die vollständig übernommen ist.
   int seq;
@@ -216,6 +275,7 @@ class SyncState {
         'schema': schema,
         if (epoch != null) 'epoch': epoch,
         if (serverKey != null) 'serverKey': serverKey,
+        if (account != null) 'account': account!.toJson(),
         'records': records.map((k, v) => MapEntry(k, v.toJson())),
       };
 
@@ -240,6 +300,9 @@ class SyncState {
       clock: (j['clock'] as num?)?.toInt() ?? 0,
       epoch: (j['epoch'] as num?)?.toInt(),
       serverKey: j['serverKey'] as String?,
+      account: j['account'] == null
+          ? null
+          : SyncAccount.fromJson(j['account'] as Map<String, dynamic>),
       records: (j['records'] as Map<String, dynamic>? ?? const {}).map(
           (k, v) => MapEntry(k, SyncEntry.fromJson(v as List<dynamic>))),
     );

@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import 'app_state.dart';
 import 'click_cursor.dart';
 import 'repository.dart';
+import 'screens/account_screens.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/children_screen.dart';
 import 'screens/lists_screen.dart';
 import 'screens/settings_screen.dart';
+import 'sync/hosting_server.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -19,15 +21,23 @@ Future<void> main() async {
   await initializeDateFormatting('de_DE');
   final repo = Repository();
   final state = AppState(repo, await repo.load(),
-      themeMode: await repo.loadThemeMode());
-  runApp(TarnoLinkApp(state: state));
-  unawaited(state.sync.start());
+      themeMode: await repo.loadThemeMode(),
+      localOnly: await repo.loadFlag(Repository.kLocalOnly),
+      notify: await repo.loadFlag(Repository.kNotify));
+  final invite = takeInviteLink();
+  // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.
+  await state.sync.start();
+  unawaited(state.listenBackground());
+  runApp(TarnoLinkApp(state: state, invite: invite));
 }
 
 class TarnoLinkApp extends StatelessWidget {
-  const TarnoLinkApp({super.key, required this.state});
+  const TarnoLinkApp({super.key, required this.state, this.invite});
 
   final AppState state;
+
+  /// Einladungslink, mit dem die Webapp geöffnet wurde.
+  final String? invite;
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
@@ -47,7 +57,9 @@ class TarnoLinkApp extends StatelessWidget {
               data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
               child: child!,
             ),
-            home: const HomeShell(),
+            home: context.select((AppState s) => s.unlocked)
+                ? const HomeShell()
+                : WelcomeScreen(invite: invite),
           ),
         ),
       );

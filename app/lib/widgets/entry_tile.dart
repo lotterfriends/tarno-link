@@ -53,7 +53,7 @@ class EntryTile extends StatelessWidget {
                 if (e.item case final item?)
                   Checkbox(
                     value: item.done,
-                    onChanged: (v) => state.put(item.withDone(v!)),
+                    onChanged: (v) => state.setDone(item, v!),
                   )
                 else
                   const SizedBox(width: 12),

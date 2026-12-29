@@ -57,11 +57,16 @@ enum SyncProblem {
   /// Der Server konnte sich nicht mit dem Schlüssel ausweisen.
   serverUnverified,
 
-  /// Der Speicherplatz (des Sync-Codes oder des Servers) ist voll.
+  /// Das Gerät ist nicht mehr angemeldet.
+  signedOut,
+
+  /// Der Speicherplatz (der Familie oder des Servers) ist voll.
   quotaFull;
 
-  /// Hat mit dem Server-Schlüssel zu tun (in den Einstellungen zu beheben).
-  bool get isKey =>
+  /// Lässt sich durch erneutes Anmelden beheben (dort steht auch der
+  /// Server-Schlüssel).
+  bool get needsLogin =>
+      this == signedOut ||
       this == keyRequired ||
       this == keyWrong ||
       this == keyUnused ||
@@ -73,13 +78,14 @@ enum SyncProblem {
         keyWrong => 'Server-Schlüssel ist falsch',
         keyUnused => 'Server verwendet keinen Schlüssel',
         serverUnverified => 'Server nicht bestätigt',
+        signedOut => 'Bitte neu anmelden',
         quotaFull => 'Speicherplatz ist voll',
       };
 
   String get text => switch (this) {
         serverFull =>
           'Dieser Server hat die maximale Anzahl an Nutzern erreicht und '
-              'nimmt keine neuen Sync-Codes an. Bitte den Betreiber fragen '
+              'nimmt keine neuen Familien an. Bitte den Betreiber fragen '
               'oder einen anderen Server verwenden.',
         keyRequired =>
           'Dieser Server verlangt einen Server-Schlüssel. Du bekommst ihn '
@@ -94,6 +100,11 @@ enum SyncProblem {
         serverUnverified =>
           'Der Server konnte sich nicht mit dem Server-Schlüssel ausweisen. '
               'Bitte Adresse und Schlüssel prüfen.',
+        signedOut =>
+          'Dieses Gerät ist nicht mehr angemeldet, zum Beispiel weil das '
+              'Passwort geändert oder das Konto entfernt wurde. Änderungen '
+              'bleiben hier gespeichert und werden nach der Anmeldung '
+              'übertragen.',
         quotaFull => 'Der Speicherplatz auf dem Server ist voll.',
       };
 
@@ -103,29 +114,10 @@ enum SyncProblem {
         SyncErrorCode.authFailed => keyWrong,
         SyncErrorCode.keyUnused => keyUnused,
         SyncErrorCode.serverUnverified => serverUnverified,
+        SyncErrorCode.sessionInvalid => signedOut,
         SyncErrorCode.quotaExceeded => quotaFull,
         _ => null,
       };
-}
-
-/// Ergebnis von [SyncService.check].
-class SyncCheck {
-  const SyncCheck(
-      {this.problem, this.message, this.unreachable = false, this.empty = false});
-
-  /// Der Server hat abgelehnt.
-  final SyncProblem? problem;
-
-  /// Meldung für die Anzeige; `null` = alles in Ordnung.
-  final String? message;
-
-  /// Der Server war nicht erreichbar (kein Urteil möglich).
-  final bool unreachable;
-
-  /// Unter dem Code sind noch keine Daten gespeichert (z. B. vertippt).
-  final bool empty;
-
-  bool get ok => message == null;
 }
 
 /// Anmeldung an Servern mit Server-Schlüssel, vor dem HELLO.
@@ -242,6 +234,9 @@ class SyncService extends ChangeNotifier {
   /// Server-Schlüssel (normalisiert), wenn einer eingetragen ist.
   String? serverKey;
 
+  /// Angemeldetes Konto.
+  SyncAccount? account;
+
   /// Letzter Verbindungsfehler (für die Anzeige).
   String? error;
 
@@ -251,7 +246,7 @@ class SyncService extends ChangeNotifier {
       ? SyncProblem.ofCode(_serverErrorCode)
       : null;
 
-  /// Einmaliger Hinweis, z. B. wenn ein anderes Gerät den Sync beendet hat.
+  /// Einmaliger Hinweis, z. B. wenn die Familie gelöscht wurde.
   String? notice;
 
   bool get enabled => code != null;
@@ -316,9 +311,6 @@ class SyncService extends ChangeNotifier {
   int _generation = 0;
   bool _live = false;
 
-  /// Dieses Gerät hat das Löschen der Daten auf dem Server angefordert.
-  bool _deleteRequested = false;
-
   int _attempt = 0;
   Timer? _retryTimer;
   Timer? _pingTimer;
@@ -341,7 +333,6 @@ class SyncService extends ChangeNotifier {
   int _leaderRequest = 0;
   int _reqId = 0;
   ({int reqId, List<(String, int)> sent})? _inflight;
-  Completer<void>? _deleteDone;
 
   Future<void> _chain = Future.value();
   bool _localQueued = false;
@@ -392,11 +383,13 @@ class SyncService extends ChangeNotifier {
       {required String url,
       required String code,
       required bool join,
-      String? serverKey}) async {
+      String? serverKey,
+      SyncAccount? account}) async {
     await _shutdown();
     final st = await _store.exclusive(() async {
       final data = await _store.load();
-      final st = SyncState(url: url, code: code, serverKey: serverKey);
+      final st = SyncState(
+          url: url, code: code, serverKey: serverKey, account: account);
       final current = recordsOf(data);
       if (join) {
         st.seedForJoin(current);
@@ -410,142 +403,44 @@ class SyncService extends ChangeNotifier {
     await _activate(st);
   }
 
-  /// Server-Schlüssel eintragen, ändern oder (mit `null`) entfernen und
-  /// gleich neu verbinden.
-  Future<void> setServerKey(String? key) async {
-    if (!enabled) return;
+  /// Neue Anmeldung bei derselben Familie: Der Stand bleibt, noch nicht
+  /// übertragene Änderungen auch.
+  Future<void> setAccess(SyncAccount account, String? serverKey) async {
     await _enqueue(() => _store.exclusive(() async {
           final st = await _loadState();
           if (st == null) return;
-          st.serverKey = key;
+          st
+            ..account = account
+            ..serverKey = serverKey;
           await _saveState(st);
+          _adoptAccess(st);
         }));
-    if (!enabled) return;
-    serverKey = key;
     _notify();
     // Im Browser verbindet nur der Tab, der die Verbindung hält; er bemerkt
     // die Änderung über den gemeinsamen Speicher.
     if (_releaseLeader != null) _reconnectNow();
   }
 
-  /// Prüft vor dem Einrichten, ob der Server diesen Zugang annimmt: Adresse,
-  /// Server-Schlüssel und – bei einem neuen Code – ob noch Platz ist.
-  static Future<SyncCheck> check({
-    required String url,
-    required String code,
-    String? serverKey,
-    Duration timeout = const Duration(seconds: 10),
-  }) async {
-    const unreachable = SyncCheck(
-        message: 'Server nicht erreichbar', unreachable: true);
-    WebSocketChannel? ch;
-    StreamSubscription<dynamic>? sub;
-    try {
-      final crypto = await SyncCrypto.fromCode(code);
-      final channel = ch = WebSocketChannel.connect(wsUri(url));
-      await channel.ready.timeout(timeout);
-      final done = Completer<SyncCheck>();
-      void finish(SyncCheck r) {
-        if (!done.isCompleted) done.complete(r);
-      }
+  /// Gibt es Änderungen, die der Server noch nicht hat?
+  Future<bool> hasPending() => _store.exclusive(() async {
+        final st = await _loadState();
+        if (st == null) return false;
+        st.diffLocal(recordsOf(await _store.load()));
+        return st.pending.isNotEmpty;
+      });
 
-      SyncCheck failed(int code, String message) {
-        final p = SyncProblem.ofCode(code);
-        return SyncCheck(
-            problem: p,
-            message: p == null || p == SyncProblem.quotaFull
-                ? (message.isEmpty ? 'Der Server hat abgelehnt' : message)
-                : p.text);
-      }
-
-      final login = ServerLogin(serverKey);
-      // Mit einer sehr großen Sequenznummer schickt der Server keine Daten,
-      // nur SYNCED – oder den Fehler.
-      void hello() =>
-          channel.sink.add(encodeHello(crypto.vaultId, _noCatchUpSeq));
-      SyncCheck? rejected;
-      sub = channel.stream.listen(
-        (msg) async {
-          final ServerMessage m;
-          try {
-            m = decodeServerMessage(_frameBytes(msg));
-          } on FormatException {
-            return;
-          }
-          switch (m) {
-            case ErrorMessage(:final code, :final message):
-              // Danach trennt der Server.
-              finish(rejected = failed(code, message));
-            case VaultDeletedMessage():
-              finish(const SyncCheck(
-                  message: 'Dieser Sync-Code wurde gelöscht und ist nicht '
-                      'mehr verwendbar.'));
-            case SyncedMessage(:final headSeq):
-              finish(SyncCheck(empty: headSeq == 0));
-            case ChangesMessage():
-              finish(const SyncCheck());
-            default:
-              final step = await login.handle(m, channel.sink.add);
-              if (step == 0) {
-                hello();
-              } else if (step != null) {
-                finish(failed(step, ''));
-              }
-          }
-        },
-        onDone: () => finish(rejected ?? unreachable),
-        onError: (Object _) => finish(unreachable),
-        cancelOnError: true,
-      );
-      final opening = login.opening;
-      if (opening != null) {
-        channel.sink.add(opening);
-      } else {
-        hello();
-      }
-      return await done.future.timeout(timeout, onTimeout: () => unreachable);
-    } catch (e) {
-      debugPrint('Sync-Prüfung fehlgeschlagen: $e');
-      return unreachable;
-    } finally {
-      await sub?.cancel();
-      unawaited(ch?.sink.close());
-    }
-  }
-
-  /// 2^52 (als Zahl, weil `<<` im Browser nur 32 Bit kennt).
-  static const _noCatchUpSeq = 4503599627370496;
-
-  static Uint8List _frameBytes(dynamic msg) {
+  static Uint8List frameBytes(dynamic msg) {
     if (msg is Uint8List) return msg;
     if (msg is ByteBuffer) return msg.asUint8List();
     if (msg is List<int>) return Uint8List.fromList(msg);
     throw const FormatException('Keine Binärnachricht');
   }
 
-  /// Sync auf diesem Gerät beenden. Mit [deleteRemote] werden zusätzlich alle
-  /// Daten auf dem Server gelöscht und der Code ungültig – die anderen Geräte
-  /// beenden den Sync dann ebenfalls. Gibt `false` zurück, wenn das Löschen
-  /// mangels Verbindung nicht möglich war.
-  Future<bool> disable({bool deleteRemote = false}) async {
-    if (deleteRemote) {
-      if (!_live) return false;
-      // Auch wenn die Bestätigung zu spät kommt: Dieses Gerät hat gelöscht
-      // und soll nicht „auf einem anderen Gerät beendet“ melden.
-      _deleteRequested = true;
-      final done = _deleteDone = Completer<void>();
-      _channel!.sink.add(deleteVaultFrame);
-      try {
-        await done.future.timeout(const Duration(seconds: 10));
-      } on TimeoutException {
-        _deleteDone = null;
-        return false;
-      }
-    }
+  /// Sync auf diesem Gerät beenden. Die Daten bleiben erhalten.
+  Future<void> disable() async {
     await _shutdown();
     await _enqueue(() => _store.saveSyncState(null));
     _reset();
-    return true;
   }
 
   /// Nach lokalen Änderungen aufrufen (auch nach dem Neuladen von Daten,
@@ -577,9 +472,7 @@ class SyncService extends ChangeNotifier {
   /// zieht dieser Tab nach. Gibt `true` zurück, wenn der Sync aktiv ist.
   Future<bool> _followStoredState(SyncState? stored) async {
     if (stored?.code == code) {
-      // Server-Schlüssel in einem anderen Tab geändert: neu anmelden.
-      if (stored != null && stored.serverKey != serverKey) {
-        serverKey = stored.serverKey;
+      if (stored != null && _adoptAccess(stored)) {
         _notify();
         if (_releaseLeader != null) _reconnectNow();
       }
@@ -589,6 +482,16 @@ class SyncService extends ChangeNotifier {
     if (stored == null) return false;
     await _activate(stored);
     return true;
+  }
+
+  /// Übernimmt Konto und Server-Schlüssel aus dem gespeicherten Zustand.
+  /// `true`, wenn sich etwas geändert hat (z. B. in einem anderen Tab).
+  bool _adoptAccess(SyncState st) {
+    final changed =
+        st.serverKey != serverKey || st.account?.token != account?.token;
+    serverKey = st.serverKey;
+    account = st.account;
+    return changed;
   }
 
   /// Verbindung trennen, ohne den gespeicherten Zustand anzufassen.
@@ -677,6 +580,7 @@ class SyncService extends ChangeNotifier {
     url = st.url;
     code = st.code;
     serverKey = st.serverKey;
+    account = st.account;
     _crypto = await SyncCrypto.fromCode(st.code);
     _attempt = 0;
     _onlineLostAt = DateTime.now();
@@ -729,6 +633,7 @@ class SyncService extends ChangeNotifier {
     url = null;
     code = null;
     serverKey = null;
+    account = null;
     _crypto = null;
     error = null;
     status = SyncStatus.off;
@@ -799,9 +704,8 @@ class SyncService extends ChangeNotifier {
         await _followStoredState(st);
         return;
       }
-      if (st.serverKey != serverKey) {
-        // In einem anderen Tab geändert: mit dem neuen Schlüssel anmelden.
-        serverKey = st.serverKey;
+      if (_adoptAccess(st)) {
+        // In einem anderen Tab neu angemeldet.
         _reconnectNow();
         return;
       }
@@ -821,6 +725,10 @@ class SyncService extends ChangeNotifier {
     final hello = _pendingHello;
     if (hello == null || _helloSent || !(_login?.ready ?? false)) return;
     _helloSent = true;
+    final token = account?.token;
+    if (token != null) {
+      _channel?.sink.add(encodeAccount({'op': 'session', 'token': token}));
+    }
     _channel?.sink.add(hello);
   }
 
@@ -968,6 +876,7 @@ class SyncService extends ChangeNotifier {
             SyncErrorCode.authFailed ||
             SyncErrorCode.serverFull ||
             SyncErrorCode.keyUnused ||
+            SyncErrorCode.sessionInvalid ||
             SyncErrorCode.serverUnverified:
         return _permanentRetry;
       case SyncErrorCode.badRequest ||
@@ -1011,7 +920,7 @@ class SyncService extends ChangeNotifier {
     _probeSentAt = null;
     final ServerMessage m;
     try {
-      m = decodeServerMessage(_frameBytes(msg));
+      m = decodeServerMessage(frameBytes(msg));
     } on FormatException catch (e) {
       debugPrint('Sync: ungültige Nachricht: $e');
       return;
@@ -1039,6 +948,9 @@ class SyncService extends ChangeNotifier {
         _enqueue(() => _onAck(gen, reqId, firstSeq));
       case PongMessage() || ChallengeMessage() || AuthOkMessage():
         _onLogin(gen, m);
+      case AccountOkMessage(:final response):
+        // Anmeldung angenommen, HELLO ist schon unterwegs.
+        _enqueue(() => _onRole(gen, Role.of(response['role'])));
       case VaultDeletedMessage():
         // Sofort, nicht erst in der Warteschlange: Sonst verbindet der Retry
         // nach dem Trennen des Servers neu und bekommt die Meldung erneut.
@@ -1052,6 +964,18 @@ class SyncService extends ChangeNotifier {
         error = p == null || p == SyncProblem.quotaFull ? message : p.text;
         _notify();
     }
+  }
+
+  /// Die Rolle kann sich seit der letzten Verbindung geändert haben.
+  Future<void> _onRole(int gen, Role role) async {
+    if (gen != _generation || account == null || account!.role == role) return;
+    await _store.exclusive(() async {
+      final st = await _loadState();
+      if (st == null || st.account?.token != account?.token) return;
+      account = st.account = st.account!.withRole(role);
+      await _saveState(st);
+    });
+    _notify();
   }
 
   Future<void> _applyRemote(int gen, List<WireRecord> wire) async {
@@ -1205,23 +1129,14 @@ class SyncService extends ChangeNotifier {
 
   Future<void> _onVaultDeleted() async {
     if (!enabled) return; // schon behandelt
-    final requested = _deleteDone;
-    final byUs = requested != null || _deleteRequested;
-    _deleteDone = null;
-    _deleteRequested = false;
     _generation++;
     _retryTimer?.cancel();
     _closeChannel();
     _dropLeadership();
     await _store.saveSyncState(null);
     _reset();
-    if (requested != null) {
-      requested.complete();
-    } else if (!byUs) {
-      notice = 'Die Synchronisation wurde auf einem anderen Gerät beendet '
-          'und die Daten auf dem Server gelöscht. Die Daten auf diesem Gerät '
-          'bleiben erhalten.';
-      _notify();
-    }
+    notice = 'Die Familie wurde auf dem Server gelöscht. Die Daten auf diesem '
+        'Gerät bleiben erhalten.';
+    _notify();
   }
 }

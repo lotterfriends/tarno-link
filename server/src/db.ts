@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 
+import { ACCOUNT_SCHEMA, MySqlAccounts } from './accounts.ts';
 import type { DbConfig } from './config.ts';
 import type { SyncRecord, StoredRecord } from './protocol.ts';
 import { applyQuota, newEpoch, serverFull } from './store.ts';
@@ -29,6 +30,7 @@ const SCHEMA = [
      KEY by_seq (vault, seq),
      CONSTRAINT fk_records_vault FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE
    ) ENGINE=InnoDB`,
+  ...ACCOUNT_SCHEMA,
 ];
 
 const COUNT_VAULTS = 'SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE';
@@ -39,6 +41,7 @@ const TOTAL_TTL_MS = 10_000;
 const EXPIRE_BATCH = 500;
 
 export class Database implements Store {
+  readonly accounts: MySqlAccounts;
   private readonly pool: Pool;
   /** Gesamtbelegung aller Vaults; zwischen zwei Abfragen fortgeschrieben. */
   private total: { bytes: number; at: number } | null = null;
@@ -66,6 +69,7 @@ export class Database implements Store {
       bigNumberStrings: false,
       enableKeepAlive: true,
     });
+    this.accounts = new MySqlAccounts(this.pool, (vault) => this.touch(vault));
   }
 
   /** Wartet auf die Datenbank (z. B. beim Start im Container) und legt das Schema an. */

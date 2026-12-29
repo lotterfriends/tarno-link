@@ -1,0 +1,395 @@
+import assert from 'node:assert/strict';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { after, before, describe, test } from 'node:test';
+import WebSocket from 'ws';
+
+import { loadConfig } from '../src/config.ts';
+import { Database } from '../src/db.ts';
+import { ErrorCode, Op, encodeAccount, encodeHello, encodePush } from '../src/protocol.ts';
+import { MemoryStore } from '../src/store.ts';
+import type { Store } from '../src/store.ts';
+import { SyncServer } from '../src/sync-server.ts';
+import { currentStep, totpCode, totpStep } from '../src/totp.ts';
+
+type Reply = Record<string, any>;
+
+/** Schickt [frames] über eine Verbindung und liefert die Antworten bis zur letzten oder zum Fehler. */
+class Conn {
+  readonly frames: Buffer[] = [];
+  readonly ws: WebSocket;
+  private wake = () => {};
+
+  private constructor(ws: WebSocket) {
+    this.ws = ws;
+    ws.on('message', (d) => {
+      this.frames.push(d as Buffer);
+      this.wake();
+    });
+  }
+
+  static async open(port: number): Promise<Conn> {
+    const ws = new WebSocket(`ws://localhost:${port}/sync`);
+    const conn = new Conn(ws);
+    await new Promise((res, rej) => ws.once('open', res).once('error', rej));
+    return conn;
+  }
+
+  async next(): Promise<Buffer> {
+    const deadline = Date.now() + 3000;
+    while (this.frames.length === 0) {
+      if (Date.now() > deadline) throw new Error('Zeitüberschreitung');
+      await new Promise<void>((res) => {
+        this.wake = res;
+        setTimeout(res, 100);
+      });
+    }
+    return this.frames.shift()!;
+  }
+
+  async account(request: Reply): Promise<Reply> {
+    this.ws.send(encodeAccount(request));
+    return parse(await this.next());
+  }
+}
+
+function parse(f: Buffer): Reply {
+  if (f[0] === Op.error) return { error: f[1] };
+  if (f[0] === Op.accountOk) return JSON.parse(f.subarray(1).toString());
+  return { frame: f[0] };
+}
+
+/** Passkey-Gerät in Software (ES256, ohne Attestierung). */
+class Authenticator {
+  private readonly origin: string;
+  private readonly id = randomBytes(16);
+  private readonly pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  private counter = 0;
+
+  constructor(port: number) {
+    this.origin = `http://localhost:${port}`;
+  }
+
+  private authData(rpId: string, credential = Buffer.alloc(0)): Buffer {
+    const counter = Buffer.alloc(4);
+    counter.writeUInt32BE(++this.counter);
+    const flags = 0x05 | (credential.length ? 0x40 : 0); // Anwesenheit und Prüfung des Nutzers
+    return Buffer.concat([createHash('sha256').update(rpId).digest(), Buffer.from([flags]), counter, credential]);
+  }
+
+  private wrap(response: Record<string, Buffer>): Reply {
+    const id = this.id.toString('base64url');
+    const fields = Object.entries(response).map(([k, v]) => [k, v.toString('base64url')]);
+    return { id, rawId: id, type: 'public-key', clientExtensionResults: {}, response: Object.fromEntries(fields) };
+  }
+
+  create(options: Reply): Reply {
+    const jwk = this.pair.publicKey.export({ format: 'jwk' });
+    const cose = Buffer.concat([
+      Buffer.from('a5010203262001215820', 'hex'),
+      Buffer.from(jwk.x!, 'base64url'),
+      Buffer.from('225820', 'hex'),
+      Buffer.from(jwk.y!, 'base64url'),
+    ]);
+    const credential = Buffer.concat([Buffer.alloc(16), Buffer.from([0, 16]), this.id, cose]);
+    const authData = this.authData(options['rp'].id, credential);
+    const attestationObject = Buffer.concat([
+      Buffer.from('a3', 'hex'),
+      Buffer.from('63666d74646e6f6e65', 'hex'), // "fmt": "none"
+      Buffer.from('6761747453746d74a0', 'hex'), // "attStmt": {}
+      Buffer.from('68617574684461746158', 'hex'), // "authData": bytes
+      Buffer.from([authData.length]),
+      authData,
+    ]);
+    return this.wrap({ clientDataJSON: this.clientData('create', options, this.origin), attestationObject });
+  }
+
+  get(options: Reply, origin = this.origin): Reply {
+    const clientDataJSON = this.clientData('get', options, origin);
+    const authenticatorData = this.authData(options['rpId']);
+    const signed = Buffer.concat([authenticatorData, createHash('sha256').update(clientDataJSON).digest()]);
+    return this.wrap({ clientDataJSON, authenticatorData, signature: sign('sha256', signed, this.pair.privateKey) });
+  }
+
+  private clientData(type: string, options: Reply, origin: string): Buffer {
+    return Buffer.from(JSON.stringify({ type: `webauthn.${type}`, challenge: options['challenge'], origin }));
+  }
+}
+
+const b64 = (n: number) => randomBytes(n).toString('base64');
+let nr = 0;
+const newUser = () => `user${process.pid}.${Date.now()}.${nr++}`;
+
+function suite(name: string, makeStore: () => Promise<Store>) {
+  describe(name, () => {
+    let store: Store;
+    let server: SyncServer;
+    let port: number;
+
+    before(async () => {
+      store = await makeStore();
+      server = new SyncServer({ ...loadConfig({ ANDROID_FINGERPRINTS: Array(32).fill('AB').join(':') }), connectsPerIpPerMinute: 0 }, store);
+      port = await server.listen(0, 'localhost');
+    });
+    after(async () => {
+      await server.close();
+      await store.close();
+    });
+
+    /** Einzelner Befehl, mit [token] angemeldet. */
+    async function call(request: Reply, token?: string): Promise<Reply> {
+      const c = await Conn.open(port);
+      try {
+        if (token) {
+          const s = await c.account({ op: 'session', token });
+          if (s['error']) return s;
+        }
+        return await c.account(request);
+      } finally {
+        c.ws.close();
+      }
+    }
+
+    /** Verbindet wie die App: Anmeldung und HELLO, ohne die Antwort abzuwarten. */
+    async function sync(vault: string, token?: string): Promise<{ conn: Conn; reply: Reply }> {
+      const conn = await Conn.open(port);
+      if (token) conn.ws.send(encodeAccount({ op: 'session', token }));
+      conn.ws.send(encodeHello(Buffer.from(vault, 'base64'), 0));
+      let reply = parse(await conn.next());
+      if (reply['id']) reply = parse(await conn.next());
+      return { conn, reply };
+    }
+
+    async function family() {
+      const user = newUser();
+      const auth = b64(32);
+      const vault = b64(16);
+      const r = await call({ op: 'register', user, auth, vault, box: 'QUFB' });
+      return { user, auth, vault, id: r['id'] as string, token: r['token'] as string };
+    }
+
+    async function join(f: { vault: string; token: string }, role = 'parent') {
+      const invite = b64(16);
+      await call({ op: 'invite', invite, role, box: 'SU5W' }, f.token);
+      const user = newUser();
+      const auth = b64(32);
+      const r = await call({ op: 'register', user, auth, vault: f.vault, box: 'QkJC', invite });
+      return { user, auth, vault: f.vault, invite, id: r['id'] as string, token: r['token'] as string };
+    }
+
+    test('Familie gründen, einladen, anmelden', async () => {
+      const a = await family();
+      assert.ok(a.token);
+      assert.equal((await sync(a.vault, a.token)).reply['frame'], Op.synced);
+      // Der Sync-Code allein genügt nicht mehr.
+      assert.equal((await sync(a.vault)).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(a.vault, b64(32))).reply['error'], ErrorCode.sessionInvalid);
+      // Ein fremdes Konto auch nicht.
+      const other = await family();
+      assert.equal((await sync(a.vault, other.token)).reply['error'], ErrorCode.sessionInvalid);
+
+      const invite = b64(16);
+      assert.equal((await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }))['error'], ErrorCode.sessionInvalid);
+      await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }, a.token);
+      assert.deepEqual(await call({ op: 'invitation', invite }), { box: 'SU5W' });
+      // Ein vergebener Name verbraucht die Einladung nicht.
+      const join = { op: 'register', auth: b64(32), vault: a.vault, box: 'QkJC', invite };
+      assert.equal((await call({ ...join, user: a.user }))['error'], ErrorCode.userTaken);
+      // Die Einladung gilt nur für ihre Familie.
+      assert.equal((await call({ ...join, user: newUser(), vault: b64(16) }))['error'], ErrorCode.inviteInvalid);
+      const b = await call({ ...join, user: newUser() });
+      assert.equal(b['role'], 'child');
+      assert.equal((await sync(a.vault, b['token'])).reply['frame'], Op.synced);
+      assert.equal((await call({ ...join, user: newUser() }))['error'], ErrorCode.inviteInvalid);
+      assert.equal((await call({ op: 'invitation', invite }))['error'], ErrorCode.inviteInvalid);
+
+      const { members } = await call({ op: 'members' }, b['token']);
+      assert.deepEqual(
+        members.map((m: Reply) => [m['id'], m['role']]),
+        [
+          [a.id, 'parent'],
+          [b['id'], 'child'],
+        ],
+      );
+
+      const login = await call({ op: 'login', user: a.user, auth: a.auth });
+      assert.equal(login['box'], 'QUFB');
+      assert.equal((await sync(a.vault, login['token'])).reply['frame'], Op.synced);
+      await call({ op: 'logout', token: login['token'] });
+      assert.equal((await sync(a.vault, login['token'])).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(a.vault, a.token)).reply['frame'], Op.synced);
+    });
+
+    test('ohne Einladung in keine bestehende Familie', async () => {
+      const a = await family();
+      const r = await call({ op: 'register', user: newUser(), auth: b64(32), vault: a.vault, box: 'QUFB' });
+      assert.equal(r['error'], ErrorCode.forbidden);
+    });
+
+    test('Passwort ändern meldet alle anderen Geräte ab', async () => {
+      const a = await family();
+      const { conn } = await sync(a.vault, a.token);
+      const newAuth = b64(32);
+      const change = { op: 'password', newAuth, box: 'TkVV' };
+      assert.equal((await call({ ...change, auth: b64(32) }, a.token))['error'], ErrorCode.loginFailed);
+      const r = await call({ ...change, auth: a.auth }, a.token);
+      assert.equal(parse(await conn.next())['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(a.vault, a.token)).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(a.vault, r['token'])).reply['frame'], Op.synced);
+      assert.equal((await call({ op: 'login', user: a.user, auth: a.auth }))['error'], ErrorCode.loginFailed);
+      assert.equal((await call({ op: 'login', user: a.user, auth: newAuth }))['box'], 'TkVV');
+    });
+
+    test('Entfernte Mitglieder verlieren sofort den Zugang', async () => {
+      const a = await family();
+      const b = await join(a, 'child');
+      const { conn } = await sync(b.vault, b.token);
+      // Kinder verwalten keine Konten, auch nicht das eigene.
+      for (const request of [
+        { op: 'remove', id: a.id },
+        { op: 'remove', id: b.id },
+        { op: 'role', id: b.id, role: 'parent' },
+        { op: 'invite', invite: b64(16), role: 'parent', box: 'SU5W' },
+      ]) {
+        assert.equal((await call(request, b.token))['error'], ErrorCode.forbidden);
+      }
+      // Konten anderer Familien sind nicht erreichbar.
+      const other = await family();
+      await call({ op: 'remove', id: other.id }, a.token);
+      assert.equal((await sync(other.vault, other.token)).reply['frame'], Op.synced);
+
+      await call({ op: 'remove', id: b.id }, a.token);
+      assert.equal(parse(await conn.next())['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(b.vault, b.token)).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await call({ op: 'login', user: b.user, auth: b.auth }))['error'], ErrorCode.loginFailed);
+    });
+
+    test('Ein Elternteil muss bleiben, mit dem letzten Konto gehen die Daten', async () => {
+      const a = await family();
+      const b = await join(a, 'child');
+      await call({ op: 'invite', invite: b64(16), role: 'child', box: 'SU5W' }, a.token);
+      assert.equal((await call({ op: 'remove', id: a.id }, a.token))['error'], ErrorCode.forbidden);
+      assert.equal((await call({ op: 'role', id: a.id, role: 'child' }, a.token))['error'], ErrorCode.forbidden);
+      await call({ op: 'role', id: b.id, role: 'parent' }, a.token);
+      assert.deepEqual(await call({ op: 'remove', id: a.id }, a.token), {});
+      const { members } = await call({ op: 'members' }, b.token);
+      assert.deepEqual(members, [{ id: b.id, user: b.user, role: 'parent' }]);
+
+      const { conn } = await sync(b.vault, b.token);
+      conn.ws.send(encodePush(1, [{ key: Buffer.alloc(16, 1), data: Buffer.from('x') }]));
+      assert.equal((await conn.next())[0], Op.ack);
+      conn.ws.send(Buffer.from([Op.deleteVault]));
+      assert.equal(parse(await conn.next())['error'], ErrorCode.forbidden);
+      const { conn: again } = await sync(b.vault, b.token);
+      assert.equal((await again.next())[0], Op.synced);
+      await call({ op: 'remove', id: b.id }, b.token);
+      assert.equal((await again.next())[0], Op.vaultDeleted);
+      assert.equal((await sync(b.vault)).reply['frame'], Op.vaultDeleted);
+    });
+
+    test('Passwort raten wird gebremst, ungültige Befehle werden abgewiesen', async () => {
+      const a = await family();
+      const codes = [];
+      for (let i = 0; i < 11; i++) codes.push((await call({ op: 'login', user: a.user, auth: b64(32) }))['error']);
+      assert.deepEqual(codes, [...Array(10).fill(ErrorCode.loginFailed), ErrorCode.rateLimited]);
+      assert.equal((await call({ op: 'login', user: a.user, auth: a.auth }))['error'], ErrorCode.rateLimited);
+      for (const bad of [
+        { op: 'gibtsnicht' },
+        { op: 'login', user: 'Groß Schreibung', auth: b64(32) },
+        { op: 'login', user: 'anna', auth: b64(31) },
+        { op: 'register', user: newUser(), auth: b64(32), vault: b64(16), box: '<script>' },
+      ]) {
+        assert.equal((await call(bad))['error'], ErrorCode.badRequest);
+      }
+    });
+
+    test('Zweiter Faktor: TOTP und Wiederherstellungscodes, jeder nur einmal', async () => {
+      const a = await family();
+      const secret = randomBytes(20);
+      const code = (offset = 0) => totpCode(secret, currentStep() + offset);
+      const enable = { op: 'totp-enable', secret: secret.toString('base64') };
+      assert.equal((await call({ ...enable, auth: b64(32), code: code() }, a.token))['error'], ErrorCode.loginFailed);
+      assert.equal((await call({ ...enable, auth: a.auth, code: code(5) }, a.token))['error'], ErrorCode.codeInvalid);
+      const { recovery } = await call({ ...enable, auth: a.auth, code: code() }, a.token);
+      assert.equal(recovery.length, 8);
+
+      const login = { op: 'login', user: a.user, auth: a.auth };
+      assert.equal((await call(login))['error'], ErrorCode.totpRequired);
+      assert.equal((await call({ ...login, auth: b64(32) }))['error'], ErrorCode.loginFailed);
+      // Der Code von der Einrichtung ist verbraucht, der nächste geht einmal.
+      assert.equal((await call({ ...login, code: code() }))['error'], ErrorCode.codeInvalid);
+      const next = code(1);
+      const both = await Promise.all([call({ ...login, code: next }), call({ ...login, code: next })]);
+      assert.equal(both.filter((r) => r['token']).length, 1);
+
+      const saved = recovery[3].toUpperCase().replace('-', ' ');
+      assert.ok((await call({ ...login, code: saved }))['token']);
+      assert.equal((await call({ ...login, code: saved }))['error'], ErrorCode.codeInvalid);
+      assert.deepEqual(await call({ op: 'security' }, a.token), { totp: true, recovery: 7, passkeys: [] });
+
+      assert.equal((await call({ op: 'totp-disable', auth: b64(32) }, a.token))['error'], ErrorCode.loginFailed);
+      await call({ op: 'totp-disable', auth: a.auth }, a.token);
+      assert.ok((await call(login))['token']);
+    });
+
+    test('Passkey hinzufügen, damit anmelden, entfernen', async () => {
+      const a = await family();
+      const key = new Authenticator(port);
+      const options = await call({ op: 'passkey-options' }, a.token);
+      assert.equal(options['rp'].id, 'localhost');
+      const add = { op: 'passkey-add', auth: a.auth, name: 'Handy', box: 'S0VZ' };
+      const response = key.create(options);
+      // Die Challenge gilt nur für das eigene Konto und nur einmal.
+      const other = await family();
+      const stolen = await call({ ...add, auth: other.auth, response }, other.token);
+      assert.equal(stolen['error'], ErrorCode.passkeyInvalid);
+      assert.equal((await call({ ...add, response }, a.token))['error'], ErrorCode.passkeyInvalid);
+      const again = key.create(await call({ op: 'passkey-options' }, a.token));
+      assert.deepEqual(await call({ ...add, response: again }, a.token), {});
+
+      const login = async (origin?: string) =>
+        call({ op: 'passkey-login', response: key.get(await call({ op: 'passkey-login-options' }), origin) });
+      const r = await login();
+      assert.deepEqual([r['user'], r['role'], r['box']], [a.user, 'parent', 'S0VZ']);
+      assert.equal((await sync(a.vault, r['token'])).reply['frame'], Op.synced);
+      assert.equal((await login('https://localhost.example.org'))['error'], ErrorCode.passkeyInvalid);
+      assert.equal((await login('http://example.org'))['error'], ErrorCode.passkeyInvalid);
+      assert.ok((await login('android:apk-key-hash:' + Buffer.alloc(32, 0xab).toString('base64url')))['token']);
+      const old = key.get(await call({ op: 'passkey-login-options' }));
+      assert.ok((await call({ op: 'passkey-login', response: old }))['token']);
+      assert.equal((await call({ op: 'passkey-login', response: old }))['error'], ErrorCode.passkeyInvalid);
+
+      const { passkeys } = await call({ op: 'security' }, a.token);
+      assert.deepEqual(passkeys.map((k: Reply) => k['name']), ['Handy']);
+      await call({ op: 'passkey-remove', id: passkeys[0].id }, other.token);
+      assert.ok((await login())['token']);
+      await call({ op: 'passkey-remove', id: passkeys[0].id }, a.token);
+      assert.equal((await login())['error'], ErrorCode.passkeyInvalid);
+    });
+
+    test('Mit der Familie laufen auch ihre Konten ab', async () => {
+      const a = await family();
+      await new Promise((r) => setTimeout(r, 1100));
+      await store.expire(new Date(Date.now() + 5000));
+      assert.equal((await call({ op: 'login', user: a.user, auth: a.auth }))['error'], ErrorCode.loginFailed);
+    });
+  });
+}
+
+test('TOTP entspricht RFC 6238', () => {
+  const secret = Buffer.from('12345678901234567890');
+  assert.equal(totpCode(secret, currentStep(1111111109_000)), '081804');
+  assert.equal(totpStep(secret, '287 082', 0, 59_000), 1);
+  assert.equal(totpStep(secret, '287082', 1, 59_000), null);
+  assert.equal(totpStep(secret, '287082', 0, 150_000), null);
+});
+
+suite('Konten im Arbeitsspeicher', async () => new MemoryStore());
+
+const url = process.env['TEST_DATABASE_URL'];
+if (url) {
+  suite('Konten in MySQL', async () => {
+    const db = new Database(loadConfig({ DATABASE_URL: url }).db);
+    await db.init();
+    return db;
+  });
+}

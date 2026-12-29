@@ -10,6 +10,10 @@
  *   0x03 DELETE_VAULT
  *   0x04 PING
  *   0x05 AUTH          ephPub[32], mac[32] – Antwort auf CHALLENGE (siehe auth.ts)
+ *   0x06 ACCOUNT       JSON-Objekt (UTF-8) mit `op` – Kontobefehle (siehe
+ *                      accounts.ts). Hat eine Familie Mitglieder, muss vor HELLO
+ *                      `{"op":"session","token":…}` stehen; auf die Antwort muss
+ *                      der Client nicht warten.
  *
  * Server → Client
  *   0x81 CHANGES       varint n, n × { varint seq, key, varint len, data }
@@ -30,6 +34,7 @@
  *                      senden; PING ist auch ohne Anmeldung erlaubt.
  *   0x87 AUTH_OK       proof[32] – Anmeldung angenommen; der Nachweis zeigt
  *                      dem Client, dass der Server den privaten Schlüssel hat.
+ *   0x88 ACCOUNT_OK    JSON-Objekt (UTF-8), Antwort auf ACCOUNT in derselben Reihenfolge
  *   0x8F ERROR         u8 code, UTF-8-Text
  *
  * Der Server kennt weder den Sync-Code noch die Schlüssel: `vault` und `key`
@@ -46,6 +51,7 @@ export const Op = {
   deleteVault: 0x03,
   ping: 0x04,
   auth: 0x05,
+  account: 0x06,
   changes: 0x81,
   synced: 0x82,
   ack: 0x83,
@@ -53,6 +59,7 @@ export const Op = {
   vaultDeleted: 0x85,
   challenge: 0x86,
   authOk: 0x87,
+  accountOk: 0x88,
   error: 0x8f,
 } as const;
 
@@ -70,6 +77,20 @@ export const ErrorCode = {
   authFailed: 9,
   /** `MAX_VAULTS` erreicht: Der Server nimmt keine neuen Sync-Codes an. */
   serverFull: 10,
+  /** Keine gültige Anmeldung: abgemeldet, Passwort geändert, Konto entfernt. */
+  sessionInvalid: 11,
+  /** Benutzername oder Passwort falsch. */
+  loginFailed: 12,
+  userTaken: 13,
+  /** Einladung unbekannt, verbraucht oder abgelaufen. */
+  inviteInvalid: 14,
+  forbidden: 15,
+  /** Passwort richtig, es fehlt der Code des zweiten Faktors. */
+  totpRequired: 16,
+  /** TOTP- oder Wiederherstellungscode falsch oder schon benutzt. */
+  codeInvalid: 17,
+  /** Passkey unbekannt oder nicht gültig. */
+  passkeyInvalid: 18,
 } as const;
 
 export class ProtocolError extends Error {
@@ -94,7 +115,8 @@ export type ClientMessage =
   | { op: typeof Op.push; reqId: number; records: SyncRecord[] }
   | { op: typeof Op.deleteVault }
   | { op: typeof Op.ping }
-  | { op: typeof Op.auth; ephPub: Buffer; mac: Buffer };
+  | { op: typeof Op.auth; ephPub: Buffer; mac: Buffer }
+  | { op: typeof Op.account; request: Record<string, unknown> };
 
 // ---------------------------------------------------------------------------
 // Lesen
@@ -142,6 +164,21 @@ function bad(message: string): ProtocolError {
   return new ProtocolError(ErrorCode.badRequest, message);
 }
 
+/** Größte Nachricht mit einem Kontobefehl. */
+const MAX_ACCOUNT_BYTES = 16 * 1024;
+
+function jsonObject(buf: Buffer): Record<string, unknown> {
+  if (buf.length > MAX_ACCOUNT_BYTES) throw new ProtocolError(ErrorCode.tooLarge, 'Nachricht zu groß');
+  let value: unknown;
+  try {
+    value = JSON.parse(buf.toString('utf8'));
+  } catch {
+    throw bad('Kein gültiges JSON');
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw bad('JSON-Objekt erwartet');
+  return value as Record<string, unknown>;
+}
+
 export interface Limits {
   maxRecordBytes: number;
   maxRecordsPerPush: number;
@@ -151,6 +188,7 @@ export function decodeClientMessage(buf: Buffer, limits: Limits): ClientMessage 
   const r = new Reader(buf);
   const op = r.u8();
   let msg: ClientMessage;
+  if (op === Op.account) return { op, request: jsonObject(buf.subarray(1)) };
   switch (op) {
     case Op.hello: {
       const version = r.u8();
@@ -272,6 +310,10 @@ export function encodeAuthOk(proof: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([Op.authOk]), proof]);
 }
 
+export function encodeAccountOk(response: Record<string, unknown>): Buffer {
+  return Buffer.concat([Buffer.from([Op.accountOk]), Buffer.from(JSON.stringify(response), 'utf8')]);
+}
+
 export function encodeError(code: number, message: string): Buffer {
   return Buffer.concat([Buffer.from([Op.error, code]), Buffer.from(message, 'utf8')]);
 }
@@ -290,4 +332,8 @@ export function encodePush(reqId: number, records: SyncRecord[]): Buffer {
 
 export function encodeAuth(ephPub: Uint8Array, mac: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([Op.auth]), ephPub, mac]);
+}
+
+export function encodeAccount(request: Record<string, unknown>): Buffer {
+  return Buffer.concat([Buffer.from([Op.account]), Buffer.from(JSON.stringify(request), 'utf8')]);
 }

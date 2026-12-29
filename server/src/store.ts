@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto';
 
+import { MemoryAccounts } from './accounts.ts';
+import type { AccountStore } from './accounts.ts';
 import { ErrorCode, ProtocolError } from './protocol.ts';
 import type { SyncRecord, StoredRecord } from './protocol.ts';
 
@@ -83,6 +85,7 @@ export interface Head {
 
 /** Speicher für die verschlüsselten Datensätze (MySQL oder im Speicher für Tests). */
 export interface Store {
+  readonly accounts: AccountStore;
   head(vault: Buffer): Promise<Head>;
   changesSince(vault: Buffer, after: number, limit: number): Promise<StoredRecord[]>;
   /**
@@ -105,7 +108,7 @@ export interface Store {
   vaultCount(): Promise<number>;
   /**
    * Entfernt Vaults (auch gelöschte), die seit [before] nicht benutzt wurden,
-   * vollständig. Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
+   * samt Konten vollständig. Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
    * Vaults, für die [keep] `true` liefert, bleiben. Gibt die Zahl der
    * entfernten Vaults zurück.
    */
@@ -124,6 +127,7 @@ interface MemoryVault {
 
 /** Flüchtiger Speicher – für Tests und schnelles Ausprobieren ohne Datenbank. */
 export class MemoryStore implements Store {
+  readonly accounts = new MemoryAccounts((vault) => this.touch(vault));
   private readonly vaults = new Map<string, MemoryVault>();
 
   private vault(id: Buffer): MemoryVault {
@@ -194,6 +198,7 @@ export class MemoryStore implements Store {
     for (const [k, v] of this.vaults) {
       if (v.activeAt < before.getTime() && !keep?.(Buffer.from(k, 'hex'))) {
         this.vaults.delete(k);
+        await this.accounts.dropVault(Buffer.from(k, 'hex'));
         n++;
       }
     }

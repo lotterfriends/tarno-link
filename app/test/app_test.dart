@@ -22,7 +22,7 @@ void main() {
   void init() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
-    state = AppState(Repository(), AppData());
+    state = AppState(Repository(), AppData(), localOnly: true);
   }
 
   Future<void> start(WidgetTester tester) async {
@@ -58,6 +58,31 @@ void main() {
     expect(state.data.items.single.text, 'Milch');
     // Übersteht einen Neustart.
     expect((await Repository().load()).items.single.text, 'Milch');
+  });
+
+  testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
+      (tester) async {
+    init();
+    state = AppState(Repository(), AppData());
+    await start(tester);
+    expect(find.text('Kalender'), findsNothing);
+    await tester.tap(find.text('Einladung annehmen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Einladungslink oder Code'), 'kaputt');
+    await tester.scrollUntilVisible(find.text('Familie beitreten'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Familie beitreten'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte die Adresse des Servers angeben'), findsOneWidget);
+    await tester.scrollUntilVisible(
+        find.text('Das ist keine gültige Einladung'), -200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ohne Konto auf diesem Gerät nutzen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kalender'), findsOneWidget);
   });
 
   testWidgets('Einzelne Wiederholung löschen lässt die anderen stehen',

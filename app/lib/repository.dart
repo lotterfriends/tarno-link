@@ -18,6 +18,10 @@ class Repository implements SyncStore {
   /// Hell/dunkel (nur dieses Gerät); fehlt = wie das System.
   static const _kThemeMode = 'themeMode';
 
+  /// Schalter nur für dieses Gerät, siehe die gleichnamigen in AppState.
+  static const kLocalOnly = 'localOnly';
+  static const kNotify = 'notify';
+
   static String _key(Kind kind) => 'data.${kind.prefix}';
 
   Future<void> _lock = Future.value();
@@ -62,6 +66,11 @@ class Repository implements SyncStore {
   @override
   Future<void> saveSyncState(String? json) =>
       json == null ? _prefs.remove(_kSync) : _prefs.setString(_kSync, json);
+
+  Future<bool> loadFlag(String key) async =>
+      await _prefs.getBool(key) ?? false;
+
+  Future<void> saveFlag(String key, bool on) => _prefs.setBool(key, on);
 
   Future<ThemeMode> loadThemeMode() async =>
       ThemeMode.values.asNameMap()[await _prefs.getString(_kThemeMode)] ??

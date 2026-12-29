@@ -1,6 +1,8 @@
 import 'package:intl/intl.dart';
 
+import 'activity.dart';
 import 'calendar.dart';
+import 'models.dart';
 import 'wall_time.dart';
 
 const _de = 'de_DE';
@@ -29,6 +31,13 @@ String formatDayName(DateTime t) => switch (
 
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
+
+/// Wer wann abgehakt hat: „Anna, Heute, 14:05“, ohne Konto nur der Zeitpunkt.
+String formatChecked(ListItem item, AppData data) => [
+      if (item.doneBy != null) memberName(data, item.doneBy),
+      formatDue(
+          toWall(DateTime.fromMillisecondsSinceEpoch(item.doneAt!)), true),
+    ].join(', ');
 
 /// Uhrzeit eines Kalendereintrags, wie sie am Tag [day] gilt.
 String formatEntryTime(CalendarEntry e, DateTime day) {

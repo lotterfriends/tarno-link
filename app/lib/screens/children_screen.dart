@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
 import '../models.dart';
+import '../permissions.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
@@ -32,11 +33,14 @@ class ChildrenScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final children = data.children;
     return Scaffold(
       appBar: AppBar(title: const Text('Kinder')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: !state.can(Permission.manageChildren)
+          ? null
+          : FloatingActionButton.extended(
         heroTag: null,
         onPressed: () => showEditor(context, const ChildEditor()),
         icon: const Icon(Icons.add),
@@ -91,7 +95,8 @@ class ChildScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final child = data.child(childId);
     if (child == null) {
       return Scaffold(
@@ -118,7 +123,8 @@ class ChildScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         actions: [
-          IconButton(
+          if (state.can(Permission.manageChildren))
+            IconButton(
             tooltip: '${child.name} bearbeiten',
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => showEditor(context, ChildEditor(kid: child)),

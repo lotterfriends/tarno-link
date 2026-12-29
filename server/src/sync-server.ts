@@ -5,9 +5,13 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { RawData, WebSocket } from 'ws';
 
+import { Accounts } from './accounts.ts';
+import type { Account } from './accounts.ts';
 import { ServerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { IpLimiter, TrustedProxies, clientIp } from './limits.ts';
+import { assetLinks, relyingParty } from './passkeys.ts';
+import type { RelyingParty } from './passkeys.ts';
 import {
   ErrorCode,
   Op,
@@ -16,6 +20,7 @@ import {
   ProtocolError,
   VAULT_DELETED,
   decodeClientMessage,
+  encodeAccountOk,
   encodeAck,
   encodeAuthOk,
   encodeChallenge,
@@ -125,6 +130,8 @@ interface Connection {
   alive: boolean;
   tokens: number;
   refilledAt: number;
+  /** Für Passkeys: unter welcher Adresse der Client den Server erreicht. */
+  rp: RelyingParty;
   /** Client-IP (IPv6: /64), `undefined` wenn unbekannt → keine IP-Limits. */
   ip: string | undefined;
   helloTimer: NodeJS.Timeout | undefined;
@@ -133,6 +140,10 @@ interface Connection {
   queuedBytes: number;
   /** Offene CHALLENGE; `null` = angemeldet (oder keine Anmeldung nötig). */
   challenge: Buffer | null;
+  /** Angemeldetes Konto (siehe accounts.ts). */
+  account: Account | null;
+  /** Kontobefehle laufen nacheinander; HELLO wartet darauf. */
+  accountTask: Promise<void>;
 }
 
 export class SyncServer {
@@ -161,6 +172,7 @@ export class SyncServer {
   private warnedUnknownIp = false;
   private warnedUntrusted = false;
   readonly drops = new DropStats();
+  private readonly accounts: Accounts;
 
   constructor(
     config: Config,
@@ -171,6 +183,22 @@ export class SyncServer {
     this.store = store;
     this.web = web;
     this.ipLimits = new IpLimiter(config);
+    this.accounts = new Accounts(store.accounts, {
+      vaultHash,
+      checkCapacity: (vault) => this.checkCapacity(vault),
+      disconnect: (account) => {
+        const room = this.rooms.get(account.vault.toString('hex'));
+        for (const c of [...(room?.conns ?? [])]) {
+          if (c.account?.id === account.id) {
+            this.fail(c, new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden'));
+          }
+        }
+      },
+      deleteFamily: async (vault) => {
+        const room = this.roomOf(vault);
+        await room.run(() => this.deleteVault(room)).finally(() => this.dropRoomIfIdle(room));
+      },
+    });
     this.trustedProxies = new TrustedProxies(config.trustedProxies);
     this.auth = config.serverPrivateKey ? new ServerAuth(config.serverPrivateKey) : null;
     this.http = createServer((req, res) => void this.handleHttp(req, res));
@@ -236,7 +264,7 @@ export class SyncServer {
       });
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         accepted = true;
-        this.accept(ws, ip);
+        this.accept(ws, ip, relyingParty(req.headers.host, this.config.androidFingerprints));
       });
     });
   }
@@ -250,6 +278,7 @@ export class SyncServer {
         this.heartbeat = setInterval(() => {
           this.checkAlive();
           this.ipLimits.sweep();
+          this.accounts.sweep();
           this.drops.flush();
         }, HEARTBEAT_MS);
         if (this.config.vaultTtlDays > 0) {
@@ -305,6 +334,11 @@ export class SyncServer {
       else send(res, 503, { status: 'database unavailable' });
       return;
     }
+    // Erlaubt der Android-App, Passkeys dieser Domain zu verwenden.
+    if (req.method === 'GET' && pathOf(req) === '/.well-known/assetlinks.json') {
+      const prints = this.config.androidFingerprints;
+      if (prints.length > 0) return send(res, 200, assetLinks(prints));
+    }
     try {
       if (this.web && (await serveWebApp(this.web, req, res))) return;
     } catch (e) {
@@ -348,9 +382,10 @@ export class SyncServer {
     }
   }
 
-  private accept(ws: WebSocket, ip: string | undefined): void {
+  private accept(ws: WebSocket, ip: string | undefined, rp: RelyingParty): void {
     const conn: Connection = {
       ws,
+      rp,
       room: null,
       live: false,
       alive: true,
@@ -361,6 +396,8 @@ export class SyncServer {
       queued: 0,
       queuedBytes: 0,
       challenge: this.auth?.challenge() ?? null,
+      account: null,
+      accountTask: Promise.resolve(),
     };
     if (this.config.helloTimeoutMs > 0) {
       conn.helloTimer = setTimeout(() => {
@@ -455,6 +492,19 @@ export class SyncServer {
         this.sendWs(conn.ws, encodeAuthOk(proof));
         return;
       }
+      case Op.account:
+        this.requireServerKey(conn);
+        // Anmelden darf dauern, etwa bei langsamer Datenbank.
+        conn.helloTimer?.refresh();
+        conn.accountTask = conn.accountTask.then(async () => {
+          if (conn.ws.readyState !== conn.ws.OPEN) return;
+          try {
+            this.sendWs(conn.ws, encodeAccountOk(await this.accounts.handle(conn, msg.request)));
+          } catch (e) {
+            this.fail(conn, e);
+          }
+        });
+        return;
       case Op.hello:
         this.hello(conn, msg.version, msg.vault, msg.lastSeq);
         return;
@@ -500,11 +550,11 @@ export class SyncServer {
       case Op.deleteVault: {
         const room = this.requireRoom(conn);
         this.runIn(conn, room, async () => {
-          await this.store.deleteVault(room.id);
-          for (const c of [...room.conns]) {
-            this.sendWs(c.ws, VAULT_DELETED);
-            c.ws.close(1000);
+          // Bei Familien mit Konten geht das nur über das letzte Konto.
+          if ((await this.store.accounts.members(room.id)).length > 0) {
+            throw new ProtocolError(ErrorCode.forbidden, 'Diese Familie hat noch Mitglieder');
           }
+          await this.deleteVault(room);
           if (!room.conns.has(conn)) {
             this.sendWs(conn.ws, VAULT_DELETED);
             conn.ws.close(1000);
@@ -515,6 +565,41 @@ export class SyncServer {
     }
   }
 
+  /** Nur in der Warteschlange von [room] aufrufen. */
+  private async deleteVault(room: Room): Promise<void> {
+    await this.store.deleteVault(room.id);
+    for (const c of [...room.conns]) {
+      this.sendWs(c.ws, VAULT_DELETED);
+      c.ws.close(1000);
+    }
+  }
+
+  /** Server voll: neue (und leere) Vaults abweisen. */
+  private async checkCapacity(vault: Buffer): Promise<void> {
+    const max = this.config.maxVaults;
+    if (max === 0) return;
+    const known = await this.store.head(vault);
+    if (known.seq === 0 && !known.deleted && (await this.store.vaultCount()) >= max) throw serverFull();
+  }
+
+  private requireServerKey(conn: Connection): void {
+    if (!conn.challenge) return;
+    throw new ProtocolError(
+      ErrorCode.authRequired,
+      'Dieser Server verlangt einen Server-Schlüssel (bei der Anmeldung unter „Server“ eintragen)',
+    );
+  }
+
+  private roomOf(id: Buffer): Room {
+    const key = id.toString('hex');
+    let room = this.rooms.get(key);
+    if (!room) {
+      room = new Room(id);
+      this.rooms.set(key, room);
+    }
+    return room;
+  }
+
   private requireRoom(conn: Connection): Room {
     if (!conn.room) throw new ProtocolError(ErrorCode.badRequest, 'HELLO fehlt');
     return conn.room;
@@ -522,22 +607,11 @@ export class SyncServer {
 
   private hello(conn: Connection, version: number, vault: Buffer, lastSeq: number): void {
     if (conn.room) throw new ProtocolError(ErrorCode.badRequest, 'HELLO doppelt');
-    if (conn.challenge) {
-      throw new ProtocolError(
-        ErrorCode.authRequired,
-        'Dieser Server verlangt einen Server-Schlüssel (in den Einstellungen der Synchronisation eintragen; ältere Apps bitte aktualisieren)',
-      );
-    }
+    this.requireServerKey(conn);
     if (version !== PROTOCOL_VERSION) {
       throw new ProtocolError(ErrorCode.unsupportedVersion, `Protokoll ${version} unbekannt`);
     }
-    const id = vaultHash(vault);
-    const key = id.toString('hex');
-    let room = this.rooms.get(key);
-    if (!room) {
-      room = new Room(id);
-      this.rooms.set(key, room);
-    }
+    const room = this.roomOf(vaultHash(vault));
     const max = this.config.maxConnectionsPerVault;
     if (max > 0 && room.conns.size >= max) {
       this.dropRoomIfIdle(room);
@@ -547,16 +621,24 @@ export class SyncServer {
     room.conns.add(conn);
     clearTimeout(conn.helloTimer);
     const r = room;
+    // Erst anmelden, dann in die Warteschlange: Sonst hielte eine langsame
+    // Anmeldung die anderen Geräte auf.
+    void conn.accountTask.then(() => this.openVault(conn, r, lastSeq));
+  }
+
+  private openVault(conn: Connection, r: Room, lastSeq: number): void {
     // Nur den Stand lesen geht in die Warteschlange. Das eigentliche Nachholen
     // läuft außerhalb, sonst hielte ein langsamer Client PUSH/ACK aller
     // anderen Geräte des Vaults auf.
     this.runIn(conn, r, async () => {
       // Server voll: neue (und leere) Vaults schon hier abweisen, nicht erst
       // beim ersten PUSH – so erfährt es der Nutzer beim Einrichten.
-      const maxVaults = this.config.maxVaults;
-      if (maxVaults > 0) {
-        const known = await this.store.head(r.id);
-        if (known.seq === 0 && !known.deleted && (await this.store.vaultCount()) >= maxVaults) throw serverFull();
+      await this.checkCapacity(r.id);
+      // Hat die Familie Konten, kommen nur sie an die Daten. Eben erst
+      // entfernte Konten fallen hier auf, weil frisch gelesen wird.
+      const members = await this.store.accounts.members(r.id);
+      if (members.length > 0 && !members.some((m) => m.id === conn.account?.id)) {
+        throw new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden');
       }
       // Erst anlegen, dann lesen: So trägt schon das erste SYNCED die Epoche,
       // die auch nach dem ersten PUSH noch gilt.

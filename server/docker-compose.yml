@@ -35,6 +35,8 @@ services:
       # Optional: Zugang beschränken (siehe README)
       SERVER_PRIVATE_KEY: ${SERVER_PRIVATE_KEY:-}
       MAX_VAULTS: ${MAX_VAULTS:-0}
+      # Für Passkeys in der Android-App (siehe README)
+      ANDROID_FINGERPRINTS: ${ANDROID_FINGERPRINTS:-}
     # Hinter einem Reverse-Proxy auf demselben Rechner besser nur lokal binden:
     #   "127.0.0.1:${SERVER_PORT:-8080}:8080"
     ports:

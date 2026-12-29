@@ -75,6 +75,52 @@ class ChildAvatar extends StatelessWidget {
   }
 }
 
+/// Bild eines Mitglieds: das des verknüpften Kindes, sonst der Anfangsbuchstabe.
+class MemberAvatar extends StatelessWidget {
+  const MemberAvatar({super.key, required this.name, this.kid});
+
+  final String name;
+  final Child? kid;
+
+  @override
+  Widget build(BuildContext context) => kid != null
+      ? ChildAvatar(kid!)
+      : CircleAvatar(child: Text(name.characters.first.toUpperCase()));
+}
+
+/// Auswahl eines Kindes oder keines.
+class ChildDropdown extends StatelessWidget {
+  const ChildDropdown({
+    super.key,
+    required this.label,
+    required this.none,
+    required this.kids,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+
+  /// Text für „kein Kind“.
+  final String none;
+  final List<Child> kids;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<String?>(
+        isExpanded: true,
+        initialValue: kids.any((c) => c.id == value) ? value : null,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          DropdownMenuItem(child: Text(none)),
+          for (final c in kids)
+            DropdownMenuItem(value: c.id, child: Text(c.name)),
+        ],
+        onChanged: onChanged,
+      );
+}
+
 /// Leerer Bereich mit Erklärung und optionalem nächsten Schritt.
 class EmptyHint extends StatelessWidget {
   const EmptyHint(

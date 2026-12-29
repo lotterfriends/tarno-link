@@ -6,6 +6,7 @@ import '../icons.dart';
 import '../models.dart';
 import '../widgets/common.dart';
 import '../widgets/list_card.dart';
+import 'activity_screen.dart';
 import 'list_editors.dart';
 
 /// Alle Listen: die der Familie nach Kategorie, danach die der Kinder.
@@ -44,6 +45,14 @@ class ListsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Listen'),
         actions: [
+          IconButton(
+            tooltip: 'Zuletzt abgehakt',
+            icon: const Icon(Icons.history),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                    builder: (_) => const ActivityScreen())),
+          ),
           IconButton(
             tooltip: 'Neue Kategorie',
             icon: const Icon(Icons.create_new_folder_outlined),

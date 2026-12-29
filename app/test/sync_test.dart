@@ -25,6 +25,8 @@ AppData fullData() => AppData()
       listId: 'l',
       text: 'Butter',
       done: true,
+      doneBy: 'm',
+      doneAt: 1798558340215,
       due: parseWall('2027-01-05T09:30'),
       dueHasTime: true,
       note: 'zwei',
@@ -43,7 +45,8 @@ AppData fullData() => AppData()
       repeat: Repeat.weekly,
       repeatUntil: parseWall('2027-06-30'),
       skip: const ['2027-01-12']))
-  ..put(const Note(id: 'n', sort: 6, childId: 'k', title: 'Größe', text: '116'));
+  ..put(const Note(id: 'n', sort: 6, childId: 'k', title: 'Größe', text: '116'))
+  ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'));
 
 SyncState state() =>
     SyncState(url: 'http://x', code: SyncCrypto.generateCode());
@@ -65,6 +68,18 @@ void main() {
     expect(hex(await c.recordKey('l:supermarkt')), '1fcd9343accddbae289cd6b0b1087bef');
   });
 
+  test('Passwort und Einladung: Ableitung bleibt gleich', () async {
+    String hex(List<int> b) =>
+        b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    final p = await SecretBoxKey.ofPassword('anna', 'geheimes Passwort');
+    expect(hex(p.public), '3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536');
+    final i = await SecretBoxKey.ofInvite('0123456789ABCDEFGHJKMNPQR');
+    expect(hex(i.public), 'cd75c9ad88ddd14beb915076673f3d5e');
+    final box = await p.seal('Sync-Code');
+    expect(await p.open(box), 'Sync-Code');
+    await expectLater(i.open(box), throwsA(anything));
+  });
+
   test('Verschlüsseln bindet den Inhalt an seinen Platz', () async {
     final c = await SyncCrypto.fromCode(SyncCrypto.generateCode());
     final key = await c.recordKey('l:1');
@@ -76,7 +91,7 @@ void main() {
 
   test('Alle Daten werden zu Datensätzen und zurück', () {
     final records = recordsOf(fullData());
-    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n'});
+    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m'});
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
     expect(recordsOf(copy), records);
@@ -121,6 +136,8 @@ void main() {
     final st = state()
       ..seq = 7
       ..epoch = 9
+      ..account = const SyncAccount(
+          id: 'a', user: 'mia', token: 'dA==', since: 5, role: Role.child)
       ..diffLocal(recordsOf(fullData()));
     final copy =
         SyncState.fromJson(jsonDecode(jsonEncode(st.toJson())) as Map<String, dynamic>);

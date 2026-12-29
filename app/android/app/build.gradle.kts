@@ -8,10 +8,13 @@ plugins {
 
 android {
     namespace = "com.lotterfriends.tarnolink"
-    compileSdk = flutter.compileSdkVersion
+    // Von flutter_local_notifications verlangt; danach wieder flutter.compileSdkVersion.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Von flutter_local_notifications verlangt.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -58,4 +61,14 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Abgleich im Hintergrund (BackgroundSync.kt)
+    implementation("androidx.work:work-runtime:2.10.0")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    // Passkeys (Passkeys.kt); play-services-auth für Geräte vor Android 14
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

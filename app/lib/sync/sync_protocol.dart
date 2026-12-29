@@ -7,9 +7,9 @@ import 'dart:typed_data';
 class SyncOp {
   static const hello = 0x01;
   static const push = 0x02;
-  static const deleteVault = 0x03;
   static const ping = 0x04;
   static const auth = 0x05;
+  static const account = 0x06;
   static const changes = 0x81;
   static const synced = 0x82;
   static const ack = 0x83;
@@ -17,6 +17,7 @@ class SyncOp {
   static const vaultDeleted = 0x85;
   static const challenge = 0x86;
   static const authOk = 0x87;
+  static const accountOk = 0x88;
   static const error = 0x8f;
 }
 
@@ -40,6 +41,12 @@ class SyncErrorCode {
 
   /// Der Server hat die maximale Anzahl an Nutzern erreicht.
   static const serverFull = 10;
+
+  /// Keine gültige Anmeldung: abgemeldet, Passwort geändert, Konto entfernt.
+  static const sessionInvalid = 11;
+
+  /// Das Passwort stimmt, es fehlt der Code des zweiten Faktors.
+  static const totpRequired = 16;
 
   // Vom Client selbst festgestellt (kommen nie vom Server):
 
@@ -108,6 +115,12 @@ class AuthOkMessage extends ServerMessage {
   final Uint8List proof;
 }
 
+/// Antwort auf einen Kontobefehl (siehe account_client.dart).
+class AccountOkMessage extends ServerMessage {
+  const AccountOkMessage(this.response);
+  final Map<String, dynamic> response;
+}
+
 class ErrorMessage extends ServerMessage {
   const ErrorMessage(this.code, this.message);
   final int code;
@@ -174,6 +187,9 @@ ServerMessage decodeServerMessage(Uint8List buf) {
       return ChallengeMessage(r.bytes(32));
     case SyncOp.authOk:
       return AuthOkMessage(r.bytes(32));
+    case SyncOp.accountOk:
+      return AccountOkMessage(jsonDecode(utf8.decode(buf.sublist(r.pos)))
+          as Map<String, dynamic>);
     case SyncOp.error:
       final code = r.u8();
       return ErrorMessage(
@@ -231,5 +247,9 @@ Uint8List encodeAuth(List<int> ephPub, List<int> mac) => (_Writer()
       ..bytes(mac))
     .finish();
 
+Uint8List encodeAccount(Map<String, Object?> request) => (_Writer()
+      ..u8(SyncOp.account)
+      ..bytes(utf8.encode(jsonEncode(request))))
+    .finish();
+
 final pingFrame = Uint8List.fromList([SyncOp.ping]);
-final deleteVaultFrame = Uint8List.fromList([SyncOp.deleteVault]);

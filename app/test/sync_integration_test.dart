@@ -8,7 +8,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:tarno_link/accounts.dart';
+import 'package:tarno_link/app_state.dart';
+import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
+import 'package:tarno_link/notifier.dart';
+import 'package:tarno_link/permissions.dart';
+import 'package:tarno_link/repository.dart';
+import 'package:tarno_link/sync/account_client.dart';
 import 'package:tarno_link/sync/sync_crypto.dart';
 import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/sync/sync_service.dart';
@@ -58,6 +67,55 @@ class FakeDevice {
   }
 }
 
+class FakeNotifier extends Notifier {
+  FakeNotifier(this.shown);
+  final List<String> shown;
+
+  @override
+  Future<bool> request() async => true;
+
+  @override
+  Future<void> show(int id, String title, String body) async =>
+      shown.add('$title / $body');
+
+  @override
+  Future<void> setBackgroundSync(bool active) async {}
+}
+
+/// Speicher einer ganzen App.
+class FakeRepository extends FakeStorage implements Repository {
+  final flags = <String, bool>{};
+
+  @override
+  Future<bool> loadFlag(String key) async => flags[key] ?? false;
+
+  @override
+  Future<void> saveFlag(String key, bool on) async => flags[key] = on;
+
+  @override
+  Future<ThemeMode> loadThemeMode() async => ThemeMode.system;
+
+  @override
+  Future<void> saveThemeMode(ThemeMode mode) async {}
+}
+
+/// Ein Gerät mit der ganzen App dahinter, nur ohne Oberfläche.
+class FakePhone {
+  FakePhone._();
+  final shown = <String>[];
+  late final state = AppState(FakeRepository(), AppData(),
+      notify: true,
+      notifier: FakeNotifier(shown),
+      networkChanges: () => const Stream.empty());
+
+  static Future<FakePhone> start() async {
+    final phone = FakePhone._();
+    addTearDown(phone.state.dispose);
+    await phone.state.sync.start();
+    return phone;
+  }
+}
+
 Future<void> waitFor(bool Function() cond, String reason) async {
   final sw = Stopwatch()..start();
   while (!cond()) {
@@ -72,7 +130,9 @@ ListItem item(String id, {bool done = false}) =>
 void main() {
   final url = Platform.environment['SYNC_TEST_URL'];
 
-  test('Zwei Geräte: Abgleich, gleichzeitig offline, Löschen, Beenden',
+  setUpAll(() => initializeDateFormatting('de_DE'));
+
+  test('Zwei Geräte: Abgleich, gleichzeitig offline, Löschen',
       () async {
     final a = FakeDevice();
     final b = FakeDevice();
@@ -112,9 +172,87 @@ void main() {
     await a.edit((d) => d.delete(d.list('l')!));
     await waitFor(() => b.storage.records.keys.join() == 'k:k', 'gelöscht');
 
-    expect(await a.sync.disable(deleteRemote: true), isTrue);
-    await waitFor(() => !b2.enabled, 'B erfährt vom Ende');
-    expect(b2.notice, isNotNull);
-    expect(b.storage.records, isNotEmpty);
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Familie: gründen, Kind einladen, abhaken, Zugang verlieren', () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    await a.state.accounts.register(
+        server: server,
+        user: 'anna$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    await a.state.put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'));
+    await a.state.put(item('Milch'));
+    await a.state.put(item('Brot'));
+
+    final link =
+        parseInvite(await a.state.accounts.invite(Role.child, childId: 'k'))!;
+    expect(SyncService.wsUri(link.url!), SyncService.wsUri(url));
+    final b = await FakePhone.start();
+    await b.state.accounts.register(
+        server: server,
+        user: 'mia$suffix',
+        password: 'noch ein passwort',
+        name: 'Mia',
+        invite: link.code);
+    final mia = b.state.sync.account!;
+    await waitFor(() => b.state.data.items.length == 2, 'Mia sieht die Liste');
+    await waitFor(() => a.state.data.member(mia.id) != null, 'Anna sieht Mia');
+    expect(a.state.data.member(mia.id)!.childId, 'k');
+    expect(b.state.can(Permission.manageFamily), isFalse);
+    expect(() => b.state.accounts.invite(Role.parent),
+        throwsA(isA<AccountException>()));
+
+    // Wer hat was wann abgehakt, mit Benachrichtigung nur für die anderen.
+    final milk = b.state.data.items.firstWhere((i) => i.text == 'Milch');
+    await b.state.setDone(milk, true);
+    await waitFor(() => a.shown.isNotEmpty, 'Benachrichtigung');
+    expect(a.shown, ['Mia hat abgehakt: Supermarkt / Milch']);
+    expect(b.shown, isEmpty);
+    final done = a.state.data.items.firstWhere((i) => i.done);
+    expect(done.doneBy, mia.id);
+    expect(DateTime.now().millisecondsSinceEpoch - done.doneAt!,
+        inInclusiveRange(0, 60000));
+
+    // Neues Gerät: Was vorher war, meldet sich nicht.
+    final a2 = await FakePhone.start();
+    await expectLater(
+        a2.state.accounts
+            .login(server: server, user: 'anna$suffix', password: 'falsch'),
+        throwsA(isA<AccountException>()));
+    await a2.state.accounts.login(
+        server: server, user: 'anna$suffix', password: 'langes passwort');
+    await waitFor(() => a2.state.data.items.length == 2, 'Annas zweites Gerät');
+    expect(a2.shown, isEmpty);
+
+    // Rolle geändert: gilt ab der nächsten Verbindung.
+    await a.state.accounts.setRole(mia.id, Role.parent);
+    await b.state.sync.syncNow(const Duration(seconds: 5));
+    await waitFor(() => b.state.can(Permission.manageFamily), 'neue Rolle');
+    await a.state.accounts.setRole(mia.id, Role.child);
+
+    // Passwort ändern meldet das andere Gerät ab; ungesendete Änderungen
+    // kommen nach der neuen Anmeldung trotzdem an.
+    await a.state.accounts.changePassword('langes passwort', 'neues passwort');
+    await waitFor(() => a2.state.sync.problem == SyncProblem.signedOut,
+        'zweites Gerät abgemeldet');
+    await a2.state.put(item('Eier'));
+    await a2.state.accounts.login(
+        server: server, user: 'anna$suffix', password: 'neues passwort');
+    await waitFor(() => a.state.data.items.length == 3, 'Eier');
+
+    await a.state.accounts.remove(mia.id);
+    await waitFor(() => b.state.sync.problem == SyncProblem.signedOut,
+        'Mia hat keinen Zugang mehr');
+    expect(formatChecked(done, a.state.data), startsWith('Mia, Heute'));
+
+    await a2.state.accounts.logout();
+    expect(a2.state.data.lists, isEmpty);
+    expect(a2.state.unlocked, isFalse);
+    await a.state.accounts.remove(a.state.sync.account!.id);
+    expect(a.state.data.lists, isEmpty);
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 }

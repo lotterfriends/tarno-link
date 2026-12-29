@@ -50,6 +50,11 @@ export interface Config {
    * nötig. Ist er gesetzt, müssen Apps den zugehörigen Server-Schlüssel kennen.
    */
   serverPrivateKey: string;
+  /**
+   * SHA-256-Fingerabdrücke der Signatur der Android-App (`AB:CD:…`). Nur für
+   * diese App funktionieren Passkeys außerhalb des Browsers.
+   */
+  androidFingerprints: string[];
   /** Vaults (auch gelöschte), die so viele Tage niemand benutzt hat, werden entfernt (0 = nie). */
   vaultTtlDays: number;
   /** Ungelesene Sendedaten pro Verbindung; darüber wird die Verbindung getrennt. */
@@ -71,6 +76,14 @@ function proxyList(env: NodeJS.ProcessEnv, name: string, fallback: string[]): st
   if (raw === undefined || raw.trim() === '') return fallback;
   const entries = raw.split(',').map((e) => e.trim()).filter((e) => e !== '');
   new TrustedProxies(entries); // früh scheitern statt erst beim ersten Verbindungsaufbau
+  return entries;
+}
+
+function fingerprints(env: NodeJS.ProcessEnv, name: string): string[] {
+  const entries = (env[name] ?? '').split(',').map((e) => e.trim().toUpperCase()).filter((e) => e !== '');
+  for (const e of entries) {
+    if (!/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(e)) throw new Error(`${name}: ungültiger Fingerabdruck „${e}“`);
+  }
   return entries;
 }
 
@@ -117,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxTotalBytes: int(env, 'MAX_TOTAL_BYTES', 10 * 1024 * 1024 * 1024),
     maxVaults: int(env, 'MAX_VAULTS', 0),
     serverPrivateKey: (env['SERVER_PRIVATE_KEY'] ?? '').trim(),
+    androidFingerprints: fingerprints(env, 'ANDROID_FINGERPRINTS'),
     vaultTtlDays: int(env, 'VAULT_TTL_DAYS', 365),
     maxSendBufferBytes: int(env, 'MAX_SEND_BUFFER_BYTES', 4 * 1024 * 1024),
     sendStallTimeoutMs: int(env, 'SEND_STALL_TIMEOUT_MS', 30_000),

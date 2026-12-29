@@ -1,0 +1,296 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'app_state.dart';
+import 'models.dart';
+import 'passkeys.dart';
+import 'sync/account_client.dart';
+import 'sync/sync_crypto.dart';
+import 'sync/sync_records.dart';
+import 'sync/sync_service.dart';
+
+const minPasswordLength = 10;
+
+/// Server, an dem sich jemand anmeldet.
+typedef ServerAccess = ({String url, String? key});
+
+/// Mitglied, wie es der Server kennt.
+typedef ServerMember = ({String id, String user, Role role});
+
+/// Zweiter Faktor und Passkeys des eigenen Kontos.
+typedef Security = ({
+  bool totp,
+  int recovery,
+  List<({String id, String name, DateTime createdAt})> passkeys,
+});
+
+/// Einladung zum Weitergeben: im Browser ein Link, der die Webapp gleich mit
+/// dem Code öffnet. Der Code steht hinter dem `#` und wird deshalb nie an den
+/// Server übertragen.
+String inviteLink(String url, String code) {
+  final u = SyncService.wsUri(url);
+  return Uri(
+    scheme: u.scheme == 'ws' ? 'http' : 'https',
+    host: u.host,
+    port: u.hasPort ? u.port : null,
+    path: u.path.substring(0, u.path.length - 'sync'.length),
+    fragment: '$_inviteFragment${SyncCrypto.formatCode(code)}',
+  ).toString();
+}
+
+const _inviteFragment = 'einladung=';
+
+/// Liest einen Einladungslink oder nur den Code; `null` = ungültig.
+({String? url, String code})? parseInvite(String text) {
+  final s = text.trim();
+  final at = s.indexOf('#$_inviteFragment');
+  if (at < 0) {
+    final code = SyncCrypto.normalizeCode(s);
+    return code == null ? null : (url: null, code: code);
+  }
+  final code =
+      SyncCrypto.normalizeCode(s.substring(at + 1 + _inviteFragment.length));
+  return code == null ? null : (url: s.substring(0, at), code: code);
+}
+
+/// `null`, wenn [user] als Benutzername taugt (siehe server/src/accounts.ts).
+String? userError(String user) =>
+    RegExp(r'^[a-z0-9._@+-]{3,64}$').hasMatch(user)
+        ? null
+        : 'Mindestens 3 Zeichen: Buchstaben ohne Umlaute, Ziffern, . _ - + @';
+
+/// Konto dieses Geräts: gründen, beitreten, anmelden, verwalten.
+///
+/// Alle Methoden werfen [AccountException] mit einem Text für die Anzeige.
+class Accounts {
+  Accounts(this._state);
+
+  final AppState _state;
+
+  SyncService get _sync => _state.sync;
+
+  AccountClient get _client => AccountClient(_sync.url!,
+      serverKey: _sync.serverKey, token: _sync.account!.token);
+
+  static SyncAccount _account(Map<String, dynamic> r, String user) =>
+      SyncAccount(
+        id: r['id'] as String,
+        user: user,
+        token: r['token'] as String,
+        since: DateTime.now().millisecondsSinceEpoch,
+        role: Role.of(r['role']),
+      );
+
+  /// Neues Konto. Mit [invite] tritt es der Familie bei, sonst gründet es
+  /// eine; die Daten dieses Geräts kommen in beiden Fällen dazu.
+  Future<void> register({
+    required ServerAccess server,
+    required String user,
+    required String password,
+    required String name,
+    String? invite,
+  }) async {
+    final client = AccountClient(server.url, serverKey: server.key);
+    final key = await SecretBoxKey.ofPassword(user, password);
+    String code;
+    String? inviteId;
+    String? childId;
+    if (invite == null) {
+      // Ein Sync von vor den Konten wird übernommen.
+      code = _sync.code ?? SyncCrypto.generateCode();
+    } else {
+      final inviteKey = await SecretBoxKey.ofInvite(invite);
+      inviteId = base64Encode(inviteKey.public);
+      final r = await client.call({'op': 'invitation', 'invite': inviteId});
+      final content = jsonDecode(await _open(inviteKey, r['box'] as String))
+          as Map<String, dynamic>;
+      code = content['code'] as String;
+      childId = content['child'] as String?;
+    }
+    final crypto = await SyncCrypto.fromCode(code);
+    final account = _account(
+        await client.call({
+          'op': 'register',
+          'user': user,
+          'auth': base64Encode(key.public),
+          'vault': base64Encode(crypto.vaultId),
+          'box': await key.seal(code),
+          'invite': ?inviteId,
+        }),
+        user);
+    await _enter(server, code, account);
+    await _state.put(Member(
+        id: account.id, sort: newSort(), name: name, childId: childId));
+  }
+
+  Future<void> login({
+    required ServerAccess server,
+    required String user,
+    required String password,
+    String? totp,
+  }) async {
+    final key = await SecretBoxKey.ofPassword(user, password);
+    final r = await AccountClient(server.url, serverKey: server.key).call({
+      'op': 'login',
+      'user': user,
+      'auth': base64Encode(key.public),
+      'code': ?totp,
+    });
+    await _enter(server, await _open(key, r['box'] as String), _account(r, user));
+  }
+
+  Future<void> loginWithPasskey(ServerAccess server) async {
+    final client = AccountClient(server.url, serverKey: server.key);
+    final p =
+        await usePasskey(await client.call({'op': 'passkey-login-options'}));
+    final r =
+        await client.call({'op': 'passkey-login', 'response': p.response});
+    final key = await SecretBoxKey.ofPasskey(p.secret);
+    await _enter(server, await _open(key, r['box'] as String),
+        _account(r, r['user'] as String));
+  }
+
+  static Future<String> _open(SecretBoxKey key, String box) async {
+    try {
+      return await key.open(box);
+    } catch (e) {
+      debugPrint('Schlüssel der Familie nicht lesbar: $e');
+      throw const AccountException(
+          'Der Schlüssel der Familie lässt sich nicht öffnen.');
+    }
+  }
+
+  Future<void> _enter(
+      ServerAccess server, String code, SyncAccount account) async {
+    if (_sync.code == code && _sync.url == server.url) {
+      return _sync.setAccess(account, server.key);
+    }
+    // Angemeldet bei einer anderen Familie: deren Daten nicht vermischen.
+    if (_sync.enabled && _sync.code != code) await _state.clear();
+    await _sync.enable(
+        url: server.url,
+        code: code,
+        join: true,
+        serverKey: server.key,
+        account: account);
+  }
+
+  /// Meldet ab und entfernt die Daten von diesem Gerät.
+  Future<void> logout() async {
+    try {
+      await _client.call({'op': 'logout', 'token': _sync.account!.token});
+    } on AccountException catch (e) {
+      // Ohne Netz bleibt die Sitzung auf dem Server übrig, kennt aber
+      // niemand mehr.
+      debugPrint('Abmelden am Server: $e');
+    }
+    await _state.clear();
+  }
+
+  Future<void> changePassword(String current, String next) async {
+    final old = _sync.account!;
+    final oldKey = await SecretBoxKey.ofPassword(old.user, current);
+    final newKey = await SecretBoxKey.ofPassword(old.user, next);
+    final r = await _client.call({
+      'op': 'password',
+      'auth': base64Encode(oldKey.public),
+      'newAuth': base64Encode(newKey.public),
+      'box': await newKey.seal(_sync.code!),
+    });
+    await _sync.setAccess(_account(r, old.user), _sync.serverKey);
+  }
+
+  Future<List<ServerMember>> members() async {
+    final r = await _client.call({'op': 'members'});
+    return [
+      for (final m in (r['members'] as List).cast<Map<String, dynamic>>())
+        (
+          id: m['id'] as String,
+          user: m['user'] as String,
+          role: Role.of(m['role']),
+        ),
+    ];
+  }
+
+  /// Einladungslink, sieben Tage und für eine Person gültig. Das Konto gehört
+  /// dann zum Kind [childId].
+  Future<String> invite(Role role, {String? childId}) async {
+    final code = SyncCrypto.generateCode();
+    final key = await SecretBoxKey.ofInvite(code);
+    await _client.call({
+      'op': 'invite',
+      'invite': base64Encode(key.public),
+      'role': role.name,
+      'box': await key.seal(
+          jsonEncode({'code': _sync.code!, 'child': ?childId})),
+    });
+    return inviteLink(_sync.url!, code);
+  }
+
+  /// Entfernt ein Konto. Ist es das eigene, verschwinden auch die Daten von
+  /// diesem Gerät.
+  Future<void> remove(String id) async {
+    // Vorher merken: Der Server trennt das eigene Konto, bevor er antwortet.
+    final self = id == _sync.account?.id;
+    await _client.call({'op': 'remove', 'id': id});
+    if (self) await _state.clear();
+  }
+
+  Future<void> setRole(String id, Role role) =>
+      _client.call({'op': 'role', 'id': id, 'role': role.name});
+
+  Future<Security> security() async {
+    final r = await _client.call({'op': 'security'});
+    return (
+      totp: r['totp'] as bool,
+      recovery: r['recovery'] as int,
+      passkeys: [
+        for (final k in (r['passkeys'] as List).cast<Map<String, dynamic>>())
+          (
+            id: k['id'] as String,
+            name: k['name'] as String,
+            createdAt:
+                DateTime.fromMillisecondsSinceEpoch(k['createdAt'] as int),
+          ),
+      ],
+    );
+  }
+
+  Future<String> _auth(String password) async => base64Encode(
+      (await SecretBoxKey.ofPassword(_sync.account!.user, password)).public);
+
+  /// Schaltet TOTP mit dem Schlüssel [secret] ein; [code] beweist, dass die
+  /// Authenticator-App ihn hat. Liefert die Ersatzcodes.
+  Future<List<String>> enableTotp(
+      String password, List<int> secret, String code) async {
+    final r = await _client.call({
+      'op': 'totp-enable',
+      'auth': await _auth(password),
+      'secret': base64Encode(secret),
+      'code': code,
+    });
+    return (r['recovery'] as List).cast<String>();
+  }
+
+  Future<void> disableTotp(String password) async =>
+      _client.call({'op': 'totp-disable', 'auth': await _auth(password)});
+
+  Future<void> addPasskey(String password, String name) async {
+    // Zuerst das Passwort ableiten: Danach muss es schnell gehen, der Browser
+    // verlangt einen Klick kurz vor dem Anlegen.
+    final auth = await _auth(password);
+    final p = await createPasskey(await _client.call({'op': 'passkey-options'}));
+    final key = await SecretBoxKey.ofPasskey(p.secret);
+    await _client.call({
+      'op': 'passkey-add',
+      'auth': auth,
+      'name': name,
+      'response': p.response,
+      'box': await key.seal(_sync.code!),
+    });
+  }
+
+  Future<void> removePasskey(String id) =>
+      _client.call({'op': 'passkey-remove', 'id': id});
+}

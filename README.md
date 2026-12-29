@@ -14,16 +14,32 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Familienkalender:** Termine der Familie und der Kinder in einer Monatsansicht, nach Familie oder Kind filterbar. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
 - **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
+- **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
+- **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
 - **Kinder** mit Name, Bild und Farbe. Jedes Kind hat eigene Termine, Listen und Notizen.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen.
 
-## Familie verbinden
+## Familie und Konten
 
-1. Auf dem ersten Gerät *Einstellungen → Geräte synchronisieren → Neuer Code*. In der Webapp ist der Server schon eingetragen, in der Android-App die Adresse des Servers angeben.
-2. Auf jedem weiteren Gerät denselben Server und unter *Vorhandener Code* den angezeigten Code eingeben.
+1. *Neue Familie anlegen* mit Name, Benutzername und Passwort. In der Webapp ist der Server schon eingetragen, in der Android-App seine Adresse angeben.
+2. Unter *Einstellungen → Familienmitglieder → Einladen* für jede weitere Person einen Link erzeugen. Er gilt sieben Tage und für ein Konto. Dabei wird die Rolle festgelegt, und das Konto lässt sich mit einem Kind aus der App verknüpfen.
 
-Der Code ist der einzige Schlüssel zu den Daten. Geht er zusammen mit allen Geräten verloren, sind sie nicht wiederherstellbar. Ohne Sync liegen die Daten nur auf dem einen Gerät; eine Sicherung ins Google-Konto ist abgeschaltet, weil sie den Code enthielte.
+| | Elternteil | Kind |
+| --- | --- | --- |
+| Termine, Listen und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
+| Kinder anlegen, bearbeiten, löschen | ja | nein |
+| Konten einladen, entfernen, Rollen ändern | ja | nein |
+
+Die letzte Zeile setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
+
+**Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
+
+**Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
+
+**Benachrichtigungen** kommen, wenn jemand anderes etwas abhakt, und zwar sofort, solange die App läuft oder die Webapp in einem Tab offen ist. Bei geschlossener Android-App dauert es etwa 15 Minuten, je nach Akkusparmodus auch länger. Bei geschlossener Webapp kommen keine.
+
+Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-Konto ist abgeschaltet, weil sie den Schlüssel enthielte.
 
 ## Server starten
 
@@ -42,7 +58,9 @@ cd server && npm ci && npm run build        # dist/tarno-link-server.cjs, eine D
 DB_HOST=… DB_USER=… DB_PASSWORD=… DB_NAME=… node dist/tarno-link-server.cjs
 ```
 
-Der Server spricht nur HTTP. Öffentlich gehört ein Reverse-Proxy mit TLS davor, der WebSockets auf `/sync` durchreicht.
+Der Server spricht nur HTTP. Öffentlich gehört ein Reverse-Proxy mit TLS davor, der WebSockets auf `/sync` durchreicht und den Header `Host` unverändert lässt.
+
+**Passkeys** gibt es nur über HTTPS und unter einem Domainnamen, nicht unter einer IP-Adresse (Ausnahme: `localhost`). Sie gelten nur für diese Domain, nach einem Umzug müssen sie neu angelegt werden. Für die Android-App muss der Server zusätzlich ihr Signaturzertifikat kennen: den SHA-256-Fingerabdruck aus `apksigner verify --print-certs app-release.apk` in `ANDROID_FINGERPRINTS` eintragen. Der Server liefert dann `/.well-known/assetlinks.json` aus, das Google abruft; er muss dafür aus dem Internet erreichbar sein.
 
 Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](server/src/config.ts):
 
@@ -53,6 +71,7 @@ Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](
 | `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
 | `MAX_VAULTS` | `0` | Höchstzahl an Familien, `0` = unbegrenzt |
 | `VAULT_TTL_DAYS` | `365` | Daten einer Familie, die so lange kein Gerät benutzt hat, werden gelöscht, `0` = nie |
+| `ANDROID_FINGERPRINTS` | – | Für Passkeys in der Android-App: SHA-256 des Signaturzertifikats, mehrere mit Komma |
 | `CLIENT_IP_HEADER` | – | Hinter einem Proxy: Header mit der Client-IP, z. B. `x-forwarded-for` |
 | `LOG_FILE` | – | Meldungen zusätzlich in diese Datei schreiben |
 
