@@ -18,6 +18,12 @@ if (logFile && !isKeygen) {
   const max = raw ? Number(raw) : NaN;
   installFileLog(logFile, Number.isInteger(max) && max >= 0 ? max : undefined);
 }
+if (!isKeygen) {
+  // Vor allem anderen: Bleibt das Log leer, ist der Server gar nicht gestartet
+  // oder schreibt an eine andere Stelle.
+  console.log(`Server startet: Node ${process.version}, Verzeichnis ${process.cwd()}`);
+  process.on('uncaughtExceptionMonitor', (e) => console.error(e));
+}
 
 /** `tarno-link-server keygen`: Schlüsselpaar für die optionale Anmeldung. */
 function keygen(): void {

@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import type { SQLInputValue } from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import pg from 'pg';
@@ -47,6 +46,8 @@ export interface Dialect {
 export interface Sql extends Conn {
   readonly dialect: Dialect;
   transaction<T>(action: (conn: Conn) => Promise<T>): Promise<T>;
+  /** Lehnt die Datenbank die Zugangsdaten ab? Dann hilft kein neuer Versuch. */
+  isRejected(e: unknown): boolean;
   /** Ist [e] ein Verstoß gegen einen eindeutigen Schlüssel? */
   isDuplicate(e: unknown): boolean;
   close(): Promise<void>;
@@ -62,6 +63,8 @@ export function openSql(config: DbConfig): Sql {
       return new Sqlite(config.file);
   }
 }
+
+const codeOf = (e: unknown) => String((e as { code?: unknown }).code);
 
 /** `(?, ?), (?, ?)` */
 export function placeholders(rows: number, columns: number): string {
@@ -100,6 +103,10 @@ class MySql implements Sql {
       supportBigNumbers: true,
       bigNumberStrings: false,
       enableKeepAlive: true,
+      // Ohne TLS holt sich der Client für die Anmeldung den Schlüssel des
+      // Servers. mysql2 lehnt das sonst ab, und MySQL 8 lässt niemanden herein,
+      // bis das Passwort dort im Zwischenspeicher steht.
+      allowPublicKeyRetrieval: true,
     });
   }
 
@@ -128,7 +135,11 @@ class MySql implements Sql {
   }
 
   isDuplicate(e: unknown) {
-    return (e as { code?: string }).code === 'ER_DUP_ENTRY';
+    return codeOf(e) === 'ER_DUP_ENTRY';
+  }
+
+  isRejected(e: unknown) {
+    return ['ER_ACCESS_DENIED_ERROR', 'ER_DBACCESS_DENIED_ERROR', 'ER_BAD_DB_ERROR'].includes(codeOf(e));
   }
 
   close() {
@@ -208,7 +219,12 @@ class Postgres implements Sql {
   }
 
   isDuplicate(e: unknown) {
-    return (e as { code?: string }).code === '23505';
+    return codeOf(e) === '23505';
+  }
+
+  isRejected(e: unknown) {
+    // Falsches Passwort, Benutzer nicht zugelassen, Datenbank fehlt
+    return ['28P01', '28000', '3D000'].includes(codeOf(e));
   }
 
   close() {
@@ -240,6 +256,8 @@ class Sqlite implements Sql {
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+    // Erst hier geladen: Ältere Node-Versionen kennen das Modul nicht.
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
     this.db = new DatabaseSync(file, { timeout: 5000, enableForeignKeyConstraints: true });
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
   }
@@ -285,6 +303,10 @@ class Sqlite implements Sql {
   isDuplicate(e: unknown) {
     // SQLITE_CONSTRAINT_PRIMARYKEY, SQLITE_CONSTRAINT_UNIQUE
     return [1555, 2067].includes((e as { errcode?: number }).errcode ?? 0);
+  }
+
+  isRejected() {
+    return false;
   }
 
   async close() {
