@@ -110,13 +110,15 @@ function dbConfig(env: NodeJS.ProcessEnv): DbConfig {
     );
   }
   const defaultPort = type === 'postgres' ? 5432 : 3306;
+  // Beim Einfügen in Plesk rutscht leicht ein Leerzeichen mit, und Plesk zeigt
+  // den Host samt Port an: 10.0.0.5:3306. Ein gesetztes DB_PORT geht vor.
+  const [, host, port] = /^([^:]+):(\d+)$/.exec((env['DB_HOST'] ?? '').trim()) ?? [];
   const db: DbConfig = {
     type,
     url,
     file: (env['DB_FILE'] ?? '').trim() || 'tarno-link.db',
-    // Beim Einfügen in Plesk rutscht leicht ein Leerzeichen mit.
-    host: (env['DB_HOST'] ?? '').trim() || 'localhost',
-    port: int(env, 'DB_PORT', defaultPort),
+    host: host ?? ((env['DB_HOST'] ?? '').trim() || 'localhost'),
+    port: int(env, 'DB_PORT', port ? Number(port) : defaultPort),
     user: (env['DB_USER'] ?? '').trim() || 'tarnolink',
     password: env['DB_PASSWORD'] ?? '',
     database: (env['DB_NAME'] ?? '').trim() || 'tarnolink',

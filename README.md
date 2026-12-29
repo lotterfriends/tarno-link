@@ -71,7 +71,7 @@ Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](
 | --- | --- | --- |
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | |
 | `DB_TYPE` | `mysql` | `mysql`, `postgres` oder `sqlite` |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL. `DB_HOST` darf den Port enthalten (`10.0.0.5:3306`), wie Plesk ihn anzeigt. |
 | `DB_FILE` | `tarno-link.db` | für SQLite |
 | `DATABASE_URL` | – | statt der `DB_…`-Einstellungen: `mysql://…`, `postgres://…` oder `sqlite:Pfad` |
 | `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
