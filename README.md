@@ -100,6 +100,14 @@ Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen
 
 Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich außerhalb, damit niemand die Dateien abrufen kann. Ist der Anwendungsstamm ein Unterordner von `httpdocs`, zum Beispiel `httpdocs/example.org`, müssen sie mit `../../` beginnen. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
 
+**Updates per GitHub Actions:** Einmal eingerichtet, kommt jeder Stand von `main`, der die Tests besteht, per FTP auf den Server, und die App startet neu. *Actions → CI → Run workflow* macht dasselbe von Hand. Dafür in den Einstellungen des Repositorys eintragen, am besten in der Umgebung `production`, beschränkt auf den Branch `main`:
+
+- Secrets `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD` und `FTP_REMOTE_DIR` (der Anwendungsstamm, vom Startordner des FTP-Zugangs aus, z. B. `httpdocs`). Nicht als Variablen, denn die stehen in den öffentlichen Protokollen.
+- Variable `APP_URL` (z. B. `https://example.org`), um danach zu prüfen, ob der Server antwortet
+- bei Bedarf die Variablen `FTP_PORT`, `FTP_REMOTE_FILE` (andere Startdatei), `FTP_VERIFY_CERT=false` (selbst signiertes Zertifikat) und `FTP_INSECURE=true` (FTP ohne TLS)
+
+Der vorige Server bleibt als `tarno-link-server.cjs.prev` daneben liegen.
+
 ## Entwicklung
 
 ```bash

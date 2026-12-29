@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Auf main nicht: Dort entsteht das Release.
+  # Auf main nicht: Dort entsteht das Release, und der Server wird ersetzt.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -118,6 +118,42 @@ jobs:
         with:
           name: android
           path: app/build/app/outputs/flutter-apk/app-release.apk
+
+  # Bringt jeden Stand von main, der die Tests besteht, per FTP auf den Server
+  # (siehe „Plesk“ im README). Ohne FTP_HOST passiert nichts. Host, Benutzer und
+  # Ordner sind Secrets, weil die Protokolle hier öffentlich sind und GitHub nur
+  # Secrets darin unkenntlich macht.
+  deploy:
+    needs: [server, app]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+    steps:
+      - if: env.FTP_HOST == ''
+        run: echo '::notice::Der Server wird nicht aktualisiert, weil das Secret FTP_HOST fehlt.'
+      - if: env.FTP_HOST != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: env.FTP_HOST != ''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: server
+          path: dist
+      - if: env.FTP_HOST != ''
+        run: server/deploy-ftp.sh dist/tarno-link-server.cjs
+        env:
+          FTP_PORT: ${{ vars.FTP_PORT }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+          FTP_REMOTE_FILE: ${{ vars.FTP_REMOTE_FILE }}
+          FTP_VERIFY_CERT: ${{ vars.FTP_VERIFY_CERT }}
+          FTP_INSECURE: ${{ vars.FTP_INSECURE }}
+          APP_URL: ${{ vars.APP_URL }}
 
   # Ist die Version in app/pubspec.yaml neu, entsteht auf main das Release, aus
   # dem sich die Android-App aktualisiert (app/lib/update/).
