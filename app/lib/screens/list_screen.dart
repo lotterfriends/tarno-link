@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
@@ -47,18 +48,55 @@ class _ListScreenState extends State<ListScreen> {
     super.dispose();
   }
 
-  Future<void> _add(PlannerList list) async {
-    final text = _text.text.trim();
+  /// Fügt [suggestion] hinzu, sonst den eingegebenen Text.
+  Future<void> _add(PlannerList list, [String? suggestion]) async {
+    final text = suggestion ?? _text.text.trim();
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
     _text.clear();
-    await context.read<AppState>().put(ListItem(
-          id: newId(),
-          sort: newSort(),
-          listId: list.id,
-          text: text,
-          store: list.offers ? _store : null,
-        ));
+    final item = ListItem(
+      id: newId(),
+      sort: newSort(),
+      listId: list.id,
+      text: text,
+      store: list.offers ? _store : null,
+    );
+    final key = PastItem.keyOf(text);
+    await context.read<AppState>().update((d) {
+      // Doppelt getippt, bevor der Vorschlag verschwunden ist.
+      if (suggestion != null &&
+          d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+        return;
+      }
+      d.put(item);
+    });
+  }
+
+  /// Schlägt [text] nicht mehr vor, bis er wieder eingetragen wird.
+  Future<void> _hide(PlannerList list, String text) async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    PastItem? old;
+    final hidden = PastItem(
+        sort: newSort(),
+        listId: list.id,
+        text: text,
+        count: 0,
+        hidden: newSort());
+    await state.update((d) {
+      old = d.past(list.id, text);
+      d.put(hidden);
+    });
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('„$text“ wird nicht mehr vorgeschlagen'),
+        action: SnackBarAction(
+          label: 'Rückgängig',
+          onPressed: () => state.update((d) =>
+              old == null ? d.table(Kind.past).remove(hidden.id) : d.put(old!)),
+        ),
+      ));
   }
 
   /// Löscht [items] mit der Möglichkeit, es zurückzunehmen.
@@ -75,7 +113,7 @@ class _ListScreenState extends State<ListScreen> {
             : '${items.length} Einträge gelöscht'),
         action: SnackBarAction(
           label: 'Rückgängig',
-          onPressed: () => state.update((d) => items.forEach(d.put)),
+          onPressed: () => state.update((d) => items.forEach(d.restore)),
         ),
       ));
   }
@@ -198,6 +236,47 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  /// Früheres zum Antippen, passend zur Eingabe; lange drücken entfernt es.
+  Widget _suggestions(PlannerList list) => ListenableBuilder(
+        listenable: _text,
+        builder: (context, _) {
+          final query = _text.text;
+          final texts = suggestions(context.read<AppState>().data, list.id,
+              query: query);
+          if (texts.isEmpty) return const SizedBox.shrink();
+          final scheme = Theme.of(context).colorScheme;
+          return SizedBox(
+            height: 48,
+            child: ListView(
+              // Bei neuer Eingabe wieder von vorn.
+              key: ValueKey(query),
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final t in texts)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GestureDetector(
+                      onLongPress: () => _hide(list, t),
+                      child: ActionChip(
+                        avatar: Icon(Icons.add_circle_outline,
+                            color: scheme.primary),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 220),
+                          child: Text(t, overflow: TextOverflow.ellipsis),
+                        ),
+                        backgroundColor: scheme.surfaceContainerHighest,
+                        side: BorderSide.none,
+                        shape: const StadiumBorder(),
+                        onPressed: () => _add(list, t),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+
   /// Eingabe für neue Einträge am unteren Rand.
   Widget _addBar(PlannerList list, List<String> stores, {required bool wide}) =>
       Padding(
@@ -229,6 +308,7 @@ class _ListScreenState extends State<ListScreen> {
                   ],
                 ),
               ),
+            _suggestions(list),
             TextField(
               controller: _text,
               focusNode: _focus,
