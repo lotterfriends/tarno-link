@@ -153,6 +153,66 @@ void main() {
     }
   });
 
+  testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(
+        id: 's', sort: 1, name: 'Supermarkt', icon: 'basket'));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Neues Rezept'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Name'), 'Pfannkuchen');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Zutaten, eine je Zeile'),
+        '400 g Mehl\n\n4 Eier\nSalz');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.recipes.single.ingredients,
+        ['400 g Mehl', '4 Eier', 'Salz']);
+
+    await tester.tap(find.text('Pfannkuchen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mehr Portionen'));
+    await tester.pumpAndSettle();
+    expect(find.text('500 g Mehl'), findsOneWidget);
+    await tester.tap(find.text('Einplanen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abendessen'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final meal = state.data.mealsOn(today()).single;
+    expect((meal.time, meal.servings), (MealTime.dinner, 5));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kochplan'));
+    await tester.pumpAndSettle();
+    final cart = find.byTooltip('Zutaten der Woche auf die Einkaufsliste');
+    await tester.tap(cart);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salz'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(state.data.itemsOf('s').map((i) => i.text),
+        ['500 g Mehl', '5 Eier']);
+    expect(state.data.meal(meal.id)!.shopped, isTrue);
+    // Nicht noch einmal dasselbe.
+    await tester.tap(cart);
+    await tester.pumpAndSettle();
+    expect(find.text('Hinzufügen'), findsNothing);
+
+    await state.delete(state.data.recipes.single);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Pfannkuchen'), 100,
+        scrollable: find.byType(Scrollable).last);
+  });
+
   testWidgets('Große Schrift läuft auf schmalen Bildschirmen nicht über',
       (tester) async {
     init();
@@ -167,7 +227,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await start(tester);
-    for (final tab in ['Listen', 'Kinder', 'Einstellungen']) {
+    for (final tab in ['Listen', 'Kochen', 'Kinder', 'Einstellungen']) {
       await tester.tap(find.text(tab).last);
       await tester.pumpAndSettle();
     }

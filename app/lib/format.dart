@@ -56,6 +56,18 @@ String formatEntryTime(CalendarEntry e, DateTime day) {
   return 'Ganztägig';
 }
 
+/// „28. Dez. – 3. Jan.“
+String formatWeek(DateTime monday) {
+  final f = DateFormat('d. MMM', _de);
+  return '${f.format(monday)} – ${f.format(addDays(monday, 6))}';
+}
+
+/// „45 min“, „1 h 30 min“
+String formatMinutes(int minutes) => [
+      if (minutes >= 60) '${minutes ~/ 60} h',
+      if (minutes % 60 != 0 || minutes == 0) '${minutes % 60} min',
+    ].join(' ');
+
 String formatPrice(int cents) =>
     NumberFormat.currency(locale: _de, symbol: '€').format(cents / 100);
 

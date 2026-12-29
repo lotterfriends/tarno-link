@@ -14,12 +14,14 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Familienkalender:** Termine der Familie, einzelner Elternteile und der Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
 - **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
+- **Rezepte** mit Bild, Zutaten und Zubereitung, umrechenbar auf andere Portionen und durchsuchbar nach Name oder Zutat. Per Link lassen sie sich von Webseiten übernehmen, die ihre Rezepte maschinenlesbar anbieten (schema.org, das tun die meisten).
+- **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
 - **Kinder** mit Name, Bild und Farbe. Jedes Kind hat eigene Termine, Listen und Notizen.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
-- **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen.
+- **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link, ruft der Server die Seite ab und sieht dabei den Link. Die Android-App ruft sie selbst ab.
 
 ## Familie und Konten
 
@@ -28,7 +30,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 
 | | Elternteil | Kind |
 | --- | --- | --- |
-| Termine, Listen und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
+| Termine, Listen, Rezepte, Kochplan und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
 | Kinder anlegen, bearbeiten, löschen | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 

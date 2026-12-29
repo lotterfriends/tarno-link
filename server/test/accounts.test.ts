@@ -176,6 +176,16 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       return { user, auth, vault: f.vault, invite, id: r['id'] as string, token: r['token'] as string };
     }
 
+    test('Webseiten abrufen nur mit Konto, begrenzt und nicht im internen Netz', async () => {
+      const req = { op: 'fetch-recipe', url: 'http://127.0.0.1/' };
+      assert.equal((await call(req))['error'], ErrorCode.sessionInvalid);
+      const { token } = await family();
+      assert.equal((await call(req, token))['error'], ErrorCode.fetchFailed);
+      let last: Reply = {};
+      for (let i = 0; i < 21 && last['error'] !== ErrorCode.rateLimited; i++) last = await call(req, token);
+      assert.equal(last['error'], ErrorCode.rateLimited);
+    });
+
     test('Familie gründen, einladen, anmelden', async () => {
       const a = await family();
       assert.ok(a.token);

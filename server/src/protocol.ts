@@ -91,6 +91,8 @@ export const ErrorCode = {
   codeInvalid: 17,
   /** Passkey unbekannt oder nicht gültig. */
   passkeyInvalid: 18,
+  /** Eine fremde Webseite ließ sich nicht abrufen (siehe web-fetch.ts). */
+  fetchFailed: 19,
 } as const;
 
 export class ProtocolError extends Error {

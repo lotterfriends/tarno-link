@@ -262,7 +262,9 @@ class SyncService extends ChangeNotifier {
         ? 'eine Notiz'
         : names.any((n) => n.startsWith('k:'))
             ? 'ein Kind (Bild)'
-            : 'ein Eintrag';
+            : names.any((n) => n.startsWith('r:'))
+                ? 'ein Rezept'
+                : 'ein Eintrag';
     return 'Mindestens $what ist zu groß für die Synchronisation und wird '
         'nicht übertragen. Bitte den Inhalt kürzen.';
   }

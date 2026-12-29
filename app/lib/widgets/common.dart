@@ -31,6 +31,68 @@ class Narrow extends StatelessWidget {
 
 final _photos = Expando<Uint8List>();
 
+/// Dekodiert ein gespeichertes Bild, je Eintrag nur einmal: Sonst flackert es.
+Uint8List? _photoOf(Entity e, String? photo) =>
+    photo == null ? null : _photos[e] ??= base64Decode(photo);
+
+/// Bild eines Rezepts, ohne Bild ein Symbol.
+class RecipePhoto extends StatelessWidget {
+  const RecipePhoto(this.recipe,
+      {super.key, required this.width, required this.height});
+
+  final Recipe? recipe;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bytes = recipe == null ? null : _photoOf(recipe!, recipe!.photo);
+    return ClipRRect(
+      borderRadius: cardRadius,
+      child: Container(
+        width: width,
+        height: height,
+        color: scheme.secondaryContainer,
+        child: bytes != null
+            ? Image.memory(bytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                excludeFromSemantics: true)
+            : Icon(Icons.restaurant, color: scheme.onSecondaryContainer),
+      ),
+    );
+  }
+}
+
+/// Zahl der Portionen mit Knöpfen für weniger und mehr.
+class ServingsStepper extends StatelessWidget {
+  const ServingsStepper(
+      {super.key, required this.value, required this.onChanged});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: 'Weniger Portionen',
+            icon: const Icon(Icons.remove_circle_outline),
+            onPressed: value > 1 ? () => onChanged(value - 1) : null,
+          ),
+          Flexible(
+              child: Text(value == 1 ? '1 Portion' : '$value Portionen')),
+          IconButton(
+            tooltip: 'Mehr Portionen',
+            icon: const Icon(Icons.add_circle_outline),
+            onPressed: value < 99 ? () => onChanged(value + 1) : null,
+          ),
+        ],
+      );
+}
+
 /// Bild des Kindes, ohne Bild der Anfangsbuchstabe auf seiner Farbe.
 class ChildAvatar extends StatelessWidget {
   const ChildAvatar(this.kid, {super.key, this.radius = 20});
@@ -41,9 +103,7 @@ class ChildAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = childColor(context, kid.color);
-    final photo = kid.photo;
-    // Je Kind-Objekt nur einmal dekodieren, sonst flackert das Bild.
-    final bytes = photo == null ? null : _photos[kid] ??= base64Decode(photo);
+    final bytes = _photoOf(kid, kid.photo);
     return Container(
       width: radius * 2,
       height: radius * 2,
@@ -389,10 +449,12 @@ class EditorFrame extends StatefulWidget {
     required this.title,
     required this.children,
     required this.onSave,
+    this.saveLabel = 'Speichern',
     this.onDelete,
   });
 
   final String title;
+  final String saveLabel;
   final List<Widget> children;
 
   /// Speichert; `false` = Eingaben unvollständig, das Formular bleibt offen.
@@ -448,7 +510,7 @@ class _EditorFrameState extends State<EditorFrame> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: FilledButton(
                 onPressed: _busy ? null : () => _run(widget.onSave),
-                child: const Text('Speichern'),
+                child: Text(widget.saveLabel),
               ),
             ),
           ],

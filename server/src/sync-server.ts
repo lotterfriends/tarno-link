@@ -33,6 +33,7 @@ import { serverFull } from './store.ts';
 import type { Store } from './store.ts';
 import { serveWebApp } from './web-app.ts';
 import type { WebApp } from './web-app.ts';
+import { WebFetcher } from './web-fetch.ts';
 
 /** Datensätze pro CHANGES-Nachricht beim Nachholen. */
 const CATCH_UP_CHUNK = 500;
@@ -178,6 +179,7 @@ export class SyncServer {
     config: Config,
     store: Store,
     web: WebApp | null = null,
+    fetcher = new WebFetcher(),
   ) {
     this.config = config;
     this.store = store;
@@ -198,7 +200,7 @@ export class SyncServer {
         const room = this.roomOf(vault);
         await room.run(() => this.deleteVault(room)).finally(() => this.dropRoomIfIdle(room));
       },
-    });
+    }, fetcher);
     this.trustedProxies = new TrustedProxies(config.trustedProxies);
     this.auth = config.serverPrivateKey ? new ServerAuth(config.serverPrivateKey) : null;
     this.http = createServer((req, res) => void this.handleHttp(req, res));

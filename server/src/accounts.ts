@@ -7,6 +7,7 @@ import type { Passkey, RelyingParty } from './passkeys.ts';
 import { ErrorCode, ProtocolError } from './protocol.ts';
 import type { Conn, Dialect, Row, Sql } from './sql.ts';
 import { newRecoveryCodes, normalizeRecoveryCode, totpStep } from './totp.ts';
+import type { WebFetcher } from './web-fetch.ts';
 
 /** Elternteile verwalten die Konten der Familie, Kinder nicht. */
 export type Role = 'parent' | 'child';
@@ -520,6 +521,8 @@ export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_ATTEMPTS = 10;
 /** Zusätzlich je Konto über alle Adressen, denn ein TOTP-Code hat nur sechs Stellen: danach einer alle fünf Minuten. */
 const TOTP_ATTEMPTS = 10;
+/** Abrufe fremder Seiten je Konto und je Adresse (ein Rezept braucht zwei): danach einer alle zehn Sekunden. */
+const FETCHES = 20;
 
 /** Was die Verbindung eines Clients für die Kontobefehle mitbringt. */
 export interface AccountContext {
@@ -550,9 +553,12 @@ export class Accounts {
   private readonly failures = new Map<string, TokenBucket>();
   private readonly verifier = new PasskeyVerifier();
 
-  constructor(store: AccountStore, hooks: AccountHooks) {
+  private readonly web: WebFetcher;
+
+  constructor(store: AccountStore, hooks: AccountHooks, web: WebFetcher) {
     this.store = store;
     this.hooks = hooks;
+    this.web = web;
   }
 
   /** Vergisst Fehlversuche, die nicht mehr zählen. */
@@ -690,6 +696,12 @@ export class Accounts {
       case 'passkey-remove':
         await this.store.removePasskey(this.require(ctx).id, text(req, 'id', 1400));
         return {};
+      case 'fetch-recipe':
+        this.limitFetches(ctx);
+        return this.web.recipe(text(req, 'url', 2000));
+      case 'fetch-image':
+        this.limitFetches(ctx);
+        return this.web.image(text(req, 'url', 2000));
       case 'passkey-login-options':
         return this.verifier.loginOptions(ctx.rp);
       case 'passkey-login': {
@@ -739,11 +751,23 @@ export class Accounts {
     return { id: account.id, role: account.role, token: token.toString('base64') };
   }
 
+  /** Auch je Adresse: Konten kann sich jeder beliebig viele anlegen. */
+  private limitFetches(ctx: AccountContext): void {
+    const keys = [`fetch|${this.require(ctx).id}`];
+    if (ctx.ip !== undefined) keys.push(`fetch|${ctx.ip}`);
+    for (const key of keys) this.attempt(key, FETCHES, 1 / 10, 'Zu viele Abrufe. Bitte warte ein paar Minuten.');
+  }
+
   /** Zieht einen Versuch ab. Vor der Prüfung, sonst liefen viele gleichzeitige durch. */
-  private attempt(key: string, burst: number, perSecond: number): void {
+  private attempt(
+    key: string,
+    burst: number,
+    perSecond: number,
+    message = 'Zu viele Fehlversuche. Bitte warte ein paar Minuten.',
+  ): void {
     let tries = this.failures.get(key);
     if (!tries) this.failures.set(key, (tries = new TokenBucket(burst, perSecond)));
-    if (!tries.take()) throw fail(ErrorCode.rateLimited, 'Zu viele Fehlversuche. Bitte warte ein paar Minuten.');
+    if (!tries.take()) throw fail(ErrorCode.rateLimited, message);
   }
 
   /** Nach vollständigem Erfolg gibt der Aufrufer die Versuche wieder frei. */

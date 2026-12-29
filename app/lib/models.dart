@@ -11,7 +11,9 @@ enum Kind {
   item('i'),
   event('e'),
   note('n'),
-  member('m');
+  member('m'),
+  recipe('r'),
+  meal('c');
 
   const Kind(this.prefix);
   final String prefix;
@@ -27,6 +29,8 @@ enum Kind {
         event => CalendarEvent.fromJson(j),
         note => Note.fromJson(j),
         member => Member.fromJson(j),
+        recipe => Recipe.fromJson(j),
+        meal => Meal.fromJson(j),
       };
 }
 
@@ -221,6 +225,22 @@ class ListItem extends Entity {
         done: done,
         doneBy: done ? by : null,
         doneAt: done ? at?.millisecondsSinceEpoch : null,
+        due: due,
+        dueHasTime: dueHasTime,
+        note: note,
+        store: store,
+        price: price,
+        validUntil: validUntil,
+      );
+
+  ListItem withText(String text) => ListItem(
+        id: id,
+        sort: sort,
+        listId: listId,
+        text: text,
+        done: done,
+        doneBy: doneBy,
+        doneAt: doneAt,
         due: due,
         dueHasTime: dueHasTime,
         note: note,
@@ -470,6 +490,149 @@ class Member extends Entity {
       );
 }
 
+class Recipe extends Entity {
+  const Recipe({
+    required super.id,
+    required super.sort,
+    required this.name,
+    this.servings = defaultServings,
+    this.minutes,
+    this.ingredients = const [],
+    this.steps = '',
+    this.source,
+    this.photo,
+  });
+
+  static const defaultServings = 4;
+
+  final String name;
+
+  /// Portionen, für die die Mengen in [ingredients] gelten.
+  final int servings;
+
+  /// Dauer der Zubereitung.
+  final int? minutes;
+
+  /// Je Zeile eine Zutat, z. B. „500 g Mehl“. Endet eine Zeile mit einem
+  /// Doppelpunkt („Für den Teig:“), ist sie eine Überschrift. Gelesen werden
+  /// die Mengen erst beim Umrechnen, siehe ingredients.dart.
+  final List<String> ingredients;
+
+  /// Zubereitung, je Zeile ein Schritt.
+  final String steps;
+
+  /// Webseite, von der das Rezept stammt.
+  final String? source;
+
+  /// JPEG, base64-kodiert (siehe photo.dart).
+  final String? photo;
+
+  @override
+  Kind get kind => Kind.recipe;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'name': name,
+        'servings': servings,
+        if (minutes != null) 'minutes': minutes,
+        if (ingredients.isNotEmpty) 'ingredients': ingredients,
+        if (steps.isNotEmpty) 'steps': steps,
+        if (source != null) 'source': source,
+        if (photo != null) 'photo': photo,
+      };
+
+  factory Recipe.fromJson(Map<String, dynamic> j) => Recipe(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        name: j['name'] as String,
+        // Durch die Portionen wird geteilt.
+        servings:
+            max(1, (j['servings'] as num?)?.toInt() ?? defaultServings),
+        minutes: (j['minutes'] as num?)?.toInt(),
+        ingredients:
+            (j['ingredients'] as List?)?.cast<String>().toList() ?? const [],
+        steps: j['steps'] as String? ?? '',
+        source: j['source'] as String?,
+        photo: j['photo'] as String?,
+      );
+}
+
+enum MealTime {
+  breakfast('Frühstück'),
+  lunch('Mittagessen'),
+  dinner('Abendessen');
+
+  const MealTime(this.label);
+  final String label;
+}
+
+/// Eine Mahlzeit im Kochplan: ein Rezept oder nur ein Name („Reste“).
+class Meal extends Entity {
+  const Meal({
+    required super.id,
+    required super.sort,
+    required this.day,
+    required this.name,
+    this.recipeId,
+    this.time,
+    this.servings,
+    this.shopped = false,
+  });
+
+  final DateTime day;
+
+  /// Bei einem Rezept dessen Name beim Planen. Er bleibt stehen, wenn das
+  /// Rezept gelöscht wird.
+  final String name;
+  final String? recipeId;
+  final MealTime? time;
+
+  /// `null` = wie im Rezept.
+  final int? servings;
+
+  /// Zutaten stehen schon auf einer Einkaufsliste.
+  final bool shopped;
+
+  Meal withShopped() => Meal(
+        id: id,
+        sort: sort,
+        day: day,
+        name: name,
+        recipeId: recipeId,
+        time: time,
+        servings: servings,
+        shopped: true,
+      );
+
+  @override
+  Kind get kind => Kind.meal;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'day': formatDay(day),
+        'name': name,
+        if (recipeId != null) 'recipe': recipeId,
+        if (time != null) 'time': time!.name,
+        if (servings != null) 'servings': servings,
+        if (shopped) 'shopped': true,
+      };
+
+  factory Meal.fromJson(Map<String, dynamic> j) => Meal(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        day: dayOf(parseWall(j['day'] as String)),
+        name: j['name'] as String,
+        recipeId: j['recipe'] as String?,
+        time: MealTime.values.asNameMap()[j['time']],
+        servings: (j['servings'] as num?)?.toInt(),
+        shopped: j['shopped'] == true,
+      );
+}
+
 /// Alle Daten der App.
 class AppData {
   final _tables = {for (final k in Kind.values) k: <String, Entity>{}};
@@ -493,6 +656,19 @@ class AppData {
   List<Note> get notes => _sorted(Kind.note);
   List<Member> get members => _sorted(Kind.member);
 
+  /// Rezepte nach Name.
+  List<Recipe> get recipes => _sorted<Recipe>(Kind.recipe)
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  /// Mahlzeiten eines Tages, in der Reihenfolge des Tages.
+  List<Meal> mealsOn(DateTime day) {
+    final meals = _sorted<Meal>(Kind.meal).where((m) => m.day == day);
+    return [
+      for (final time in [...MealTime.values, null])
+        ...meals.where((m) => m.time == time),
+    ];
+  }
+
   /// Mitglieder, denen sich Termine zuordnen lassen.
   List<Member> get parents => members.where((m) => m.isParent).toList();
 
@@ -503,6 +679,9 @@ class AppData {
   CalendarEvent? event(String? id) => table(Kind.event)[id] as CalendarEvent?;
   Note? note(String? id) => table(Kind.note)[id] as Note?;
   Member? member(String? id) => table(Kind.member)[id] as Member?;
+
+  Recipe? recipe(String? id) => table(Kind.recipe)[id] as Recipe?;
+  Meal? meal(String? id) => table(Kind.meal)[id] as Meal?;
 
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
@@ -532,7 +711,9 @@ class AppData {
             ListItem() ||
             CalendarEvent() ||
             Note() ||
-            Member():
+            Member() ||
+            Recipe() ||
+            Meal():
         break;
     }
     table(e.kind).remove(e.id);
