@@ -45,7 +45,7 @@ class _ListScreenState extends State<ListScreen> {
 
   Future<void> _add(PlannerList list) async {
     final text = _text.text.trim();
-    _focus.requestFocus();
+    if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
     _text.clear();
     await context.read<AppState>().put(ListItem(
@@ -306,30 +306,36 @@ class _ListScreenState extends State<ListScreen> {
                 ),
               ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  children: [
-                    if (items.isEmpty)
-                      EmptyHint(
-                          icon: listIcon(list.icon),
-                          text: 'Diese Liste ist noch leer.'),
-                    if (list.offers)
-                      ..._byStore(context, open, list)
-                    else
-                      for (final i in open) _tile(context, i, list),
-                    if (done.isNotEmpty) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(left: 12, right: 8),
-                        child: SectionTitle(
-                          'Erledigt',
-                          trailing: TextButton(
-                              onPressed: () => _remove(done),
-                              child: const Text('Alle löschen')),
+                // Eigener Bereich für Bildschirmleser: Sonst verliert das
+                // Eingabefeld im Browser den Fokus, wenn sich die Liste ändert.
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [
+                      if (items.isEmpty)
+                        EmptyHint(
+                            icon: listIcon(list.icon),
+                            text: 'Diese Liste ist noch leer.'),
+                      if (list.offers)
+                        ..._byStore(context, open, list)
+                      else
+                        for (final i in open) _tile(context, i, list),
+                      if (done.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12, right: 8),
+                          child: SectionTitle(
+                            'Erledigt',
+                            trailing: TextButton(
+                                onPressed: () => _remove(done),
+                                child: const Text('Alle löschen')),
+                          ),
                         ),
-                      ),
-                      for (final i in done) _tile(context, i, list),
+                        for (final i in done) _tile(context, i, list),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],
