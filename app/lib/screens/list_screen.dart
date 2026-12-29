@@ -292,8 +292,7 @@ class _ListScreenState extends State<ListScreen> {
                   onEditingComplete: () {},
                   onSubmitted: (_) => _add(list),
                   decoration: InputDecoration(
-                    floatingLabelBehavior: FloatingLabelBehavior.never,
-                    labelText: list.offers
+                    hintText: list.offers
                         ? _store == null
                             ? 'Angebot hinzufügen'
                             : 'Angebot bei $_store hinzufügen'
