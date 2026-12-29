@@ -9,7 +9,7 @@ import { installFileLog } from '../src/log.ts';
 test('LOG_FILE: Ausgaben landen mit Zeitstempel in der Datei, Rotation nach Größe', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'tarno-link-log-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const file = join(dir, 'sync.log');
+  const file = join(dir, 'neu', 'sync.log');
 
   // Konsole während des Tests stumm schalten (die Umleitung ruft sie weiter auf).
   const quiet = { log: console.log, warn: console.warn, error: console.error };

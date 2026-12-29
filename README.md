@@ -94,11 +94,11 @@ Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen
 | --- | --- |
 | `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Zugang zur MySQL-Datenbank |
 | oder `DB_TYPE`, `DB_FILE` | `sqlite` und `../tarno-data/tarno-link.db` |
-| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar. Den Ordner vorher anlegen |
+| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar |
 | `CLIENT_IP_HEADER` | `!~passenger-client-address`, damit die Limits je Adresse greifen |
 | `ANDROID_FINGERPRINTS` | nur für Passkeys in der Android-App, siehe oben |
 
-Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich daneben, damit niemand die Dateien abrufen kann. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
+Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich außerhalb, damit niemand die Dateien abrufen kann. Ist der Anwendungsstamm ein Unterordner von `httpdocs`, zum Beispiel `httpdocs/example.org`, müssen sie mit `../../` beginnen. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
 
 ## Entwicklung
 

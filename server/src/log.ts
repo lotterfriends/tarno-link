@@ -1,4 +1,5 @@
-import { appendFileSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { format } from 'node:util';
 
 type Level = 'log' | 'info' | 'warn' | 'error';
@@ -8,6 +9,8 @@ const LEVELS: Level[] = ['log', 'info', 'warn', 'error'];
  * Schreibt alle Konsolenausgaben (`console.log/info/warn/error`) zusätzlich
  * mit Zeitstempel in [path]. Gedacht für Hoster wie Plesk/Passenger, bei
  * denen die Konsolenausgabe der App nicht einsehbar ist.
+ *
+ * Fehlt der Ordner, wird er angelegt.
  *
  * Wird die Datei größer als [maxBytes], wird sie nach `<path>.1` verschoben
  * (eine ältere Datei dort wird überschrieben) und neu begonnen. Die Ausgabe
@@ -22,6 +25,11 @@ export function installFileLog(path: string, maxBytes = 5 * 1024 * 1024): () => 
     bytes = statSync(path).size;
   } catch {
     // Datei existiert noch nicht.
+  }
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+  } catch {
+    // Das meldet der erste Schreibversuch.
   }
   const original = Object.fromEntries(LEVELS.map((l) => [l, console[l]])) as Record<
     Level,

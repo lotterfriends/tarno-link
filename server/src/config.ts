@@ -113,12 +113,13 @@ function dbConfig(env: NodeJS.ProcessEnv): DbConfig {
   const db: DbConfig = {
     type,
     url,
-    file: env['DB_FILE'] || 'tarno-link.db',
-    host: env['DB_HOST'] ?? 'localhost',
+    file: (env['DB_FILE'] ?? '').trim() || 'tarno-link.db',
+    // Beim Einfügen in Plesk rutscht leicht ein Leerzeichen mit.
+    host: (env['DB_HOST'] ?? '').trim() || 'localhost',
     port: int(env, 'DB_PORT', defaultPort),
-    user: env['DB_USER'] ?? 'tarnolink',
+    user: (env['DB_USER'] ?? '').trim() || 'tarnolink',
     password: env['DB_PASSWORD'] ?? '',
-    database: env['DB_NAME'] ?? 'tarnolink',
+    database: (env['DB_NAME'] ?? '').trim() || 'tarnolink',
     connectionLimit: int(env, 'DB_CONNECTION_LIMIT', 10),
   };
   if (!url) return db;

@@ -72,6 +72,7 @@ function* chunks<T>(list: T[]): Generator<T[]> {
 /** Speicher in MySQL, PostgreSQL oder SQLite. */
 export class Database implements Store {
   readonly accounts: SqlAccounts;
+  private readonly config: DbConfig;
   private readonly sql: Sql;
   /** Gesamtbelegung aller Vaults; zwischen zwei Abfragen fortgeschrieben. */
   private total: { bytes: number; at: number } | null = null;
@@ -88,6 +89,7 @@ export class Database implements Store {
   private firstPush: Promise<void> = Promise.resolve();
 
   constructor(config: DbConfig) {
+    this.config = config;
     this.sql = openSql(config);
     this.accounts = new SqlAccounts(this.sql, (vault) => this.touch(vault));
   }
@@ -99,6 +101,13 @@ export class Database implements Store {
         for (const sql of schema(this.sql.dialect)) await this.sql.query(sql);
         return;
       } catch (e) {
+        if (this.sql.isRejected(e)) {
+          const { host, port, user, database } = this.config;
+          throw new Error(
+            `Die Datenbank lehnt die Anmeldung ab: ${(e as Error).message}\n` +
+              `Verwendet: Host „${host}“, Port ${port}, Benutzer „${user}“, Datenbank „${database}“`,
+          );
+        }
         if (attempt >= retries) throw e;
         console.warn(`Datenbank nicht erreichbar (${(e as Error).message}), neuer Versuch …`);
         await new Promise((r) => setTimeout(r, 1000));
