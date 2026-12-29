@@ -28,7 +28,7 @@ class EntryTile extends StatelessWidget {
     final theme = Theme.of(context);
     final e = entry;
     final event = e.event;
-    final children = e.children(state.data);
+    final data = state.data;
     final details = [
       if (showDay && !(e.allDay && e.firstDay != e.lastDay)) formatDayName(day),
       if (e.item == null || !e.allDay) formatEntryTime(e, day),
@@ -49,7 +49,7 @@ class EntryTile extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(width: 5, color: entryColor(context, e, state.data)),
+                Container(width: 5, color: entryColor(context, e, data)),
                 if (e.item case final item?)
                   DoneCheckbox(
                     label: '${item.text} erledigt',
@@ -77,13 +77,21 @@ class EntryTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                for (final c in children)
+                for (final (name, avatar) in [
+                  for (final m in e.parents(data))
+                    (
+                      m.name,
+                      MemberAvatar(
+                          name: m.name,
+                          color: memberColor(context, data, m.id),
+                          radius: 14)
+                    ),
+                  for (final c in e.children(data))
+                    (c.name, ChildAvatar(c, radius: 14)),
+                ])
                   Padding(
                     padding: const EdgeInsets.only(left: 4),
-                    child: Center(
-                      child: Tooltip(
-                          message: c.name, child: ChildAvatar(c, radius: 14)),
-                    ),
+                    child: Center(child: Tooltip(message: name, child: avatar)),
                   ),
                 const SizedBox(width: 12),
               ],

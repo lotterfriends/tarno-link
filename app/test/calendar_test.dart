@@ -9,6 +9,7 @@ CalendarEvent event(String start, String end,
         String? until,
         List<String> skip = const [],
         List<String> children = const [],
+        List<String> parents = const [],
         String id = 'e'}) =>
     CalendarEvent(
         id: id,
@@ -20,7 +21,8 @@ CalendarEvent event(String start, String end,
         repeat: repeat,
         repeatUntil: until == null ? null : parseWall(until),
         skip: skip,
-        childIds: children);
+        childIds: children,
+        parentIds: parents);
 
 List<String> days(CalendarEvent e, String from, String to) => [
       for (final o in occurrences(e, parseWall(from), parseWall(to)))
@@ -79,7 +81,7 @@ void main() {
     expect(party.lastDay, parseWall('2027-01-30'));
   });
 
-  test('Kalender zeigt Termine und Listeneinträge, gefiltert nach Kind', () {
+  test('Kalender zeigt Termine und Listeneinträge, gefiltert nach Person', () {
     final d = AppData()
       ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
       ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule', childId: 'mia'))
@@ -91,16 +93,23 @@ void main() {
           due: parseWall('2027-01-05')))
       ..put(event('2027-01-05T09:00', '2027-01-05T10:00', id: 'familie'))
       ..put(event('2027-01-05T08:00', '2027-01-05T09:00',
-          id: 'arzt', children: ['mia']));
+          id: 'arzt', children: ['mia'], parents: ['anna']))
+      ..put(const Member(id: 'anna', sort: 1, name: 'Anna'))
+      ..put(const Member(id: 'jo', sort: 2, name: 'Jo', removed: true))
+      ..put(event('2027-01-06T09:00', '2027-01-06T10:00',
+          id: 'yoga', parents: ['anna']))
+      ..put(event('2027-01-07T09:00', '2027-01-07T10:00',
+          id: 'früher', parents: ['jo']));
     List<String> titles(CalendarFilter f) => [
           for (final e in entriesBetween(
               d, parseWall('2027-01-01'), parseWall('2027-01-31'), f))
             e.title,
         ];
     expect(titles(const CalendarFilter.all()),
-        ['Heft kaufen', 'arzt', 'familie']);
+        ['Heft kaufen', 'arzt', 'familie', 'yoga', 'früher']);
     expect(titles(const CalendarFilter.family()), ['familie']);
     expect(titles(const CalendarFilter.child('mia')), ['Heft kaufen', 'arzt']);
+    expect(titles(const CalendarFilter.parent('anna')), ['arzt', 'yoga']);
   });
 
   test('Monatsraster: ganze Wochen von Montag bis Sonntag', () {

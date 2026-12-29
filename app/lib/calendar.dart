@@ -25,11 +25,20 @@ class CalendarEntry {
   bool get allDay => event?.allDay ?? !item!.dueHasTime;
   bool get done => item?.done ?? false;
 
-  /// Beteiligte Kinder, die es noch gibt; leer = Familie.
+  /// Beteiligte Kinder, die es noch gibt.
   List<Child> children(AppData data) => [
         for (final id in event?.childIds ?? [?list!.childId])
           ?data.child(id),
       ];
+
+  /// Beteiligte Elternteile, auch wenn ihr Konto inzwischen entfernt ist.
+  List<Member> parents(AppData data) => [
+        for (final id in event?.parentIds ?? const <String>[])
+          ?data.member(id),
+      ];
+
+  bool isFamily(AppData data) =>
+      children(data).isEmpty && parents(data).isEmpty;
 
   DateTime get firstDay => dayOf(start);
 
@@ -98,19 +107,28 @@ Iterable<CalendarEntry> occurrences(
 class CalendarFilter {
   const CalendarFilter.all()
       : family = false,
-        childId = null;
+        childId = null,
+        parentId = null;
   const CalendarFilter.family()
       : family = true,
+        childId = null,
+        parentId = null;
+  const CalendarFilter.child(String this.childId)
+      : family = false,
+        parentId = null;
+  const CalendarFilter.parent(String this.parentId)
+      : family = false,
         childId = null;
-  const CalendarFilter.child(String this.childId) : family = false;
 
-  /// Nur Termine ohne Kind.
+  /// Nur Termine, die niemandem zugeordnet sind.
   final bool family;
   final String? childId;
+  final String? parentId;
 
   bool matches(CalendarEntry e, AppData data) {
-    if (family) return e.children(data).isEmpty;
+    if (family) return e.isFamily(data);
     if (childId != null) return e.children(data).any((c) => c.id == childId);
+    if (parentId != null) return e.parents(data).any((m) => m.id == parentId);
     return true;
   }
 
@@ -118,10 +136,11 @@ class CalendarFilter {
   bool operator ==(Object other) =>
       other is CalendarFilter &&
       other.family == family &&
-      other.childId == childId;
+      other.childId == childId &&
+      other.parentId == parentId;
 
   @override
-  int get hashCode => Object.hash(family, childId);
+  int get hashCode => Object.hash(family, childId, parentId);
 }
 
 /// Alles zwischen [from] und [to] (Tage, einschließlich), nach Beginn
