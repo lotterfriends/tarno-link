@@ -53,9 +53,10 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child`, `title`, `text` |
 | `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos |
+| `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 
 **Zeiten** sind Ortszeiten ohne Zeitzone: `yyyy-MM-ddTHH:mm`, ganztägig `yyyy-MM-dd`. Das Ende eines ganztägigen Termins ist sein letzter Tag. Fällt eine monatliche oder jährliche Wiederholung auf einen Tag, den es nicht gibt, gilt der letzte Tag des Monats.
 
-**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge. Einträge, deren Liste fehlt, werden nicht angezeigt.
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge und früheren Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt.

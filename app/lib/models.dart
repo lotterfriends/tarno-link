@@ -11,7 +11,8 @@ enum Kind {
   item('i'),
   event('e'),
   note('n'),
-  member('m');
+  member('m'),
+  past('p');
 
   const Kind(this.prefix);
   final String prefix;
@@ -27,6 +28,7 @@ enum Kind {
         event => CalendarEvent.fromJson(j),
         note => Note.fromJson(j),
         member => Member.fromJson(j),
+        past => PastItem.fromJson(j),
       };
 }
 
@@ -470,6 +472,50 @@ class Member extends Entity {
       );
 }
 
+/// Merkt sich gelöschte Einträge einer Liste für die Vorschläge (siehe
+/// suggestions.dart), gleiche Texte zusammen. [sort] ist hier der Zeitpunkt,
+/// zu dem der jüngste davon angelegt wurde.
+class PastItem extends Entity {
+  PastItem({
+    String? id,
+    required super.sort,
+    required this.listId,
+    required this.text,
+    this.count = 1,
+  }) : super(id: id ?? idOf(listId, text));
+
+  /// Längeres wird nicht vorgeschlagen.
+  static const maxLength = 100;
+
+  /// Text ohne Unterschiede in Großschreibung und Leerzeichen.
+  static String keyOf(String text) =>
+      text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// Aus dem Inhalt, damit alle Geräte denselben Datensatz verwenden.
+  static String idOf(String listId, String text) => '$listId:${keyOf(text)}';
+
+  final String listId;
+  final String text;
+
+  /// Wie oft der Eintrag gelöscht wurde.
+  final int count;
+
+  @override
+  Kind get kind => Kind.past;
+
+  @override
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'sort': sort, 'list': listId, 'text': text, 'count': count};
+
+  factory PastItem.fromJson(Map<String, dynamic> j) => PastItem(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        listId: j['list'] as String,
+        text: j['text'] as String,
+        count: (j['count'] as num?)?.toInt() ?? 1,
+      );
+}
+
 /// Alle Daten der App.
 class AppData {
   final _tables = {for (final k in Kind.values) k: <String, Entity>{}};
@@ -511,6 +557,40 @@ class AppData {
   List<PlannerList> listsOf(String? childId) =>
       lists.where((l) => child(l.childId)?.id == childId).toList();
 
+  PastItem? _past(ListItem i) =>
+      table(Kind.past)[PastItem.idOf(i.listId, i.text)] as PastItem?;
+
+  void _remember(ListItem i) {
+    // Womöglich schon auf einem anderen Gerät gelöscht und dort gezählt.
+    if (!table(Kind.item).containsKey(i.id) ||
+        PastItem.keyOf(i.text).length > PastItem.maxLength) {
+      return;
+    }
+    final old = _past(i);
+    final newer = old == null || i.sort >= old.sort;
+    put(PastItem(
+      sort: newer ? i.sort : old.sort,
+      listId: i.listId,
+      text: newer ? i.text : old.text,
+      count: (old?.count ?? 0) + 1,
+    ));
+  }
+
+  /// Nimmt das Löschen von [i] zurück.
+  void restore(ListItem i) {
+    if (table(Kind.item).containsKey(i.id)) return;
+    put(i);
+    final old = _past(i);
+    if (old == null) return;
+    old.count > 1
+        ? put(PastItem(
+            sort: old.sort,
+            listId: old.listId,
+            text: old.text,
+            count: old.count - 1))
+        : table(Kind.past).remove(old.id);
+  }
+
   /// Löscht [e] samt allem, was nur dazu gehört.
   void delete(Entity e) {
     switch (e) {
@@ -528,11 +608,14 @@ class AppData {
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
+        table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+      case ListItem():
+        _remember(e);
       case ListCategory() ||
-            ListItem() ||
             CalendarEvent() ||
             Note() ||
-            Member():
+            Member() ||
+            PastItem():
         break;
     }
     table(e.kind).remove(e.id);

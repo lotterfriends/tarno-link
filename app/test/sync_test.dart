@@ -9,6 +9,7 @@ import 'package:tarno_link/wall_time.dart';
 
 /// Von jeder Art ein Eintrag mit allen Feldern.
 AppData fullData() => AppData()
+  ..put(PastItem(sort: 9, listId: 'l', text: 'Frische  Milch', count: 3))
   ..put(const Child(id: 'k', sort: 1, name: 'Mia', color: 3, photo: 'AAAA'))
   ..put(const ListCategory(id: 'g', sort: 2, name: 'Einkaufen', icon: 'cart'))
   ..put(const PlannerList(
@@ -94,7 +95,7 @@ void main() {
 
   test('Alle Daten werden zu Datensätzen und zurück', () {
     final records = recordsOf(fullData());
-    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2'});
+    expect(records.keys, {'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'p:l:frische milch'});
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
     expect(recordsOf(copy), records);

@@ -62,6 +62,34 @@ void main() {
     expect((await Repository().load()).items.single.text, 'Milch');
   });
 
+  testWidgets('Früheres wird vorgeschlagen und mit einem Tippen eingetragen',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'));
+    for (final (i, t) in ['Brot', 'Milch', 'Hafermilch'].indexed) {
+      final item = ListItem(id: t, sort: i, listId: 'l', text: t);
+      await state.put(item);
+      await state.delete(item);
+    }
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supermarkt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ActionChip), findsNWidgets(3));
+    await tester.enterText(find.byType(TextField), 'mil');
+    await tester.pumpAndSettle();
+    expect(find.byType(ActionChip), findsNWidgets(2));
+    await tester.tap(find.widgetWithText(ActionChip, 'Milch'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.text, 'Milch');
+    expect(find.widgetWithText(ActionChip, 'Milch'), findsNothing);
+    expect(find.widgetWithText(ActionChip, 'Brot'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+  });
+
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
       (tester) async {
     init();
