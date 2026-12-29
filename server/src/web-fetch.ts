@@ -4,6 +4,7 @@ import type { IncomingMessage, RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP, isIPv4 } from 'node:net';
 import type { LookupFunction } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { pipeline } from 'node:stream';
 import type { Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
@@ -14,7 +15,7 @@ import { ErrorCode, ProtocolError } from './protocol.ts';
  * Ruft für die Webapp fremde Seiten ab, um Rezepte zu übernehmen: Browser
  * erlauben das nicht. Damit sich der Server nicht als Zugang zum internen Netz
  * oder als allgemeiner Proxy missbrauchen lässt:
- *  * nur öffentliche Adressen, geprüft an der IP, mit der die Verbindung
+ *  * nur öffentliche Adressen außerhalb des eigenen Netzes, geprüft an der IP, mit der die Verbindung
  *    wirklich entsteht (auch nach Weiterleitungen und bei wechselndem DNS),
  *  * nur http/https auf den üblichen Ports, ohne Zugangsdaten oder Cookies,
  *  * begrenzt in Größe, Dauer und Zahl gleichzeitiger Abrufe,
@@ -44,6 +45,24 @@ for (const [addr, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], 
 }
 const globalV6 = new BlockList();
 globalV6.addSubnet('2000::', 3, 'ipv6');
+
+/**
+ * Netze, in denen der Server selbst steht. Mit IPv6 haben auch Geräte im
+ * Heimnetz öffentliche Adressen; vor Zugriffen von außen schützt sie nur die
+ * Firewall, hinter der der Server steht. Ein Anschluss bekommt oft ein ganzes
+ * /56. Jedes Mal neu, weil sich die Adressen ändern können.
+ */
+export function ownNetworks(interfaces = networkInterfaces()): BlockList {
+  const own = new BlockList();
+  for (const { address, family, cidr } of Object.values(interfaces).flatMap((i) => i ?? [])) {
+    const v6 = family === 'IPv6';
+    const bits = Number(cidr?.split('/')[1] ?? (v6 ? 128 : 32));
+    own.addSubnet(address.replace(/%.*$/, ''), v6 ? Math.min(bits, 56) : bits, v6 ? 'ipv6' : 'ipv4');
+  }
+  return own;
+}
+
+const isForeign = (ip: string) => isPublicAddress(ip) && !ownNetworks().check(ip, isIPv4(ip) ? 'ipv4' : 'ipv6');
 
 /** Gehört [ip] ins öffentliche Internet? */
 export function isPublicAddress(ip: string): boolean {
@@ -151,7 +170,7 @@ export class WebFetcher {
   private readonly ports: readonly string[];
 
   constructor(options: WebFetcherOptions = {}) {
-    this.allowed = options.allowed ?? isPublicAddress;
+    this.allowed = options.allowed ?? isForeign;
     // Leer = Standard des Protokolls.
     this.ports = options.ports ?? ['', '80', '443'];
   }

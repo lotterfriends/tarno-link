@@ -37,15 +37,14 @@ Uri? recipeUrl(String text) {
 /// Liest das Rezept aus den JSON-LD-Blöcken einer Seite; `null` = keins da.
 /// [image] ist die Adresse des Bildes.
 ({Recipe recipe, Uri? image})? readRecipe(List<String> blocks, Uri page) {
-  for (final block in blocks) {
-    final node = _find(_decode(block), 0);
-    if (node == null) continue;
+  for (final node in blocks.expand((b) => _recipes(_decode(b), 0))) {
     final name = _text(node['name']);
     final ingredients = [
       for (final i in _list(node['recipeIngredient'] ?? node['ingredients']))
         if (_text(i) case final t when t.isNotEmpty) _cut(t, 300),
     ];
     final steps = _steps(node['recipeInstructions'], 0).join('\n');
+    // Verweise auf andere Rezepte haben nur einen Namen.
     if (name.isEmpty || ingredients.isEmpty && steps.isEmpty) continue;
     final minutes = _minutes(node['totalTime']) ??
         switch ((_minutes(node['prepTime']), _minutes(node['cookTime']))) {
@@ -103,28 +102,30 @@ List<Object?> _list(Object? v) => v is List ? v : [?v];
 bool _is(Map<String, dynamic> node, String type) => _list(node['@type'])
     .any((t) => t is String && t.split(RegExp('[/:]')).last == type);
 
-Map<String, dynamic>? _find(Object? v, int depth) {
-  if (depth > 8) return null;
+/// Alle Rezepte in [v], auch verschachtelte.
+Iterable<Map<String, dynamic>> _recipes(Object? v, int depth) sync* {
+  if (depth > 8) return;
   if (v is Map<String, dynamic>) {
-    if (_is(v, 'Recipe')) return v;
+    if (_is(v, 'Recipe')) yield v;
     v = v.values.toList();
   }
-  if (v is! List) return null;
+  if (v is! List) return;
   for (final e in v) {
-    if (_find(e, depth + 1) case final found?) return found;
+    yield* _recipes(e, depth + 1);
   }
-  return null;
 }
 
 List<String> _steps(Object? v, int depth) {
-  if (depth > 4) return const [];
+  if (depth > 10) return const [];
   return switch (v) {
     String() => [
         for (final line in _plain(v).split('\n'))
           if (line.trim().isNotEmpty) line.trim(),
       ],
     List() => [for (final e in v) ..._steps(e, depth + 1)],
-    {'itemListElement': final Object items} => [
+    {'itemListElement': final Object items}
+        when _steps(items, depth + 1).isNotEmpty =>
+      [
         // Überschrift eines Abschnitts.
         if (_text(v['name']) case final t when t.isNotEmpty)
           t.endsWith(':') ? t : '$t:',

@@ -120,6 +120,44 @@ void main() {
     expect(r.source, '$page');
   });
 
+  test('Verweise auf andere Rezepte überspringen, tiefe Schritte lesen', () {
+    final r = read({
+      '@graph': [
+        {
+          '@type': 'ItemList',
+          'itemListElement': [
+            {'@type': 'Recipe', 'name': 'Anderes', 'url': '/2'}
+          ]
+        },
+        {
+          '@type': 'Recipe',
+          'name': 'Brot',
+          'recipeInstructions': [
+            {
+              '@type': 'HowToSection',
+              'name': 'Teig',
+              'itemListElement': [
+                {
+                  '@type': 'HowToStep',
+                  'itemListElement': [
+                    {'@type': 'HowToDirection', 'text': 'Mehl sieben.'}
+                  ]
+                },
+                {
+                  '@type': 'HowToStep',
+                  'text': 'Kneten.',
+                  'itemListElement': <Object>[]
+                },
+              ]
+            }
+          ]
+        },
+      ]
+    })!;
+    expect(r.name, 'Brot');
+    expect(r.steps, 'Teig:\nMehl sieben.\nKneten.');
+  });
+
   test('Unvollständiges und Ungewöhnliches', () {
     expect(read({'@type': 'Recipe', 'name': 'Leer'}), isNull);
     expect(read({'@type': 'Article', 'name': 'Text'}), isNull);

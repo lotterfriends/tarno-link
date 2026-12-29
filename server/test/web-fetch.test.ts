@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import { WebFetcher, isPublicAddress, jsonLdBlocks } from '../src/web-fetch.ts';
+import { WebFetcher, isPublicAddress, jsonLdBlocks, ownNetworks } from '../src/web-fetch.ts';
 
 test('Nur öffentliche Adressen', () => {
   for (const ip of ['93.184.216.34', '8.8.8.8', '2606:4700::1111']) assert.ok(isPublicAddress(ip), ip);
@@ -16,6 +16,20 @@ test('Nur öffentliche Adressen', () => {
   ]) {
     assert.ok(!isPublicAddress(ip), ip);
   }
+});
+
+test('Nachbarn im eigenen Netz erkennen', () => {
+  const own = ownNetworks({
+    eth0: [
+      { address: '2a02:1:2:301::5', cidr: '2a02:1:2:301::5/64', family: 'IPv6', netmask: '', mac: '', internal: false, scopeid: 0 },
+      { address: '91.0.0.5', cidr: '91.0.0.5/24', family: 'IPv4', netmask: '', mac: '', internal: false },
+    ],
+  });
+  assert.ok(own.check('2a02:1:2:301::99', 'ipv6'));
+  assert.ok(own.check('2a02:1:2:3ff::1', 'ipv6'));
+  assert.ok(!own.check('2a02:1:2:400::1', 'ipv6'));
+  assert.ok(own.check('91.0.0.77', 'ipv4'));
+  assert.ok(!own.check('91.0.1.1', 'ipv4'));
 });
 
 test('JSON-LD-Blöcke finden, auch in kaputten Seiten zügig', () => {

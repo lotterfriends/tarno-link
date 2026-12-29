@@ -244,6 +244,37 @@ void main() {
     await tester.tap(cart);
     await tester.pumpAndSettle();
     expect(find.text('Hinzufügen'), findsNothing);
+    // Auch nicht über das Rezept, jedenfalls nicht ohne Rückfrage.
+    await tester.tap(find.text('Pfannkuchen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auf die Einkaufsliste'));
+    await tester.pumpAndSettle();
+    expect(find.text('Noch einmal hinzufügen?'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    // Während der Auswahl plant jemand anderes um: Der Vermerk bleibt aus.
+    await state.put(Meal(
+        id: meal.id,
+        sort: 1,
+        day: meal.day,
+        name: 'Pfannkuchen',
+        recipeId: meal.recipeId));
+    await tester.pumpAndSettle();
+    await tester.tap(cart);
+    await tester.pumpAndSettle();
+    await state.put(Meal(
+        id: meal.id,
+        sort: 1,
+        day: meal.day,
+        name: 'Pfannkuchen',
+        recipeId: meal.recipeId,
+        servings: 9));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(state.data.meal(meal.id)!.shopped, isFalse);
 
     await state.delete(state.data.recipes.single);
     await tester.pumpAndSettle();

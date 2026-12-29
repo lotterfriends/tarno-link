@@ -120,9 +120,9 @@ jobs:
           path: app/build/app/outputs/flutter-apk/app-release.apk
 
   # Bringt jeden Stand von main, der die Tests besteht, per FTP auf den Server
-  # (siehe „Plesk“ im README). Ohne FTP_HOST passiert nichts. Host, Benutzer und
-  # Ordner sind Secrets, weil die Protokolle hier öffentlich sind und GitHub nur
-  # Secrets darin unkenntlich macht.
+  # (siehe „Plesk“ im README). Ohne FTP_HOST passiert nichts. Host und
+  # Benutzer sind Secrets, weil die Protokolle hier öffentlich sind und GitHub
+  # nur Secrets darin unkenntlich macht. Der Ordner darf auch Variable sein.
   deploy:
     needs: [server, app]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -149,7 +149,7 @@ jobs:
           FTP_PORT: ${{ vars.FTP_PORT }}
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR || vars.FTP_REMOTE_DIR }}
           FTP_REMOTE_FILE: ${{ vars.FTP_REMOTE_FILE }}
           FTP_VERIFY_CERT: ${{ vars.FTP_VERIFY_CERT }}
           FTP_INSECURE: ${{ vars.FTP_INSECURE }}

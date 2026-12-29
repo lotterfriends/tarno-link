@@ -11,8 +11,9 @@ typedef PhotoFormat = ({int width, int height, int maxBytes});
 
 const childPhoto = (width: 256, height: 256, maxBytes: 30 * 1024);
 
-/// Neben dem Bild braucht ein Rezept noch Platz für seinen Text.
-const recipePhoto = (width: 480, height: 320, maxBytes: 22 * 1024);
+/// Klein, weil es viele Rezepte geben kann: Der Browser speichert höchstens
+/// etwa 5 MB, und jedes Bild liegt dort zweimal (Daten und Stand des Syncs).
+const recipePhoto = (width: 480, height: 320, maxBytes: 12 * 1024);
 
 /// Schneidet ein Bild auf [format] zu und verkleinert es. Liefert ein JPEG als
 /// base64 (ohne Metadaten wie den Aufnahmeort) oder `null`, wenn die Datei

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../ingredients.dart';
+import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import 'cooking_editors.dart';
@@ -36,6 +37,23 @@ class _RecipeScreenState extends State<RecipeScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Link kopiert')));
+  }
+
+  Future<void> _shop(Recipe recipe, int servings, Meal? meal) async {
+    if (meal != null &&
+        meal.shopped &&
+        !await confirmDelete(context,
+            title: 'Noch einmal hinzufügen?',
+            text: 'Die Zutaten für dieses Gericht stehen schon auf der '
+                'Einkaufsliste. Die Mengen würden sich verdoppeln.',
+            action: 'Hinzufügen')) {
+      return;
+    }
+    if (!mounted) return;
+    await showEditor(
+        context,
+        ShoppingEditor(
+            lines: shoppingLines([(recipe, servings)]), meals: [?meal]));
   }
 
   @override
@@ -116,11 +134,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   FilledButton.tonalIcon(
                     icon: const Icon(Icons.add_shopping_cart),
                     label: const Text('Auf die Einkaufsliste'),
-                    onPressed: () => showEditor(
-                        context,
-                        ShoppingEditor(
-                            lines: shoppingLines([(recipe, servings)]),
-                            meals: [?meal])),
+                    onPressed: () => _shop(recipe, servings, meal),
                   ),
               ],
             ),

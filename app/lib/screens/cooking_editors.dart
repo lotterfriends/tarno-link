@@ -500,8 +500,12 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
     await state.update((d) {
       addToList(d, list.id, lines);
       for (final m in widget.meals) {
-        // Womöglich gerade woanders geändert oder gelöscht.
-        if (d.meal(m.id) case final now?) d.put(now.withShopped());
+        // Womöglich gerade woanders geändert oder gelöscht: Für ein anderes
+        // Gericht ist noch nichts eingekauft.
+        if (d.meal(m.id) case final now?
+            when now.recipeId == m.recipeId && now.servings == m.servings) {
+          d.put(now.withShopped());
+        }
       }
     });
     _lastList = list.id;

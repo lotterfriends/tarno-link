@@ -174,6 +174,27 @@ void main() {
 
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
+  test('Viele Bilder auf einmal passen nicht in eine Nachricht', () async {
+    final a = FakeDevice();
+    addTearDown(a.sync.dispose);
+    // Zusammen über den 4 MB, bei denen der Server trennt.
+    await a.edit((d) {
+      for (var i = 0; i < 110; i++) {
+        d.put(Recipe(id: 'r$i', sort: i, name: '$i', photo: 'A' * 40960));
+      }
+    });
+    await a.sync.enable(
+        url: url!, code: SyncCrypto.generateCode(), join: false);
+    await waitFor(
+        () =>
+            a.storage.state != null &&
+            SyncState.fromJson(
+                    jsonDecode(a.storage.state!) as Map<String, dynamic>)
+                .pending
+                .isEmpty,
+        'alles hochgeladen');
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
   test('Familie: gründen, Kind einladen, abhaken, Zugang verlieren', () async {
     final server = (url: url!, key: null);
     final suffix = DateTime.now().microsecondsSinceEpoch;
@@ -218,6 +239,11 @@ void main() {
     expect(DateTime.now().millisecondsSinceEpoch - done.doneAt!,
         inInclusiveRange(0, 60000));
 
+    // Wie von einer älteren App-Version: Die Rolle fehlt in den Daten. Das
+    // nächste Gerät eines Elternteils trägt sie beim Verbinden nach.
+    await a.state.put(Member(id: mia.id, sort: 1, name: 'Mia'));
+    expect(a.state.data.parents, hasLength(2));
+
     // Neues Gerät: Was vorher war, meldet sich nicht.
     final a2 = await FakePhone.start();
     await expectLater(
@@ -228,12 +254,13 @@ void main() {
         server: server, user: 'anna$suffix', password: 'langes passwort');
     await waitFor(() => a2.state.data.items.length == 2, 'Annas zweites Gerät');
     expect(a2.shown, isEmpty);
+    await waitFor(
+        () => a.state.data.parents.length == 1, 'Rolle nachgetragen');
 
     // Rolle geändert: gilt ab der nächsten Verbindung.
     await a.state.accounts.setRole(mia.id, Role.parent);
     await b.state.sync.syncNow(const Duration(seconds: 5));
     await waitFor(() => b.state.can(Permission.manageFamily), 'neue Rolle');
-    await a.state.put(a.state.data.member(mia.id)!.copyWith(childId: () => null));
     await a.state.accounts.members();
     await waitFor(
         () => b.state.data.parents.length == 2, 'Mia gilt als Elternteil');
