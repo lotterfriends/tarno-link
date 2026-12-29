@@ -1,0 +1,386 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../format.dart';
+import '../icons.dart';
+import '../models.dart';
+import '../wall_time.dart';
+import '../widgets/common.dart';
+
+/// Liste anlegen oder ändern.
+class ListEditor extends StatefulWidget {
+  const ListEditor({super.key, this.list, this.categoryId, this.childId});
+
+  final PlannerList? list;
+
+  /// Vorgaben für neue Listen.
+  final String? categoryId;
+  final String? childId;
+
+  @override
+  State<ListEditor> createState() => _ListEditorState();
+}
+
+class _ListEditorState extends State<ListEditor> {
+  late final _old = widget.list;
+  late final _name = TextEditingController(text: _old?.name);
+  late String _icon = _old?.icon ?? 'list';
+  late String? _category = _old == null ? widget.categoryId : _old.categoryId;
+  late String? _child = _old == null ? widget.childId : _old.childId;
+  late bool _offers = _old?.offers ?? false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Bitte einen Namen eingeben');
+      return false;
+    }
+    await context.read<AppState>().put(PlannerList(
+          id: _old?.id ?? newId(),
+          sort: _old?.sort ?? newSort(),
+          name: name,
+          icon: _icon,
+          categoryId: _category,
+          childId: _child,
+          offers: _offers,
+        ));
+    return true;
+  }
+
+  Future<bool> _delete() async {
+    final state = context.read<AppState>();
+    if (!await confirmDelete(context,
+        title: 'Liste löschen?',
+        text: '„${_old!.name}“ wird mit allen Einträgen bei allen gelöscht.')) {
+      return false;
+    }
+    await state.delete(_old);
+    return true;
+  }
+
+  Future<void> _newCategory() async {
+    final id = newId();
+    await showEditor(context, CategoryEditor(newCategoryId: id));
+    if (mounted && context.read<AppState>().data.category(id) != null) {
+      setState(() => _category = id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context.watch<AppState>().data;
+    return EditorFrame(
+      title: _old == null ? 'Neue Liste' : 'Liste',
+      onSave: _save,
+      onDelete: _old == null ? null : _delete,
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: _old == null,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+              labelText: 'Name',
+              hintText: 'z. B. Supermarkt',
+              prefixIcon: Icon(listIcon(_icon)),
+              errorText: _error),
+        ),
+        const Text('Kategorie'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ChoiceChip(
+              label: const Text('Ohne'),
+              selected: data.category(_category) == null,
+              onSelected: (_) => setState(() => _category = null),
+            ),
+            for (final c in data.categories)
+              ChoiceChip(
+                avatar: Icon(listIcon(c.icon)),
+                showCheckmark: false,
+                label: Text(c.name),
+                selected: _category == c.id,
+                onSelected: (_) => setState(() => _category = c.id),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.add),
+              label: const Text('Neue Kategorie'),
+              onPressed: _newCategory,
+            ),
+          ],
+        ),
+        if (data.children.isNotEmpty) ...[
+          const Text('Gehört zu'),
+          ChildrenPicker(
+            children: data.children,
+            single: true,
+            selected: {?data.child(_child)?.id},
+            onChanged: (v) => setState(() => _child = v.firstOrNull),
+          ),
+        ],
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Angebote'),
+          subtitle: const Text(
+              'Einträge nach Supermarkt sortiert, mit Preis und Gültigkeit'),
+          value: _offers,
+          onChanged: (v) => setState(() {
+            _offers = v;
+            if (v && _icon == 'list') _icon = 'offer';
+          }),
+        ),
+        const Text('Icon'),
+        IconPicker(
+            value: _icon, onChanged: (v) => setState(() => _icon = v)),
+      ],
+    );
+  }
+}
+
+/// Kategorie anlegen oder ändern.
+class CategoryEditor extends StatefulWidget {
+  const CategoryEditor({super.key, this.category, this.newCategoryId});
+
+  final ListCategory? category;
+  final String? newCategoryId;
+
+  @override
+  State<CategoryEditor> createState() => _CategoryEditorState();
+}
+
+class _CategoryEditorState extends State<CategoryEditor> {
+  late final _old = widget.category;
+  late final _name = TextEditingController(text: _old?.name);
+  late String _icon = _old?.icon ?? 'folder';
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Bitte einen Namen eingeben');
+      return false;
+    }
+    await context.read<AppState>().put(ListCategory(
+          id: _old?.id ?? widget.newCategoryId ?? newId(),
+          sort: _old?.sort ?? newSort(),
+          name: name,
+          icon: _icon,
+        ));
+    return true;
+  }
+
+  Future<bool> _delete() async {
+    final state = context.read<AppState>();
+    if (!await confirmDelete(context,
+        title: 'Kategorie löschen?',
+        text: 'Die Listen darin bleiben erhalten und stehen dann unter '
+            '„Ohne Kategorie“.')) {
+      return false;
+    }
+    await state.delete(_old!);
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => EditorFrame(
+        title: _old == null ? 'Neue Kategorie' : 'Kategorie',
+        onSave: _save,
+        onDelete: _old == null ? null : _delete,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: _old == null,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+                labelText: 'Name',
+                hintText: 'z. B. Einkaufen',
+                prefixIcon: Icon(listIcon(_icon)),
+                errorText: _error),
+          ),
+          const Text('Icon'),
+          IconPicker(
+              value: _icon, onChanged: (v) => setState(() => _icon = v)),
+        ],
+      );
+}
+
+/// Listeneintrag ändern: Text, Termin, Notiz, bei Angeboten auch Markt,
+/// Preis und Gültigkeit.
+class ItemEditor extends StatefulWidget {
+  const ItemEditor({super.key, required this.item, required this.list});
+
+  final ListItem item;
+  final PlannerList list;
+
+  @override
+  State<ItemEditor> createState() => _ItemEditorState();
+}
+
+class _ItemEditorState extends State<ItemEditor> {
+  late final _old = widget.item;
+  late final _text = TextEditingController(text: _old.text);
+  late final _note = TextEditingController(text: _old.note);
+  late final _store = TextEditingController(text: _old.store);
+  late final _price = TextEditingController(
+      text: _old.price == null
+          ? ''
+          : (_old.price! / 100).toStringAsFixed(2).replaceAll('.', ','));
+  late DateTime? _due = _old.due;
+  late bool _dueHasTime = _old.dueHasTime;
+  late DateTime? _validUntil = _old.validUntil;
+  String? _textError;
+  String? _priceError;
+
+  @override
+  void dispose() {
+    for (final c in [_text, _note, _store, _price]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<bool> _save() async {
+    final text = _text.text.trim();
+    final price = parsePrice(_price.text);
+    setState(() {
+      _textError = text.isEmpty ? 'Bitte einen Text eingeben' : null;
+      _priceError = _price.text.trim().isNotEmpty && price == null
+          ? 'z. B. 1,99'
+          : null;
+    });
+    if (_textError != null || _priceError != null) return false;
+    final store = _store.text.trim();
+    await context.read<AppState>().update((d) {
+      // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
+      final now = d.table(Kind.item)[_old.id] as ListItem?;
+      d.put(ListItem(
+        id: _old.id,
+        sort: _old.sort,
+        listId: _old.listId,
+        text: text,
+        done: (now ?? _old).done,
+        doneBy: (now ?? _old).doneBy,
+        doneAt: (now ?? _old).doneAt,
+        due: _due,
+        dueHasTime: _due != null && _dueHasTime,
+        note: _note.text.trim(),
+        store: store.isEmpty ? null : store,
+        price: price,
+        validUntil: _validUntil,
+      ));
+    });
+    return true;
+  }
+
+  Future<bool> _delete() async {
+    await context.read<AppState>().delete(_old);
+    return true;
+  }
+
+  Future<void> _pickDue() async {
+    final d = await pickDay(context, _due ?? today());
+    if (d == null) return;
+    setState(() => _due = _dueHasTime && _due != null
+        ? d.add(Duration(hours: _due!.hour, minutes: _due!.minute))
+        : d);
+  }
+
+  Future<void> _pickTime() async {
+    final t = await showTimePicker(
+        context: context,
+        initialTime: _dueHasTime
+            ? TimeOfDay.fromDateTime(_due!)
+            : const TimeOfDay(hour: 9, minute: 0));
+    if (t == null) return;
+    setState(() {
+      _due = dayOf(_due!).add(Duration(hours: t.hour, minutes: t.minute));
+      _dueHasTime = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => EditorFrame(
+        title: widget.list.offers ? 'Angebot' : 'Eintrag',
+        onSave: _save,
+        onDelete: _delete,
+        children: [
+          TextField(
+            controller: _text,
+            textCapitalization: TextCapitalization.sentences,
+            decoration:
+                InputDecoration(labelText: 'Text', errorText: _textError),
+          ),
+          if (widget.list.offers) ...[
+            TextField(
+              controller: _store,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                  labelText: 'Supermarkt',
+                  prefixIcon: Icon(Icons.storefront_outlined)),
+            ),
+            TextField(
+              controller: _price,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                  labelText: 'Preis',
+                  suffixText: '€',
+                  errorText: _priceError),
+            ),
+            PickerField(
+              label: 'Gültig bis',
+              icon: Icons.event_available_outlined,
+              value:
+                  _validUntil == null ? null : formatDateShort(_validUntil!),
+              onTap: () async {
+                final d = await pickDay(context, _validUntil ?? today());
+                if (d != null) setState(() => _validUntil = d);
+              },
+              onClear: () => setState(() => _validUntil = null),
+            ),
+          ],
+          PickerField(
+            label: 'Termin',
+            icon: Icons.event_outlined,
+            value: _due == null ? null : formatDateShort(_due!),
+            onTap: _pickDue,
+            onClear: () => setState(() {
+              _due = null;
+              _dueHasTime = false;
+            }),
+          ),
+          if (_due != null)
+            PickerField(
+              label: 'Uhrzeit',
+              icon: Icons.schedule,
+              value: _dueHasTime ? formatTime(_due!) : null,
+              onTap: _pickTime,
+              onClear: () => setState(() {
+                _due = dayOf(_due!);
+                _dueHasTime = false;
+              }),
+            ),
+          TextField(
+            controller: _note,
+            minLines: 2,
+            maxLines: 6,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Notiz'),
+          ),
+        ],
+      );
+}

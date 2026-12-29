@@ -1,0 +1,81 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:tarno_link/format.dart';
+import 'package:tarno_link/models.dart';
+import 'package:tarno_link/photo.dart';
+import 'package:tarno_link/wall_time.dart';
+
+void main() {
+  test('Kind löschen nimmt mit, was nur dazu gehört', () {
+    CalendarEvent event(String id, List<String> children) => CalendarEvent(
+        id: id,
+        sort: 0,
+        title: id,
+        start: DateTime.utc(2027),
+        end: DateTime.utc(2027),
+        childIds: children);
+    final mia = const Child(id: 'mia', sort: 1, name: 'Mia');
+    final d = AppData()
+      ..put(mia)
+      ..put(const Child(id: 'ben', sort: 2, name: 'Ben'))
+      ..put(const PlannerList(id: 'l1', sort: 1, name: 'A', childId: 'mia'))
+      ..put(const PlannerList(id: 'l2', sort: 2, name: 'B'))
+      ..put(const ListItem(id: 'i1', sort: 1, listId: 'l1', text: 'x'))
+      ..put(const ListItem(id: 'i2', sort: 1, listId: 'l2', text: 'y'))
+      ..put(const Note(id: 'n1', sort: 1, childId: 'mia'))
+      ..put(event('nurMia', ['mia']))
+      ..put(event('beide', ['mia', 'ben']))
+      ..put(event('familie', []))
+      ..delete(mia);
+    expect(d.lists.map((l) => l.id), ['l2']);
+    expect(d.items.map((i) => i.id), ['i2']);
+    expect(d.notes, isEmpty);
+    expect(d.events.map((e) => e.id).toSet(), {'beide', 'familie'});
+    expect(d.event('beide')!.childIds, ['ben']);
+  });
+
+  test('Kategorie löschen behält die Listen', () {
+    const c = ListCategory(id: 'c', sort: 1, name: 'Einkaufen');
+    final d = AppData()
+      ..put(c)
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'A', categoryId: 'c'))
+      ..delete(c);
+    expect(d.lists.single.id, 'l');
+    expect(d.category(d.lists.single.categoryId), isNull);
+  });
+
+  test('Preise lesen und anzeigen', () {
+    expect(parsePrice('1,99'), 199);
+    expect(parsePrice(' 1.9 €'), 190);
+    expect(parsePrice('2'), 200);
+    expect(parsePrice('billig'), isNull);
+    expect(parsePrice(''), isNull);
+  });
+
+  test('Zeiten: Text und zurück, Ungültiges fällt auf', () {
+    expect(formatWall(parseWall('2027-03-28T02:30')), '2027-03-28T02:30');
+    expect(formatDay(parseWall('2027-03-28')), '2027-03-28');
+    expect(() => parseWall('morgen'), throwsFormatException);
+  });
+
+  testWidgets('Bilder werden quadratisch verkleinert und passen in den Sync',
+      (tester) => tester.runAsync(() async {
+    final big = img.Image(width: 1200, height: 800);
+    var x = 1;
+    for (final p in big) {
+      // Rauschen: der ungünstigste Fall für JPEG.
+      x = (x * 1103515245 + 12345) & 0x7fffffff;
+      p.setRgb(x & 255, (x >> 8) & 255, (x >> 16) & 255);
+    }
+    big.exif.imageIfd.make = 'Kamera';
+    final photo = await preparePhoto(img.encodeJpg(big));
+    final small = img.decodeJpg(base64Decode(photo!))!;
+    expect((small.width, small.height), (photoSize, photoSize));
+    expect(small.exif.imageIfd.make, isNull);
+    expect(photo.length, lessThan(47 * 1024));
+    expect(await preparePhoto(Uint8List.fromList([1, 2, 3])), isNull);
+  }));
+}

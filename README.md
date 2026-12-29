@@ -1,3 +1,125 @@
 # Tarno Link
 
-Familienplaner für Web und Android.
+Familienplaner für **Web** und **Android**: Kalender, Listen und alles rund um die Kinder, auf allen Geräten der Familie gleich.
+
+| Teil | Ordner | Technik |
+| --- | --- | --- |
+| App | [`app`](app) | Flutter |
+| Server | [`server`](server) | Node.js 26, MySQL, PostgreSQL oder SQLite |
+
+Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, steht in [docs/SYNC.md](docs/SYNC.md).
+
+## Funktionen
+
+- **Familienkalender:** Termine der Familie und der Kinder in einer Monatsansicht, nach Familie oder Kind filterbar. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
+- **Listen** mit eigenem Icon, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
+- **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
+- **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
+- **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
+- **Kinder** mit Name, Bild und Farbe. Jedes Kind hat eigene Termine, Listen und Notizen.
+- **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
+- **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
+- **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen.
+
+## Familie und Konten
+
+1. *Neue Familie anlegen* mit Name, Benutzername und Passwort. In der Webapp ist der Server schon eingetragen, in der Android-App seine Adresse angeben.
+2. Unter *Einstellungen → Familienmitglieder → Einladen* für jede weitere Person einen Link erzeugen. Er gilt sieben Tage und für ein Konto. Dabei wird die Rolle festgelegt, und das Konto lässt sich mit einem Kind aus der App verknüpfen.
+
+| | Elternteil | Kind |
+| --- | --- | --- |
+| Termine, Listen und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
+| Kinder anlegen, bearbeiten, löschen | ja | nein |
+| Konten einladen, entfernen, Rollen ändern | ja | nein |
+
+Die letzte Zeile setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
+
+**Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
+
+**Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
+
+**Benachrichtigungen** kommen, wenn jemand anderes etwas abhakt, und zwar sofort, solange die App läuft oder die Webapp in einem Tab offen ist. Bei geschlossener Android-App dauert es etwa 15 Minuten, je nach Akkusparmodus auch länger. Bei geschlossener Webapp kommen keine.
+
+Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-Konto ist abgeschaltet, weil sie den Schlüssel enthielte.
+
+## Server starten
+
+Mit Docker, samt Datenbank und Webapp auf http://localhost:8080:
+
+```bash
+cd server
+docker compose up --build
+```
+
+Ohne Docker braucht der Server Node.js 26 und eine Datenbank. Das Schema legt er selbst an:
+
+```bash
+(cd app && flutter build web --release --no-web-resources-cdn)
+cd server && npm ci && npm run build        # dist/tarno-link-server.cjs, eine Datei mit Webapp
+DB_HOST=… DB_USER=… DB_PASSWORD=… DB_NAME=… node dist/tarno-link-server.cjs
+```
+
+**Datenbank:** Voreingestellt ist MySQL (ab 8.0.19). Mit `DB_TYPE=postgres` nimmt er PostgreSQL, mit `DB_TYPE=sqlite` eine einzelne Datei (`DB_FILE`) ganz ohne Datenbankserver, was für eine Familie genügt. Ein späterer Wechsel übernimmt die Daten nicht. Bei SQLite gehören zur Datei im laufenden Betrieb auch `….db-wal` und `….db-shm`; für eine Sicherung den Server anhalten und alle drei kopieren.
+
+Der Server spricht nur HTTP. Öffentlich gehört ein Reverse-Proxy mit TLS davor, der WebSockets auf `/sync` durchreicht und den Header `Host` unverändert lässt.
+
+**Passkeys** gibt es nur über HTTPS und unter einem Domainnamen, nicht unter einer IP-Adresse (Ausnahme: `localhost`). Sie gelten nur für diese Domain, nach einem Umzug müssen sie neu angelegt werden. Für die Android-App muss der Server zusätzlich ihr Signaturzertifikat kennen: den SHA-256-Fingerabdruck aus `apksigner verify --print-certs app-release.apk` in `ANDROID_FINGERPRINTS` eintragen. Der Server liefert dann `/.well-known/assetlinks.json` aus, das Google abruft; er muss dafür aus dem Internet erreichbar sein.
+
+Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](server/src/config.ts):
+
+| Variable | Standard | |
+| --- | --- | --- |
+| `PORT`, `HOST` | `8080`, `0.0.0.0` | |
+| `DB_TYPE` | `mysql` | `mysql`, `postgres` oder `sqlite` |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | `localhost`, `3306` bzw. `5432`, `tarnolink`, –, `tarnolink` | für MySQL und PostgreSQL |
+| `DB_FILE` | `tarno-link.db` | für SQLite |
+| `DATABASE_URL` | – | statt der `DB_…`-Einstellungen: `mysql://…`, `postgres://…` oder `sqlite:Pfad` |
+| `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
+| `MAX_VAULTS` | `0` | Höchstzahl an Familien, `0` = unbegrenzt |
+| `VAULT_TTL_DAYS` | `365` | Daten einer Familie, die so lange kein Gerät benutzt hat, werden gelöscht, `0` = nie |
+| `ANDROID_FINGERPRINTS` | – | Für Passkeys in der Android-App: SHA-256 des Signaturzertifikats, mehrere mit Komma |
+| `CLIENT_IP_HEADER` | – | Hinter einem Proxy: Header mit der Client-IP, z. B. `x-forwarded-for` |
+| `LOG_FILE` | – | Meldungen zusätzlich in diese Datei schreiben |
+
+### Plesk
+
+Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen Abhängigkeiten. `npm install` ist nicht nötig. Die Datei baut `npm run build`, und jeder CI-Lauf legt sie als Artefakt `server` ab.
+
+1. Eine eigene (Sub-)Domain mit SSL-Zertifikat anlegen und die Datei in ihren Anwendungsstamm hochladen (`httpdocs`).
+2. Entweder unter *Datenbanken* eine MySQL-Datenbank mit Benutzer anlegen oder SQLite verwenden.
+3. Unter *Node.js* Version 26 wählen, als Startdatei `tarno-link-server.cjs` eintragen und als Dokumentenstamm einen leeren Unterordner, z. B. `httpdocs/public`. So liefert nginx keine Dateien aus dem Anwendungsstamm aus.
+4. Die Umgebungsvariablen setzen und die App neu starten:
+
+| Variable | Wert |
+| --- | --- |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | Zugang zur MySQL-Datenbank |
+| oder `DB_TYPE`, `DB_FILE` | `sqlite` und `../tarno-data/tarno-link.db` |
+| `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar. Den Ordner vorher anlegen |
+| `CLIENT_IP_HEADER` | `!~passenger-client-address`, damit die Limits je Adresse greifen |
+| `ANDROID_FINGERPRINTS` | nur für Passkeys in der Android-App, siehe oben |
+
+Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich daneben, damit niemand die Dateien abrufen kann. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.
+
+## Entwicklung
+
+```bash
+cd server && STORE=memory WEB_DIR=../app/build/web npm run dev   # ohne Datenbank
+cd app && flutter run -d chrome                                  # Server von Hand eintragen
+```
+
+Tests: `npm run typecheck && npm test` im Server, `flutter analyze && flutter test` in der App. Die Servertests laufen mit SQLite, mit `TEST_DATABASE_URLS="mysql://… postgres://…"` auch gegen andere Datenbanken. Der Test des Abgleichs braucht einen laufenden Server, siehe [`app/test/sync_integration_test.dart`](app/test/sync_integration_test.dart).
+
+**Android:** `flutter build apk --release`. Ohne `app/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) wird mit dem Debug-Schlüssel signiert. Eine so signierte App lässt sich später nicht durch eine richtig signierte aktualisieren.
+
+## Neue Version veröffentlichen
+
+`version` in `app/pubspec.yaml` erhöhen und nach `main` übernehmen. Die CI legt dann ein GitHub-Release mit APK und Serverdatei an. Die Android-App sucht dort höchstens alle 12 Stunden oder von Hand (*Einstellungen → Über*), prüft das APK mit der SHA-256 von GitHub und installiert es nach Bestätigung. Die Webapp kommt mit dem Server.
+
+Dafür braucht das Repository zwei Secrets (*Settings → Secrets and variables → Actions*), sonst entsteht kein Release:
+
+| Secret | Inhalt |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Keystore (PKCS12, Alias `tarnolink`), Base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | sein Passwort |
+
+Android nimmt ein Update nur an, wenn es mit demselben Schlüssel signiert ist. Geht er verloren, müssen alle die App neu installieren.

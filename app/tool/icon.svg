@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- Vorlage der App-Icons. Der sichtbare Bereich eines Android-Icons sind die mittleren 72 Einheiten. -->
+  <rect width="108" height="108" fill="#2F6690"/>
+  <path d="M54 30 L78 50 V74 A4 4 0 0 1 74 78 H34 A4 4 0 0 1 30 74 V50 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M42 60 L51 69 L67 51" fill="none" stroke="#C25E00" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

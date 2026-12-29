@@ -1,0 +1,194 @@
+import 'dart:async';
+
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import 'app_state.dart';
+import 'click_cursor.dart';
+import 'repository.dart';
+import 'screens/account_screens.dart';
+import 'screens/calendar_screen.dart';
+import 'screens/children_screen.dart';
+import 'screens/lists_screen.dart';
+import 'screens/settings_screen.dart';
+import 'sync/hosting_server.dart';
+import 'theme.dart';
+import 'update/update_service.dart';
+import 'widgets/common.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('de_DE');
+  final repo = Repository();
+  final state = AppState(repo, await repo.load(),
+      themeMode: await repo.loadThemeMode(),
+      localOnly: await repo.loadFlag(Repository.kLocalOnly),
+      notify: await repo.loadFlag(Repository.kNotify));
+  final invite = takeInviteLink();
+  // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.
+  await state.sync.start();
+  unawaited(state.listenBackground());
+  unawaited(UpdateService.instance.start());
+  runApp(TarnoLinkApp(state: state, invite: invite));
+}
+
+class TarnoLinkApp extends StatelessWidget {
+  const TarnoLinkApp({super.key, required this.state, this.invite});
+
+  final AppState state;
+
+  /// Einladungslink, mit dem die Webapp geöffnet wurde.
+  final String? invite;
+
+  @override
+  Widget build(BuildContext context) => ChangeNotifierProvider.value(
+        value: state,
+        child: Builder(
+          builder: (context) => MaterialApp(
+            title: 'Tarno Link',
+            debugShowCheckedModeBanner: false,
+            themeMode: context.select((AppState s) => s.themeMode),
+            theme: appTheme(Brightness.light),
+            darkTheme: appTheme(Brightness.dark),
+            locale: const Locale('de', 'DE'),
+            supportedLocales: const [Locale('de', 'DE')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            // Auch im Browser Uhrzeiten mit 24 Stunden eingeben.
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+              child: child!,
+            ),
+            home: context.select((AppState s) => s.unlocked)
+                ? const HomeShell()
+                : WelcomeScreen(invite: invite),
+          ),
+        ),
+      );
+}
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  int _index = 0;
+  final _updates = UpdateService.instance;
+
+  /// Version, auf die schon hingewiesen wurde.
+  String? _announced;
+
+  static const _settings = 3;
+  static const _pages = <(IconData, IconData, String, Widget)>[
+    (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
+      CalendarScreen()),
+    (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen()),
+    (Icons.child_care_outlined, Icons.child_care, 'Kinder', ChildrenScreen()),
+    (Icons.settings_outlined, Icons.settings, 'Einstellungen',
+      SettingsScreen()),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updates.addListener(_announceUpdate);
+  }
+
+  @override
+  void dispose() {
+    _updates.removeListener(_announceUpdate);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final sync = context.read<AppState>().sync;
+    if (state == AppLifecycleState.resumed) {
+      sync.resume();
+      _announceUpdate();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      sync.pause();
+    }
+  }
+
+  /// Einmal je Version und nur, wenn jemand hinsieht; danach bleibt der Punkt
+  /// an „Einstellungen“.
+  void _announceUpdate() {
+    final version = _updates.available?.version;
+    if (version == null ||
+        version == _announced ||
+        _index == _settings ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _announced = version;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Version $version ist verfügbar'),
+      action: SnackBarAction(label: 'Ansehen', onPressed: () => _go(_settings)),
+    ));
+  }
+
+  /// Mit Punkt an „Einstellungen“, wenn es ein Update gibt.
+  Widget _icon(int i, IconData icon) => i != _settings
+      ? Icon(icon)
+      : ListenableBuilder(
+          listenable: _updates,
+          builder: (_, _) => Badge(
+              isLabelVisible: _updates.available != null, child: Icon(icon)));
+
+  void _go(int i) => setState(() => _index = i);
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= wideLayout;
+    final body = IndexedStack(
+      index: _index,
+      children: [for (final p in _pages) p.$4],
+    );
+    return Scaffold(
+      body: !wide
+          ? body
+          : Row(
+              children: [
+                ClickCursorArea(
+                  child: NavigationRail(
+                    labelType: NavigationRailLabelType.all,
+                    selectedIndex: _index,
+                    onDestinationSelected: _go,
+                    destinations: [
+                      for (final (i, (icon, active, label, _)) in _pages.indexed)
+                        NavigationRailDestination(
+                            icon: _icon(i, icon),
+                            selectedIcon: _icon(i, active),
+                            label: Text(label)),
+                    ],
+                  ),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: body),
+              ],
+            ),
+      bottomNavigationBar: wide
+          ? null
+          : ClickCursorArea(
+              child: NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _go,
+                destinations: [
+                  for (final (i, (icon, active, label, _)) in _pages.indexed)
+                    NavigationDestination(
+                        icon: _icon(i, icon),
+                        selectedIcon: _icon(i, active),
+                        label: label),
+                ],
+              ),
+            ),
+    );
+  }
+}

@@ -1,0 +1,57 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../icons.dart';
+import '../models.dart';
+import '../screens/list_screen.dart';
+
+/// Karten der Listen, je nach Platz in mehreren Spalten.
+class ListGrid extends StatelessWidget {
+  const ListGrid(this.lists, {super.key, this.emptyText});
+
+  final List<PlannerList> lists;
+  final String? emptyText;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = context.watch<AppState>().data;
+    if (lists.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Text(emptyText ?? '',
+            style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      );
+    }
+    return LayoutBuilder(builder: (context, box) {
+      const gap = 8.0;
+      final columns = (box.maxWidth / 280).floor().clamp(1, 4);
+      final width = (box.maxWidth - gap * (columns - 1)) / columns;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final l in lists)
+            SizedBox(width: width, child: _card(context, l, data)),
+        ],
+      );
+    });
+  }
+
+  Widget _card(BuildContext context, PlannerList list, AppData data) {
+    final open = data.itemsOf(list.id).where((i) => !i.done).length;
+    return Card(
+      child: ListTile(
+        leading: Icon(listIcon(list.icon)),
+        title: Text(list.name),
+        subtitle: Text(open == 0 ? 'Nichts offen' : '$open offen'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+                builder: (_) => ListScreen(listId: list.id))),
+      ),
+    );
+  }
+}

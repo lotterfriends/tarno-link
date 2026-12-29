@@ -1,0 +1,61 @@
+# Sync und Datenformat
+
+Für weitere Clients, etwa die geplante Integration für Home Assistant. Das binäre Protokoll beschreibt [`server/src/protocol.ts`](../server/src/protocol.ts), die Anmeldung mit Server-Schlüssel [`server/src/auth.ts`](../server/src/auth.ts).
+
+## Konten
+
+Ein Client meldet sich mit einem Konto an und bekommt dabei den Sync-Code der Familie. Hat eine Familie Mitglieder, lässt der Server nur noch deren Konten an die Daten; der Sync-Code allein genügt dann nicht.
+
+Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `ACCOUNT_OK` (`0x88`) oder `ERROR`. Byte-Werte sind Base64. Alle Befehle stehen in [`server/src/accounts.ts`](../server/src/accounts.ts), für einen Client genügen diese:
+
+| Befehl | Antwort |
+| --- | --- |
+| `{"op":"login","user","auth","code"?}` | `id`, `role`, `token`, `box`. Fehler 16: `code` (TOTP) fehlt |
+| `{"op":"session","token"}` | `id`, `role`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
+| `{"op":"logout","token"}` | – |
+
+`auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
+
+Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (hex) `3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536`.
+
+## Schlüssel
+
+Der Sync-Code hat 25 Zeichen Crockford-Base32 (Großbuchstaben, ohne Bindestriche). Daraus leitet HKDF-SHA256 mit dem Salt `tarno-link-sync-v1` je 32 Byte ab:
+
+| Info | Verwendung |
+| --- | --- |
+| `vault` | die ersten 16 Byte sind die Vault-ID für `HELLO` |
+| `enc` | Schlüssel für AES-256-GCM |
+| `mac` | Schlüssel für HMAC-SHA256: Die ersten 16 Byte des HMAC über den Namen eines Datensatzes sind sein Schlüssel auf dem Server |
+
+Zum Prüfen: Der Code `0123456789ABCDEFGHJKMNPQR` ergibt die Vault-ID `eee360db3a90b4b384dc294ac7a6d255`, der Name `l:supermarkt` den Schlüssel `1fcd9343accddbae289cd6b0b1087bef`.
+
+## Datensätze
+
+Ein Datensatz ist Nonce (12 Byte), Chiffretext und Tag (16 Byte); der Schlüssel auf dem Server ist die AAD. Der Klartext ist JSON:
+
+```json
+{"k": "i:4f…", "m": 1798558340215, "v": {"id": "4f…", "…": "…"}}
+```
+
+- `k`: Name, `<Art>:<ID>`
+- `m`: Zeitpunkt der Änderung in ms. Der neueste gewinnt, bei Gleichstand der größere JSON-Text. Ein Client verwendet nie einen kleineren Wert als den größten, den er gesehen hat.
+- `v`: Inhalt, fehlt bei gelöschten Einträgen
+
+Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
+
+| Art | Inhalt | Felder (optionale fehlen, wenn sie leer sind) |
+| --- | --- | --- |
+| `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
+| `g` | Kategorie | `name`, `icon` |
+| `l` | Liste | `name`, `icon`, `category?`, `child?`, `offers?` (Angebotsliste) |
+| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
+| `e` | Termin | `title`, `start`, `end`, `children?` (IDs, fehlt = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
+| `n` | Notiz | `child`, `title`, `text` |
+| `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind). `id` ist die ID des Kontos |
+
+Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
+
+**Zeiten** sind Ortszeiten ohne Zeitzone: `yyyy-MM-ddTHH:mm`, ganztägig `yyyy-MM-dd`. Das Ende eines ganztägigen Termins ist sein letzter Tag. Fällt eine monatliche oder jährliche Wiederholung auf einen Tag, den es nicht gibt, gilt der letzte Tag des Monats.
+
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge. Einträge, deren Liste fehlt, werden nicht angezeigt.

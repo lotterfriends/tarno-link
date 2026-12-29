@@ -1,0 +1,60 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../widgets/account_tiles.dart';
+import '../widgets/common.dart';
+import '../widgets/update_tiles.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Einstellungen')),
+      body: Narrow(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+          children: [
+            const SectionTitle('Konto und Familie'),
+            const Card(child: AccountTiles()),
+            if (state.sync.enabled) ...const [
+              SectionTitle('Benachrichtigungen'),
+              Card(child: NotifyTile()),
+            ],
+            const SectionTitle('Darstellung'),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                      value: ThemeMode.system, label: Text('System')),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Hell')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dunkel')),
+                ],
+                selected: {state.themeMode},
+                onSelectionChanged: (v) => state.setThemeMode(v.first),
+              ),
+            ),
+            const SectionTitle('Über'),
+            Card(
+              child: Column(
+                children: [
+                  const UpdateTiles(),
+                  ListTile(
+                    leading: const Icon(Icons.description_outlined),
+                    title: const Text('Lizenzen'),
+                    onTap: () => showLicensePage(
+                        context: context, applicationName: 'Tarno Link'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
