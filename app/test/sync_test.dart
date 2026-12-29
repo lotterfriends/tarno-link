@@ -9,6 +9,7 @@ import 'package:tarno_link/wall_time.dart';
 
 /// Von jeder Art ein Eintrag mit allen Feldern.
 AppData fullData() => AppData()
+  ..put(PastItem(sort: 9, listId: 'l', text: 'Frische  Milch', count: 3, hidden: 7))
   ..put(const Child(id: 'k', sort: 1, name: 'Mia', color: 3, photo: 'AAAA'))
   ..put(const ListCategory(id: 'g', sort: 2, name: 'Einkaufen', icon: 'cart'))
   ..put(const PlannerList(
@@ -115,6 +116,7 @@ void main() {
     final records = recordsOf(fullData());
     expect(records.keys, {
       'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'c:p', //
+      'p:l:frische milch',
     });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
@@ -131,6 +133,18 @@ void main() {
         throwsFormatException);
     applyRecord(d, 'z:1', {'id': '1'});
     expect(recordsOf(d), before);
+  });
+
+  test('Löschungen gehen vor Neuem und für sich hinaus', () {
+    final d = AppData()
+      ..put(const ListItem(id: 'i', sort: 1, listId: 'l', text: 'Brot'));
+    final st = state()..diffLocal(recordsOf(d));
+    st.acked([for (final e in st.records.entries) (e.key, e.value.modified)]);
+    d.delete(d.items.single);
+    st.diffLocal(recordsOf(d));
+    expect(st.toPush, ['i:i']);
+    st.acked([('i:i', st.records['i:i']!.modified)]);
+    expect(st.toPush, ['p:l:brot']);
   });
 
   test('Neuester Stand gewinnt, älterer wird erneut gesendet', () {

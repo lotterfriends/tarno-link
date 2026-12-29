@@ -179,16 +179,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: wide
           ? null
           : ClickCursorArea(
-              child: NavigationBar(
-                selectedIndex: _index,
-                onDestinationSelected: _go,
-                destinations: [
-                  for (final (i, (icon, active, label, _)) in _pages.indexed)
-                    NavigationDestination(
-                        icon: _icon(i, icon),
-                        selectedIcon: _icon(i, active),
-                        label: label),
-                ],
+              // Fünf Beschriftungen nebeneinander: nur so groß, wie es passt.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor:
+                    (MediaQuery.sizeOf(context).width / 360).clamp(1.0, 1.3),
+                child: NavigationBar(
+                  labelTextStyle: WidgetStatePropertyAll(Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(letterSpacing: 0)),
+                  selectedIndex: _index,
+                  onDestinationSelected: _go,
+                  destinations: [
+                    for (final (i, (icon, active, label, _)) in _pages.indexed)
+                      NavigationDestination(
+                          icon: _icon(i, icon),
+                          selectedIcon: _icon(i, active),
+                          label: label),
+                  ],
+                ),
               ),
             ),
     );

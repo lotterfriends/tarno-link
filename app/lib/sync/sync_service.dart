@@ -1085,7 +1085,7 @@ class SyncService extends ChangeNotifier {
     final wire = <WireRecord>[];
     final sent = <(String, int)>[];
     final tooLarge = <String>[];
-    for (final name in st.pending) {
+    for (final name in st.toPush) {
       if (wire.length >= _maxPerPush) break;
       final plain = utf8.encode(st.payload(name));
       // Der Server lehnt zu große Datensätze ab – und damit den ganzen PUSH.
