@@ -18,6 +18,7 @@ const listIcons = <String, (IconData, String)>{
   'bakery': (Icons.bakery_dining_outlined, 'Bäckerei'),
   'drink': (Icons.local_drink_outlined, 'Getränke'),
   'food': (Icons.restaurant_outlined, 'Essen'),
+  'burger': (Icons.lunch_dining_outlined, 'Burger'),
   'cake': (Icons.cake_outlined, 'Geburtstag'),
   'gift': (Icons.card_giftcard_outlined, 'Geschenke'),
   'home': (Icons.home_outlined, 'Zuhause'),
