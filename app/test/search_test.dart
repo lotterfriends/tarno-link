@@ -98,6 +98,22 @@ void main() {
     expect([for (final (_, e) in hits('fieber').diaryEntries) e.id], ['e1']);
   });
 
+  test('Zahlen im Tagebuch, wie sie sich eingeben lassen', () {
+    final d = _data()
+      ..put(const Diary(id: 'z', sort: 2, personId: 'mia', name: 'Werte', fields: [
+        DiaryField(id: 'f', name: 'Wert', type: FieldType.number),
+      ]))
+      ..put(DiaryEntry(
+          id: 'z1',
+          sort: 1,
+          diaryId: 'z',
+          at: now,
+          values: const {'f': 1200.5}));
+    for (final q in ['1200', '1.200,5', '1200,5', '1200.5']) {
+      expect(hits(q, data: d).diaryEntries, hasLength(1), reason: q);
+    }
+  });
+
   test('Nur bei einer Person oder in den Familiennotizen', () {
     final mia = hits('milch', scope: const SearchScope.person('mia'));
     expect(mia.items, isEmpty);
@@ -212,6 +228,25 @@ void main() {
       expect(state.data.itemsOf('l').first.done, isTrue);
       await tap(tester, find.byTooltip('Liste „Supermarkt“ öffnen'));
       expect(find.text('Eier'), findsOneWidget);
+    });
+
+    testWidgets('Wiederholtes abhaken und zurücknehmen', (tester) async {
+      await start(tester);
+      await state.put(ListItem(
+          id: 's',
+          sort: 9,
+          listId: 'l',
+          text: 'Müll',
+          due: today(),
+          repeat: ItemRepeat(RepeatUnit.week).startingAt(today())));
+      await tap(tester, find.byTooltip('Alles durchsuchen'));
+      await type(tester, 'müll');
+      await tap(tester, find.byType(Checkbox));
+      expect(state.data.items.where((i) => i.text == 'Müll'), hasLength(2));
+      await tap(tester, find.text('Rückgängig'));
+      final left = state.data.items.where((i) => i.text == 'Müll').single;
+      expect(left.done, isFalse);
+      expect(left.repeat, isNotNull);
     });
 
     for (final width in [400.0, 1000.0]) {

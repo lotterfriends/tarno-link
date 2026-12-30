@@ -74,7 +74,13 @@ bool diaryEntryMatches(SearchQuery q, Diary diary, DiaryEntry e,
       for (final f in diary.fields)
         // „Ja“ steht für das Feld selbst: „Fieber“ findet Einträge mit Fieber.
         if (e.values[f.id] case final v? when v != false)
-          v == true ? f.name : formatFieldValue(v),
+          ...switch (v) {
+            true => [f.name],
+            // Auch ohne Tausenderpunkt und mit Punkt statt Komma, wie es sich
+            // eingeben lässt.
+            num() => [formatFieldValue(v), '$v', '$v'.replaceAll('.', ',')],
+            _ => [formatFieldValue(v)],
+          },
     ], [
       for (final f in diary.fields)
         if (e.values[f.id] case final v? when v != false) f.name,
