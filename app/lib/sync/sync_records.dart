@@ -52,6 +52,21 @@ void applyRecord(AppData data, String name, Object? value,
   data.put(e);
 }
 
+/// Datensätze von Bildern tragen auf dem Server zusätzlich den Inhalt. Hier
+/// steht er nicht in den Daten, sondern im Bildspeicher.
+const _imageData = 'data';
+
+/// Nimmt den Inhalt eines Bildes aus dem empfangenen Datensatz [name] heraus.
+/// Liefert `null`, wenn es kein Bild ist, sonst Datei und Inhalt.
+({String file, String data})? takeImage(String name, Object? value) {
+  if (_split(name)?.$1 != Kind.image) return null;
+  final j = value as Map<String, dynamic>;
+  return (
+    file: ItemImagePart.fromJson(j).file,
+    data: j.remove(_imageData) as String
+  );
+}
+
 /// Stand eines Datensatzes, wie er zuletzt synchronisiert wurde.
 class SyncEntry {
   SyncEntry(this.content, this.modified, {this.pending = false});
@@ -150,7 +165,7 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 11;
+  static const schema = 12;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
@@ -252,11 +267,16 @@ class SyncState {
       records.entries.where((e) => e.value.pending).map((e) => e.key);
 
   /// Was der nächste PUSH enthält: Löschungen zuerst und für sich. Ein voller
-  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht.
+  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht. Ebenso
+  /// Bilder zuletzt, damit sie nichts anderes aufhalten.
   Iterable<String> get toPush {
     final deleted = pending.where((n) => records[n]!.content == null);
-    return deleted.isEmpty ? pending : deleted;
+    if (deleted.isNotEmpty) return deleted;
+    final small = pending.where((n) => !isImage(n));
+    return small.isEmpty ? pending : small;
   }
+
+  static bool isImage(String name) => _split(name)?.$1 == Kind.image;
 
   /// Server hat [sent] (Name, Zeitstempel) gespeichert.
   void acked(Iterable<(String, int)> sent) {
@@ -274,11 +294,25 @@ class SyncState {
     }
   }
 
-  /// Inhalt für den Server (wird anschließend verschlüsselt).
-  String payload(String name) {
+  /// Datei des Bildes, dessen Inhalt [payload] für [name] braucht.
+  String? imageFile(String name) {
+    final content = records[name]!.content;
+    if (content == null || !isImage(name)) return null;
+    return (jsonDecode(content) as Map<String, dynamic>)['file'] as String;
+  }
+
+  /// Inhalt für den Server (wird anschließend verschlüsselt), bei einem Bild
+  /// mit dessen Inhalt [image].
+  String payload(String name, {String? image}) {
     final e = records[name]!;
     final head = '{"k":${jsonEncode(name)},"m":${e.modified}';
-    return e.content == null ? '$head}' : '$head,"v":${e.content}}';
+    var content = e.content;
+    if (content == null) return '$head}';
+    if (image != null) {
+      content = '${content.substring(0, content.length - 1)}'
+          ',"$_imageData":${jsonEncode(image)}}';
+    }
+    return '$head,"v":$content}';
   }
 
   Map<String, dynamic> toJson() => {

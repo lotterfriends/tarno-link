@@ -18,7 +18,8 @@ enum Kind {
   meal('c'),
   past('p'),
   diary('d'),
-  diaryEntry('t');
+  diaryEntry('t'),
+  image('b');
 
   const Kind(this.prefix);
   final String prefix;
@@ -39,6 +40,7 @@ enum Kind {
         past => PastItem.fromJson(j),
         diary => Diary.fromJson(j),
         diaryEntry => DiaryEntry.fromJson(j),
+        image => ItemImagePart.fromJson(j),
       };
 }
 
@@ -71,6 +73,7 @@ enum Audience {
     Kind.past,
     Kind.diary,
     Kind.diaryEntry,
+    Kind.image,
   ];
 
   static Audience of(String listId) =>
@@ -196,6 +199,7 @@ class PlannerList extends Entity {
     this.categoryId,
     this.personId,
     this.offers = false,
+    this.showImages = false,
   });
 
   final String name;
@@ -212,6 +216,9 @@ class PlannerList extends Entity {
 
   /// Angebotsliste: Einträge haben Markt, Preis und Gültigkeit.
   final bool offers;
+
+  /// Bilder der Einträge schon in der Liste zeigen, nicht erst beim Öffnen.
+  final bool showImages;
 
   /// Was nicht alle sehen, wird getrennt gespeichert und abgeglichen, siehe
   /// [AppData.part]. Ändern mit [AppData.setAudience].
@@ -230,6 +237,7 @@ class PlannerList extends Entity {
         if (categoryId != null) 'category': categoryId,
         if (personId != null) 'child': personId,
         if (offers) 'offers': true,
+        if (showImages) 'images': true,
       };
 
   factory PlannerList.fromJson(Map<String, dynamic> j) => PlannerList(
@@ -240,6 +248,7 @@ class PlannerList extends Entity {
         categoryId: j['category'] as String?,
         personId: j['child'] as String?,
         offers: j['offers'] == true,
+        showImages: j['images'] == true,
       );
 }
 
@@ -1018,6 +1027,84 @@ class DiaryEntry extends Entity {
   }
 }
 
+/// Teil eines Bildes an einem Listeneintrag.
+///
+/// Ein Datensatz darf auf dem Server höchstens 48 KB groß sein, ein Bild
+/// braucht deshalb mehrere. Der Inhalt liegt nicht hier, sondern unter [file]
+/// im Bildspeicher (siehe image_store.dart); er ändert sich nie.
+class ItemImagePart extends Entity {
+  const ItemImagePart({
+    required super.id,
+    required super.sort,
+    required this.listId,
+    required this.series,
+    required this.count,
+    required this.file,
+  });
+
+  static String idOf(String imageId, int index) => '$imageId.$index';
+
+  /// Steht auch in Dateinamen.
+  static final _valid = RegExp(r'^[0-9a-z]{1,40}\.\d{1,2}$');
+
+  final String listId;
+
+  /// [ListItem.series] des Eintrags: Ein wiederholter Eintrag behält so seine
+  /// Bilder, ohne dass sie beim Abhaken kopiert werden.
+  final String series;
+
+  /// Teile des ganzen Bildes.
+  final int count;
+
+  /// Bleibt beim Umzug der Liste gleich, anders als [id].
+  final String file;
+
+  String get imageId => id.split('.').first;
+  int get index => int.parse(id.split('.').last);
+
+  @override
+  Audience get audience => Audience.of(listId);
+
+  @override
+  Kind get kind => Kind.image;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'list': listId,
+        'item': series,
+        'count': count,
+        'file': file,
+      };
+
+  factory ItemImagePart.fromJson(Map<String, dynamic> j) {
+    final id = j['id'] as String;
+    final file = j['file'] as String;
+    if (!_valid.hasMatch(id) || !_valid.hasMatch(file)) {
+      throw const FormatException('Ungültige ID eines Bildes');
+    }
+    return ItemImagePart(
+      id: id,
+      sort: _sortOf(j),
+      listId: j['list'] as String,
+      series: j['item'] as String,
+      count: (j['count'] as num).toInt(),
+      file: file,
+    );
+  }
+}
+
+/// Vollständiges Bild an einem Listeneintrag.
+class ItemImage {
+  ItemImage(this.parts);
+
+  /// In der richtigen Reihenfolge.
+  final List<ItemImagePart> parts;
+
+  String get id => parts.first.imageId;
+}
+
 /// Alle Daten der App.
 class AppData {
   AppData();
@@ -1145,6 +1232,43 @@ class AppData {
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
 
+  Iterable<ItemImagePart> get imageParts =>
+      table(Kind.image).values.cast<ItemImagePart>();
+
+  /// Alle Teile der Bilder von [item], auch unvollständiger.
+  List<ItemImagePart> imagePartsOf(ListItem item) => imageParts
+      .where((p) => p.series == item.series && p.listId == item.listId)
+      .toList();
+
+  /// Entfernt Bilder von vor [before], deren Eintrag es nicht mehr gibt, etwa
+  /// weil ihn jemand löschte, während ein anderer ohne Netz ein Bild anhängte.
+  bool dropOrphanImages(DateTime before) {
+    final entries = {for (final i in items) (i.listId, i.series)};
+    final all = table(Kind.image);
+    final count = all.length;
+    all.removeWhere((_, e) =>
+        e.sort < before.millisecondsSinceEpoch &&
+        !entries.contains(((e as ItemImagePart).listId, e.series)));
+    return all.length < count;
+  }
+
+  /// Bilder eines Eintrags, das älteste zuerst. Fehlen von einem noch Teile,
+  /// weil der Abgleich läuft, ist es nicht dabei.
+  List<ItemImage> imagesOf(ListItem item) {
+    final images = <String, List<ItemImagePart>>{};
+    for (final p in imagePartsOf(item)) {
+      (images[p.imageId] ??= []).add(p);
+    }
+    return [
+      for (final parts in images.values)
+        if (parts.length == parts.first.count)
+          ItemImage(parts..sort((a, b) => a.index.compareTo(b.index))),
+    ]..sort((a, b) {
+        final c = a.parts.first.sort.compareTo(b.parts.first.sort);
+        return c != 0 ? c : a.id.compareTo(b.id);
+      });
+  }
+
   /// Listen einer Person bzw. (mit `null`) der Familie.
   List<PlannerList> listsOf(String? personId) =>
       lists.where((l) => person(l.personId)?.id == personId).toList();
@@ -1270,10 +1394,11 @@ class AppData {
     ));
   }
 
-  /// Nimmt das Löschen von [i] zurück.
-  void restore(ListItem i) {
+  /// Nimmt das Löschen von [i] mit den Bildern [images] zurück.
+  void restore(ListItem i, [List<ItemImagePart> images = const []]) {
     if (table(Kind.item).containsKey(i.id)) return;
     put(i);
+    images.forEach(put);
     final old = past(i.listId, i.text);
     if (old == null || old.count == 0 || i.sort <= old.hidden) return;
     old.count > 1 || old.hidden > 0
@@ -1302,10 +1427,24 @@ class AppData {
         icon: old.icon,
         categoryId: old.categoryId,
         personId: old.personId,
-        offers: old.offers));
+        offers: old.offers,
+        showImages: old.showImages));
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
       put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));
+    }
+    final images = <String, String>{};
+    for (final p in imageParts.toList()) {
+      final item = series[p.series];
+      if (p.listId != old.id || item == null) continue;
+      put(ItemImagePart(
+          id: ItemImagePart.idOf(
+              images.putIfAbsent(p.imageId, newId), p.index),
+          sort: p.sort,
+          listId: id,
+          series: item,
+          count: p.count,
+          file: p.file));
     }
     for (final p in table(Kind.past).values.cast<PastItem>().toList()) {
       if (p.listId != old.id) continue;
@@ -1396,11 +1535,19 @@ class AppData {
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+        table(Kind.image)
+            .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Diary():
         table(Kind.diaryEntry)
             .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
       case ListItem():
         _remember(e);
+        // Andere Einträge derselben Wiederholung zeigen dieselben Bilder.
+        if (!itemsOf(e.listId).any((i) => i.series == e.series && i.id != e.id)) {
+          for (final p in imagePartsOf(e)) {
+            table(Kind.image).remove(p.id);
+          }
+        }
       case ListCategory() ||
             CalendarEvent() ||
             Note() ||
@@ -1408,7 +1555,8 @@ class AppData {
             Recipe() ||
             Meal() ||
             PastItem() ||
-            DiaryEntry():
+            DiaryEntry() ||
+            ItemImagePart():
         break;
     }
     table(e.kind).remove(e.id);

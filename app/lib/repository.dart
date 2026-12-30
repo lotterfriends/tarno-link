@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'image_store.dart';
 import 'models.dart';
 import 'sync/cross_tab_lock.dart';
 import 'sync/sync_service.dart';
@@ -14,6 +15,13 @@ import 'sync/sync_service.dart';
 /// Familie bekommt es so nie zu sehen, auch nicht in einem Tab, in dem noch eine
 /// ältere Version der Webapp läuft.
 class Repository {
+  Repository({ImageStore? images}) : images = images ?? openImageStore();
+
+  /// Bilder der Listeneinträge, getrennt von den übrigen Daten: Der
+  /// `localStorage` fasst nur etwa 5 MB, und alles darin wird bei jeder
+  /// Änderung ganz gelesen.
+  final ImageStore images;
+
   final _prefs = SharedPreferencesAsync();
 
   /// Je Bereich ein eigener Speicher für dessen Abgleich.
@@ -67,6 +75,53 @@ class Repository {
     }
   }
 
+  /// Seit wann (ms) ein Bild zu keinem Eintrag mehr gehört, nach Datei.
+  static const _kUnusedImages = 'images.unused';
+
+  /// So lange lässt sich das Löschen eines Eintrags sicher zurücknehmen, auch
+  /// in einem anderen Tab.
+  static const _keepUnused = Duration(days: 1);
+
+  /// Löscht Bilder, die schon länger zu keinem Eintrag mehr gehören, und lässt
+  /// fehlende beim nächsten Verbinden erneut vom Server holen. Was in [atOnce]
+  /// steht, bleibt ungenutzt nicht noch eine Weile liegen.
+  Future<void> tidyImages(
+          {Set<String> atOnce = const {}, DateTime? now}) =>
+      exclusive(() async {
+        final stored = await images.files();
+        final used = <String>{};
+        for (final part in parts.values) {
+          final files = _filesOf(await part.load());
+          used.addAll(files);
+          if (stored.containsAll(files)) continue;
+          final raw = await part.loadSyncState();
+          if (raw == null) continue;
+          final state = jsonDecode(raw) as Map<String, dynamic>;
+          await part.saveSyncState(jsonEncode({...state, 'seq': 0}));
+        }
+        final time = (now ?? DateTime.now()).millisecondsSinceEpoch;
+        final before = jsonDecode(
+            await _prefs.getString(_kUnusedImages) ?? '{}') as Map;
+        final unused = {
+          for (final f in stored.difference(used))
+            f: (before[f] as num?)?.toInt() ?? time,
+        };
+        final old = {
+          for (final MapEntry(:key, :value) in unused.entries)
+            if (atOnce.contains(key) ||
+                time - value >= _keepUnused.inMilliseconds)
+              key,
+        };
+        if (old.isNotEmpty) await images.delete(old);
+        old.forEach(unused.remove);
+        unused.isEmpty
+            ? await _prefs.remove(_kUnusedImages)
+            : await _prefs.setString(_kUnusedImages, jsonEncode(unused));
+      });
+
+  static Set<String> _filesOf(AppData data) =>
+      {for (final p in data.imageParts) p.file};
+
   Future<String?> loadPersonalOwner() => _prefs.getString(_kPersonalOwner);
 
   Future<void> savePersonalOwner(String? id) => id == null
@@ -105,6 +160,9 @@ class _Part implements SyncStore {
 
   Iterable<Kind> get _kinds =>
       _family ? Kind.values : Audience.privateKinds;
+
+  @override
+  ImageStore get images => _repo.images;
 
   @override
   Future<T> exclusive<T>(Future<T> Function() action) =>

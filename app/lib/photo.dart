@@ -7,15 +7,25 @@ import 'package:image/image.dart' as img;
 /// Format eines gespeicherten Bildes. Mit [maxBytes] als Obergrenze der
 /// JPEG-Datei bleibt der Eintrag verschlüsselt und base64-kodiert unter der
 /// Datensatzgröße des Servers (48 KB).
-typedef PhotoFormat = ({int width, int height, int maxBytes});
+///
+/// Mit [crop] füllt das Bild die Größe ganz aus, sonst bleibt es vollständig
+/// und wird höchstens so groß.
+typedef PhotoFormat = ({int width, int height, int maxBytes, bool crop});
 
-const personPhoto = (width: 256, height: 256, maxBytes: 30 * 1024);
+const personPhoto = (width: 256, height: 256, maxBytes: 30 * 1024, crop: true);
 
 /// Klein, weil es viele Rezepte geben kann: Der Browser speichert höchstens
 /// etwa 5 MB, und jedes Bild liegt dort zweimal (Daten und Stand des Syncs).
-const recipePhoto = (width: 480, height: 320, maxBytes: 12 * 1024);
+const recipePhoto =
+    (width: 480, height: 320, maxBytes: 12 * 1024, crop: true);
 
-/// Schneidet ein Bild auf [format] zu und verkleinert es. Liefert ein JPEG als
+/// Liegt nicht bei den übrigen Daten und wird für den Server geteilt, siehe
+/// item_images.dart; die Größe ist hier nur ein Richtwert. Groß genug, um
+/// Aufschriften zu lesen.
+const itemPhoto =
+    (width: 1280, height: 1280, maxBytes: 128 * 1024, crop: false);
+
+/// Bringt ein Bild in das [format]. Liefert ein JPEG als
 /// base64 (ohne Metadaten wie den Aufnahmeort) oder `null`, wenn die Datei
 /// kein lesbares Bild ist.
 ///
@@ -23,13 +33,15 @@ const recipePhoto = (width: 480, height: 320, maxBytes: 12 * 1024);
 /// schnell, dreht Handyfotos richtig und kennt dessen Bildformate.
 Future<String?> preparePhoto(Uint8List file,
     [PhotoFormat format = personPhoto]) async {
-  final (:width, :height, :maxBytes) = format;
+  var (:width, :height, :maxBytes, :crop) = format;
   final ui.Image source;
   try {
     final buffer = await ui.ImmutableBuffer.fromUint8List(file);
     final codec = await ui.instantiateImageCodecWithSize(
       buffer,
-      getTargetSize: (w, h) => w * height < h * width
+      getTargetSize: (w, h) => !crop && w <= width && h <= height
+          ? ui.TargetImageSize(width: w, height: h)
+          : (w * height < h * width) == crop
           ? ui.TargetImageSize(width: width)
           : ui.TargetImageSize(height: height),
     );
@@ -38,6 +50,8 @@ Future<String?> preparePhoto(Uint8List file,
   } catch (_) {
     return null;
   }
+
+  if (!crop) (width, height) = (source.width, source.height);
 
   // Mitte ausschneiden, Durchsichtiges auf Weiß.
   final recorder = ui.PictureRecorder();

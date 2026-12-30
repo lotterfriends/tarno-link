@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../item_images.dart';
 import '../item_repeat.dart';
 import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/item_images.dart';
 import '../widgets/repeat_picker.dart';
 
 /// Liste anlegen oder ändern.
@@ -40,6 +42,7 @@ class _ListEditorState extends State<ListEditor> {
   late String? _category = _old == null ? widget.categoryId : _old.categoryId;
   late String? _person = _old == null ? widget.personId : _old.personId;
   late bool _offers = _old?.offers ?? false;
+  late bool _showImages = _old?.showImages ?? false;
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
@@ -68,6 +71,17 @@ class _ListEditorState extends State<ListEditor> {
         from: _old?.audience, to: _audience, name: name)) {
       return false;
     }
+    if (_old != null &&
+        _old.audience != _audience &&
+        !await state.hasImages(_old)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Einige Bilder dieser Liste fehlen noch auf diesem '
+                'Gerät und gingen beim Umstellen verloren. Bitte starte die '
+                'App neu, wenn sie online ist, oder entferne die Bilder.')));
+      }
+      return false;
+    }
     final list = PlannerList(
       id: _old?.id ?? newListId(_audience),
       sort: _old?.sort ?? newSort(),
@@ -76,6 +90,7 @@ class _ListEditorState extends State<ListEditor> {
       categoryId: _category,
       personId: _person,
       offers: _offers,
+      showImages: _showImages,
     );
     late String id;
     // Der neue Name einer Liste, die andere nicht mehr sehen sollen, geht so
@@ -185,6 +200,13 @@ class _ListEditorState extends State<ListEditor> {
             if (v && _icon == 'list') _icon = 'offer';
           }),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Bilder in der Liste zeigen'),
+          subtitle: const Text('Sonst erst beim Öffnen eines Eintrags'),
+          value: _showImages,
+          onChanged: (v) => setState(() => _showImages = v),
+        ),
         const Text('Icon'),
         IconPicker(
             value: _icon, onChanged: (v) => setState(() => _icon = v)),
@@ -293,6 +315,9 @@ class _ItemEditorState extends State<ItemEditor> {
   late ItemPause? _pause =
       _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
+  final _added = PickedImages();
+  final _removed = <String>{};
+  bool _loadingImages = false;
   String? _textError;
   String? _priceError;
 
@@ -314,8 +339,15 @@ class _ItemEditorState extends State<ItemEditor> {
           : null;
     });
     if (_textError != null || _priceError != null) return false;
+    if (_loadingImages) {
+      showImagesLoading(context);
+      return false;
+    }
     final store = _store.text.trim();
-    await context.read<AppState>().update((d) {
+    final images = NewItemImage.all(_added.jpegs);
+    await context.read<AppState>().update(images: {
+      for (final i in images) ...i.contents,
+    }, (d) {
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
       final toggled = now != null && now.done != _old.done;
@@ -341,6 +373,11 @@ class _ItemEditorState extends State<ItemEditor> {
         validUntil: _validUntil,
       ));
       if (missed) d.pause(now.next, _pause!.until);
+      d.table(Kind.image).removeWhere(
+          (_, p) => _removed.contains((p as ItemImagePart).imageId));
+      for (final i in images) {
+        i.addTo(d, _old);
+      }
     });
     return true;
   }
@@ -348,6 +385,17 @@ class _ItemEditorState extends State<ItemEditor> {
   Future<bool> _delete() async {
     await context.read<AppState>().delete(_old);
     return true;
+  }
+
+  Future<void> _pickImages() async {
+    final jpegs = await pickItemImages(context, () {
+      if (mounted) setState(() => _loadingImages = true);
+    });
+    if (!mounted) return;
+    setState(() {
+      _loadingImages = false;
+      _added.add(jpegs);
+    });
   }
 
   Future<void> _pickDue() async {
@@ -527,6 +575,18 @@ class _ItemEditorState extends State<ItemEditor> {
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Notiz'),
+          ),
+          const Text('Bilder'),
+          ItemImagesField(
+            images: [
+              for (final i in context.watch<AppState>().data.imagesOf(_old))
+                if (!_removed.contains(i.id)) i,
+            ],
+            added: _added.previews,
+            loading: _loadingImages,
+            onAdd: _pickImages,
+            onRemove: (i) => setState(() => _removed.add(i.id)),
+            onRemoveAdded: (i) => setState(() => _added.remove(i)),
           ),
         ],
       );

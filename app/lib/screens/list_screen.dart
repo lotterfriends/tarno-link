@@ -4,12 +4,14 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../item_images.dart';
 import '../item_repeat.dart';
 import '../models.dart';
 import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/item_images.dart';
 import '../widgets/repeat_picker.dart';
 import 'list_editors.dart';
 
@@ -41,9 +43,11 @@ class _ListScreenState extends State<ListScreen> {
   final _focus = FocusNode();
   String? _store;
 
-  /// Termin und Wiederholung für den nächsten neuen Eintrag.
+  /// Termin, Wiederholung und Bilder für den nächsten neuen Eintrag.
   DateTime? _due;
   ItemRepeat? _repeat;
+  final _images = PickedImages();
+  bool _loadingImages = false;
 
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
@@ -67,6 +71,9 @@ class _ListScreenState extends State<ListScreen> {
     final text = suggestion ?? _text.text.trim();
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
+    if (_loadingImages) return showImagesLoading(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final (due, repeat, jpegs) = (_due, _repeat, _images.jpegs);
     _text.clear();
     final item = ListItem(
       id: newId(),
@@ -77,15 +84,52 @@ class _ListScreenState extends State<ListScreen> {
       due: _due,
       repeat: _repeat,
     );
-    setState(() => _due = _repeat = null);
+    final images = NewItemImage.all(_images.jpegs);
+    setState(() {
+      _due = _repeat = null;
+      _images.clear();
+    });
     final key = PastItem.keyOf(text);
-    await context.read<AppState>().update((d) {
-      // Doppelt getippt, bevor der Vorschlag verschwunden ist.
-      if (suggestion != null &&
-          d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
-        return;
-      }
-      d.put(item);
+    try {
+      await context.read<AppState>().update(images: {
+        for (final i in images) ...i.contents,
+      }, (d) {
+        // Doppelt getippt, bevor der Vorschlag verschwunden ist.
+        if (suggestion != null &&
+            d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+          return;
+        }
+        d.put(item);
+        for (final i in images) {
+          i.addTo(d, item);
+        }
+      });
+    } catch (e) {
+      debugPrint('Eintrag nicht gespeichert: $e');
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Das hat nicht geklappt. Ist der Speicher voll?')));
+      // Zurück in die Eingabe, außer dort steht schon etwas Neues.
+      if (!mounted || _text.text.isNotEmpty) return;
+      _text.text = text;
+      setState(() {
+        _due = due;
+        _repeat = repeat;
+        _images
+          ..clear()
+          ..add(jpegs);
+      });
+    }
+  }
+
+  Future<void> _pickImages() async {
+    if (_loadingImages) return;
+    final jpegs = await pickItemImages(context, () {
+      if (mounted) setState(() => _loadingImages = true);
+    });
+    if (!mounted) return;
+    setState(() {
+      _loadingImages = false;
+      _images.add(jpegs);
     });
   }
 
@@ -140,7 +184,11 @@ class _ListScreenState extends State<ListScreen> {
     if (items.isEmpty) return;
     final state = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
-    await state.update((d) => items.forEach(d.delete));
+    late Map<ListItem, List<ItemImagePart>> images;
+    await state.update((d) {
+      images = {for (final i in items) i: d.imagePartsOf(i)};
+      items.forEach(d.delete);
+    });
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -149,7 +197,8 @@ class _ListScreenState extends State<ListScreen> {
             : '${items.length} Einträge gelöscht'),
         action: SnackBarAction(
           label: 'Rückgängig',
-          onPressed: () => state.update((d) => items.forEach(d.restore)),
+          onPressed: () => state.update(
+              (d) => images.forEach((item, parts) => d.restore(item, parts))),
         ),
       ));
   }
@@ -187,6 +236,7 @@ class _ListScreenState extends State<ListScreen> {
     final scheme = Theme.of(context).colorScheme;
     final expired = item.expiredOn(today());
     final paused = item.pausedOn(today());
+    final images = state.data.imagesOf(item);
     final overdue = item.overdueOn(today());
     final details = <(IconData?, String, bool)>[
       if (item.doneAt != null) (null, formatChecked(item, state.data), false),
@@ -205,6 +255,12 @@ class _ListScreenState extends State<ListScreen> {
               ? 'abgelaufen'
               : 'gültig bis ${formatDateShort(item.validUntil!)}',
           expired
+        ),
+      if (images.isNotEmpty && !list.showImages)
+        (
+          Icons.image_outlined,
+          images.length == 1 ? '1 Bild' : '${images.length} Bilder',
+          false
         ),
       if (item.note.isNotEmpty) (null, item.note, false),
     ];
@@ -238,31 +294,42 @@ class _ListScreenState extends State<ListScreen> {
                   ? TextStyle(color: scheme.onSurfaceVariant)
                   : null,
         ),
-        subtitle: details.isEmpty
+        subtitle: details.isEmpty && !(list.showImages && images.isNotEmpty)
             ? null
-            : Text.rich(
-                TextSpan(children: [
-                  for (final (i, (icon, text, red)) in details.indexed) ...[
-                    if (i > 0) const TextSpan(text: ' · '),
-                    if (icon != null)
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Icon(icon,
-                              size: 14,
-                              color: red
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant),
-                        ),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (details.isNotEmpty)
+                    Text.rich(
+                        TextSpan(children: [
+                          for (final (i, (icon, text, red)) in details.indexed) ...[
+                            if (i > 0) const TextSpan(text: ' · '),
+                            if (icon != null)
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Icon(icon,
+                                      size: 14,
+                                      color: red
+                                          ? scheme.error
+                                          : scheme.onSurfaceVariant),
+                                ),
+                              ),
+                            TextSpan(
+                                text: text,
+                                style: red ? TextStyle(color: scheme.error) : null),
+                          ],
+                        ]),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    TextSpan(
-                        text: text,
-                        style: red ? TextStyle(color: scheme.error) : null),
-                  ],
-                ]),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                  if (list.showImages && images.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: ItemImagesRow(images, title: item.text),
+                    ),
+                ],
               ),
         trailing: item.price == null
             ? null
@@ -407,6 +474,22 @@ class _ListScreenState extends State<ListScreen> {
                           ? null
                           : () => setState(() => _repeat = null),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  InputChip(
+                    avatar: const Icon(Icons.add_photo_alternate_outlined),
+                    label: Text(_loadingImages
+                        ? 'Lädt …'
+                        : switch (_images.length) {
+                            0 => 'Bild',
+                            1 => '1 Bild',
+                            final n => '$n Bilder',
+                          }),
+                    onPressed: _pickImages,
+                    deleteButtonTooltipMessage: 'Bilder entfernen',
+                    onDeleted: _images.isEmpty
+                        ? null
+                        : () => setState(_images.clear),
                   ),
                 ],
               ),
