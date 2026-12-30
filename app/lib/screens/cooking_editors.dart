@@ -470,7 +470,8 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   static PlannerList? _default(List<PlannerList> all) {
     final lists = all.where((l) => l.audience == Audience.family).toList();
     bool shopping(PlannerList l) =>
-        const {'basket', 'cart', 'bag', 'store'}.contains(l.icon);
+        const {'basket', 'cart', 'bag', 'store', '🛒', '🛍️', '🏪'}
+            .contains(l.icon);
     return lists.where((l) => l.id == _lastList).firstOrNull ??
         lists.where(shopping).firstOrNull ??
         (lists.length == 1 ? lists.single : null);

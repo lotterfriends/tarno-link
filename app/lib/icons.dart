@@ -97,14 +97,21 @@ class ListIcon extends StatelessWidget {
     final box = size ?? IconTheme.of(context).size ?? 24;
     return SizedBox.square(
       dimension: box,
-      child: FittedBox(
-        child: Text(name,
-            textScaler: TextScaler.noScaling,
-            style: TextStyle(
-                fontSize: box,
-                height: 1.2,
-                // Durchscheinende Schrift ließe auch das Emoji verblassen.
-                color: Theme.of(context).colorScheme.onSurface)),
+      // Bleibt auch dort klein, wo die Umgebung mehr Platz vorgibt, etwa als
+      // prefixIcon eines Textfelds.
+      child: Center(
+        child: SizedBox.square(
+          dimension: box,
+          child: FittedBox(
+            child: Text(name,
+                textScaler: TextScaler.noScaling,
+                style: TextStyle(
+                    fontSize: box,
+                    height: 1.2,
+                    // Durchscheinende Schrift ließe auch das Emoji verblassen.
+                    color: Theme.of(context).colorScheme.onSurface)),
+          ),
+        ),
       ),
     );
   }
