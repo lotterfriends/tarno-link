@@ -362,6 +362,25 @@ void main() {
     expect(find.byIcon(Icons.lock_outline), findsNothing);
   });
 
+  testWidgets('Der Hinweis nach dem Löschen verschwindet von selbst',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Einkauf'));
+    await state.put(const ListItem(
+        id: 'i', sort: 1, listId: 'l', text: 'Milch', done: true));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alle löschen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rückgängig'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Rückgängig'), findsNothing);
+  });
+
   testWidgets('Bilder am Eintrag: Vorschau, groß ansehen, entfernen',
       (tester) async {
     init();
