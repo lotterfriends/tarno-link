@@ -59,7 +59,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` |
 | `l` | Liste | `name`, `icon`, `category?`, `child?`, `offers?` (Angebotsliste) |
-| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
+| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child`, `title`, `text` |
 | `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos |
@@ -72,5 +72,7 @@ Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms)
 **Zeiten** sind Ortszeiten ohne Zeitzone: `yyyy-MM-ddTHH:mm`, ganztägig `yyyy-MM-dd`. Das Ende eines ganztägigen Termins ist sein letzter Tag. Fällt eine monatliche oder jährliche Wiederholung auf einen Tag, den es nicht gibt, gilt der letzte Tag des Monats.
 
 **Wiederholte Listeneinträge** haben `due` und `repeat` mit `unit` (`day`, `week`, `month`, `year`), `every` (alle N, 1 bis 99), bei Wochen `days` (1 = Montag bis 7 = Sonntag) und bei Monaten und Jahren `day` (Tag des Monats). Wer einen abhakt, entfernt daran `repeat`, legt den nächsten Eintrag an und trägt dessen ID in `next` ein. Der nächste entsteht mit `repeat`, neuem `due` und ohne `until`. Neues `due` ist der erste Termin nach dem bisherigen, der nicht vor dem heutigen Tag liegt. Die IDs sind `<id>`, `<id>~1`, `<id>~2` usw.: So legen zwei Geräte, die denselben Eintrag ohne Netz abhaken, auch denselben nächsten an. Ist der nächste schon da und offen, bleibt er; ist er schon abgehakt, zählt die nächste freie Nummer. Ein so angelegter Eintrag wird zuerst mit Zeitstempel 0 gesendet, damit er keinen überschreibt, den ein anderes Gerät schon abgehakt hat. Wer wieder aufhakt, entfernt `next`; ist der Eintrag dahinter noch offen und unverändert, löscht er ihn und übernimmt dessen `repeat`.
+
+**Pausiert** ist ein wiederholter Eintrag, solange `pause` kein `until` hat oder `until` nach heute liegt. `from` ist der Tag von `due` beim Pausieren. Mit `until` steht `due` schon während der Pause auf dem ersten Termin ab diesem Tag; danach geht es weiter, ohne dass jemand den Eintrag ändert, `pause` bleibt dann bedeutungslos stehen. Wer von Hand fortsetzt, entfernt `pause` und setzt `due` auf den ersten Termin ab heute, gezählt von `from`. Beim Abhaken entfällt `pause`.
 
 **Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge und früheren Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.

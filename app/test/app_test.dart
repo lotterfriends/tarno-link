@@ -160,6 +160,46 @@ void main() {
         isTrue);
   });
 
+  testWidgets('Wiederholung pausieren und fortsetzen', (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll',
+        due: today(),
+        repeat: ItemRepeat(RepeatUnit.day)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    for (final withDate in [true, false]) {
+      await tester.tap(find.text('Müll'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(
+          withDate ? 'Bis zu einem Datum' : 'Bis ich sie fortsetze'));
+      await tester.pumpAndSettle();
+      if (withDate) {
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+      expect(state.data.items.single.due,
+          withDate ? addDays(today(), 1) : today());
+      expect(find.byType(Checkbox), findsNothing);
+      await tester.tap(find.byTooltip('Müll fortsetzen'));
+      await tester.pumpAndSettle();
+      expect(state.data.items.single.pause, isNull);
+      expect(state.data.items.single.due, today());
+      expect(find.byType(Checkbox), findsOneWidget);
+    }
+  });
+
   testWidgets('Persönliche Liste: Schloss, erst nach Rückfrage für alle',
       (tester) async {
     init();

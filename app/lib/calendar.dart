@@ -148,7 +148,9 @@ List<CalendarEntry> entriesBetween(AppData data, DateTime from, DateTime to,
   final out = <CalendarEntry>[
     for (final e in data.events) ...occurrences(e, from, to),
     for (final i in data.items)
+      // Ohne Enddatum pausiert: Es steht kein nächster Termin fest.
       if (i.due != null &&
+          (i.pause == null || i.pause!.until != null) &&
           !dayOf(i.due!).isBefore(from) &&
           !dayOf(i.due!).isAfter(to))
         if (data.list(i.listId) case final list?) CalendarEntry.item(i, list),
