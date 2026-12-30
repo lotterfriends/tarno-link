@@ -302,10 +302,10 @@ class _RoleDialogState extends State<_RoleDialog> {
                       'Sieht keine Listen und Tagebücher nur für Eltern.'),
               if (_role == Role.child) ...[
                 const SizedBox(height: 16),
-                ChildDropdown(
+                PersonDropdown(
                   label: 'Gehört zu',
                   none: 'Keinem angelegten Kind',
-                  kids: widget.kids,
+                  people: widget.kids,
                   value: _childId,
                   onChanged: (v) => _childId = v,
                 ),

@@ -116,10 +116,10 @@ Color personColor(BuildContext context, AppData data, Person person) =>
     paletteColor(context, personColorIndex(data, person));
 
 /// Farbe eines Kalendereintrags: die des ersten Kindes, sonst des ersten
-/// Elternteils, sonst die der App.
+/// Beteiligten, sonst die der App.
 Color entryColor(BuildContext context, CalendarEntry e, AppData data) {
-  final person =
-      e.children(data).firstOrNull ?? e.parents(data).firstOrNull;
+  final people = e.people(data);
+  final person = people.whereType<Child>().firstOrNull ?? people.firstOrNull;
   return person == null
       ? Theme.of(context).colorScheme.primary
       : personColor(context, data, person);

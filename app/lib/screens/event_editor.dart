@@ -41,7 +41,10 @@ class _EventEditorState extends State<EventEditor> {
   late DateTime? _until = _old?.repeatUntil;
   late Set<String> _people = _old == null
       ? {?widget.personId}
-      : {..._old.childIds, ..._old.parentIds};
+      : {
+          for (final id in [..._old.childIds, ..._old.parentIds])
+            context.read<AppState>().data.person(id)?.id ?? id,
+        };
   String? _titleError;
 
   /// Nächste volle Stunde am gewünschten Tag.
@@ -202,7 +205,7 @@ class _EventEditorState extends State<EventEditor> {
     // Wer schon eingetragen ist, bleibt wählbar, auch ohne Konto.
     final people = {
       ...data.people,
-      for (final id in _old?.parentIds ?? const <String>[]) ?data.member(id),
+      for (final id in _old?.parentIds ?? const <String>[]) ?data.person(id),
     }.toList();
     return EditorFrame(
       title: _old == null ? 'Neuer Termin' : 'Termin',

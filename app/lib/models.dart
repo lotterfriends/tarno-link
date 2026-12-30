@@ -441,7 +441,7 @@ class CalendarEvent extends Entity {
   final DateTime end;
   final bool allDay;
 
-  /// Beteiligte Kinder und Elternteile (IDs der [Member]); beides leer =
+  /// Beteiligte Kinder und Konten (IDs der [Member]); beides leer =
   /// Termin der ganzen Familie.
   final List<String> childIds;
   final List<String> parentIds;
@@ -1039,22 +1039,35 @@ class AppData {
   List<Member> get parents => members.where((m) => m.isParent).toList();
 
   /// Alle, denen sich Termine, Listen, Notizen und Tagebücher zuordnen lassen:
-  /// Eltern, Kinder und wer kein Elternteil mehr ist, aber noch Listen, Notizen
-  /// oder Tagebücher hat. Die wären sonst nirgends mehr zu finden.
+  /// Eltern, Kinder und jedes weitere Konto, das zu keinem Kind gehört.
+  /// Entfernte Konten nur, solange sie davon noch etwas haben: Es wäre sonst
+  /// nirgends mehr zu finden.
   List<Person> get people {
     final owners = {
       for (final l in lists) l.personId,
       for (final n in notes) n.personId,
       for (final d in diaries) d.personId,
     };
+    final others =
+        members.where((m) => !m.isParent && child(m.childId) == null).toList();
     return [
       ...parents,
       ...children,
-      ...members.where((m) => !m.isParent && owners.contains(m.id)),
+      ...others.where((m) => !m.removed),
+      ...others.where((m) => m.removed && owners.contains(m.id)),
     ];
   }
 
-  Person? person(String? id) => child(id) ?? member(id);
+  /// Die Person mit der ID [id]. Gehört ein Konto zu einem Kind, ist es das
+  /// Kind: Was vor dem Verknüpfen dem Konto zugeordnet war, steht so bei ihm.
+  Person? person(String? id) {
+    final m = member(id);
+    return child(m?.childId) ?? child(id) ?? m;
+  }
+
+  /// Konten, die zum Kind [childId] gehören.
+  List<Member> accountsOf(String childId) =>
+      members.where((m) => !m.removed && m.childId == childId).toList();
 
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
@@ -1075,13 +1088,13 @@ class AppData {
       lists.where((l) => person(l.personId)?.id == personId).toList();
 
   List<Note> notesOf(String personId) =>
-      notes.where((n) => n.personId == personId).toList();
+      notes.where((n) => person(n.personId)?.id == personId).toList();
 
   List<Diary> get diaries => _sorted(Kind.diary);
   Diary? diary(String? id) => table(Kind.diary)[id] as Diary?;
 
   List<Diary> diariesOf(String personId) =>
-      diaries.where((d) => d.personId == personId).toList();
+      diaries.where((d) => person(d.personId)?.id == personId).toList();
 
   /// Tagebücher von Personen, die es nicht mehr gibt: Wer ein Kind löscht,
   /// kennt die persönlichen Tagebücher der anderen nicht.
@@ -1255,7 +1268,7 @@ class AppData {
           delete(l);
         }
         table(Kind.note).removeWhere((_, n) => (n as Note).personId == e.id);
-        diariesOf(e.id).forEach(delete);
+        diaries.where((d) => d.personId == e.id).forEach(delete);
         for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
           final rest = ev.childIds.where((c) => c != e.id).toList();
           // Nicht zum Familientermin machen, was nur dieses Kind betraf.

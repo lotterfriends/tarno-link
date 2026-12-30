@@ -69,8 +69,10 @@ class FamilyScreen extends StatelessWidget {
           children: [
             for (final (title, group) in [
               ('Eltern', people.where((p) => p is Member && p.isParent)),
-              ('Kinder', people.whereType<Child>()),
-              ('Weitere', people.where((p) => p is Member && !p.isParent)),
+              ('Kinder', people
+                  .where((p) => p is Child || p is Member && p.childRole && !p.removed)),
+              ('Weitere', people.where((p) =>
+                  p is Member && !p.isParent && (!p.childRole || p.removed))),
             ])
               if (group.isNotEmpty) ...[
                 SectionTitle(title),
@@ -130,11 +132,27 @@ class PersonScreen extends StatelessWidget {
 
   final String personId;
 
+  /// Welches Konto zu [person] gehört; `null` = ohne Anmeldung unbekannt.
+  static String? _account(AppState state, Person person) {
+    final me = state.sync.account?.id;
+    if (me == null) return null;
+    final accounts = switch (person) {
+      Member() => [person],
+      Child() => state.data.accountsOf(person.id),
+    };
+    if (accounts.isEmpty) return 'Kein Konto';
+    if (accounts.any((m) => m.id == me)) return 'Dein Konto';
+    if (person is Member) {
+      return person.removed ? 'Konto entfernt' : 'Mit eigenem Konto';
+    }
+    return 'Verknüpft mit Konto ${accounts.map((m) => m.name).join(', ')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
-    final person = data.person(personId);
+    final person = data.person(this.personId);
     if (person == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -144,6 +162,9 @@ class PersonScreen extends StatelessWidget {
                 text: 'Diese Person wurde gelöscht.')),
       );
     }
+    // Wird ein Konto mit einem Kind verknüpft, zeigt die Seite das Kind.
+    final personId = person.id;
+    final account = _account(state, person);
     final entries = upcoming(data, personId);
     final notes = data.notesOf(personId);
     final diaries = data.diariesOf(personId);
@@ -180,6 +201,11 @@ class PersonScreen extends StatelessWidget {
             Text(person.name,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium),
+            if (account != null)
+              Text(account,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
             SectionTitle('Termine',
                 trailing:
                     add('Termin anlegen', EventEditor(personId: personId))),

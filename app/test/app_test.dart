@@ -316,7 +316,9 @@ void main() {
     await tester.tap(find.byTooltip('Neuer Termin'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(FilterChip, 'Ben'), findsOneWidget);
-    for (final other in ['Mias Konto', 'Oskar', 'Weg']) {
+    // Konten ohne Kind stehen von selbst zur Wahl, auch Kinderkonten.
+    expect(find.widgetWithText(FilterChip, 'Oskar'), findsOneWidget);
+    for (final other in ['Mias Konto', 'Weg']) {
       expect(find.text(other), findsNothing);
     }
     await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Zahnarzt');
@@ -327,7 +329,7 @@ void main() {
     expect(state.data.events.single.parentIds, ['a']);
     expect(state.data.events.single.childIds, ['k']);
     expect(find.byTooltip('Anna'), findsOneWidget);
-    for (final (chip, shown) in [('Ben', 0), ('Mia', 1), ('Familie', 0)]) {
+    for (final (chip, shown) in [('Familie', 0), ('Ben', 0), ('Mia', 1)]) {
       await tester.ensureVisible(find.widgetWithText(ChoiceChip, chip));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, chip));
