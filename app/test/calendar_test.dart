@@ -165,7 +165,6 @@ void main() {
     expect(overdueEntries(d, day), isEmpty);
     expect(entriesBetween(d, parseWall('2027-01-01'), day), isEmpty);
     d.setDone('i', true, at: day);
-    expect(d.applyGuestCheck('l', GuestCheck('i', true, 'Oma'), day), isFalse);
     expect(d.items.single.done, isFalse);
     expect(d.items.single.asPoint.toJson(),
         {'id': 'i', 'sort': 1, 'list': 'l', 'text': 'Zoo'});

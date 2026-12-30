@@ -191,8 +191,8 @@ class _SearchScreenState extends State<SearchScreen> {
     return _card(ListTile(
       key: ValueKey(item.id),
       contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-      leading: list.memo && !item.done
-          ? const PointMark()
+      leading: list.memo
+          ? PointMark(done: item.done)
           : shown.pausedOn(today())
               ? ResumeButton(item)
               : DoneCheckbox(

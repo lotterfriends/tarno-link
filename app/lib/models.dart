@@ -1474,13 +1474,14 @@ class AppData {
   /// Wiederholt er sich, entsteht beim Abhaken der nächste mit neuem Termin.
   /// Beim Aufhaken verschwindet dieser wieder und gibt die Wiederholung
   /// zurück, solange er offen und unverändert ist. In einer Merkliste lässt
-  /// sich nichts abhaken.
+  /// sich nichts abhaken. Ausnahme sind Vermerke von Besuchern: Der Server
+  /// nimmt sie nur an, solange er von der Umstellung nichts weiß.
   void setDone(String id, bool done,
       {String? by, String? guest, required DateTime at}) {
     final item = _item(id);
     // Gelöscht oder schon auf einem anderen Gerät abgehakt.
     if (item == null || item.done == done) return;
-    if (done && _inMemo(item)) return;
+    if (done && guest == null && _inMemo(item)) return;
     final changed = item.withDone(done, by: by, guest: guest, at: at);
     if (!done) {
       final next = _item(item.next);
@@ -1509,10 +1510,7 @@ class AppData {
   /// sich etwas geändert hat.
   bool applyGuestCheck(String listId, GuestCheck check, DateTime at) {
     final item = _item(check.itemId);
-    if (item == null ||
-        item.listId != listId ||
-        item.done == check.done ||
-        _inMemo(item)) {
+    if (item == null || item.listId != listId || item.done == check.done) {
       return false;
     }
     if (!check.done && item.guest == null) return false;

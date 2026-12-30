@@ -451,8 +451,12 @@ class _ItemEditorState extends State<ItemEditor> {
   PlannerList? _target(AppData data) {
     if (widget.list != null) return widget.list;
     final lists = data.taskLists;
-    return lists.where((l) => l.id == _chosen).firstOrNull ??
-        lists.where((l) => l.id == _lastList).firstOrNull ??
+    // Gibt es die gewählte nicht mehr, nicht still eine andere nehmen: Die
+    // sehen womöglich mehr Leute.
+    if (_chosen != null) {
+      return lists.where((l) => l.id == _chosen).firstOrNull;
+    }
+    return lists.where((l) => l.id == _lastList).firstOrNull ??
         (lists.length == 1 ? lists.single : null);
   }
 
@@ -466,16 +470,20 @@ class _ItemEditorState extends State<ItemEditor> {
   /// wird, und gehen auch in eine Liste, die andere sehen.
   Future<void> _copyImages(ListItem point) async {
     final state = context.read<AppState>();
-    final images = state.data.imagesOf(point);
-    if (images.isEmpty) return;
+    final ids = {for (final p in state.data.imagePartsOf(point)) p.imageId};
+    if (ids.isEmpty) return;
     _loadingImages = true;
+    // Auch, wenn noch gar kein Bild vollständig ist: Der Hinweis braucht das
+    // fertige Formular.
+    await Future<void>.value();
+    final images = state.data.imagesOf(point);
     final jpegs = [for (final i in images) await state.loadImage(i)];
     if (!mounted) return;
     setState(() {
       _loadingImages = false;
       _added.add([for (final j in jpegs.nonNulls) base64Encode(j)]);
     });
-    if (jpegs.contains(null)) {
+    if (images.length < ids.length || jpegs.contains(null)) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Einige Bilder des Punktes fehlen noch auf diesem '
               'Gerät und sind nicht dabei.')));
@@ -516,9 +524,13 @@ class _ItemEditorState extends State<ItemEditor> {
     }
     final store = offer ? _store.text.trim() : '';
     final images = NewItemImage.all(_added.jpegs);
+    var gone = false;
     await state.update(images: {
       for (final i in images) ...i.contents,
     }, (d) {
+      // Gerade woanders gelöscht, umgezogen oder zur Merkliste geworden.
+      gone = isNew && !d.taskLists.any((l) => l.id == target.id);
+      if (gone) return;
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
       final toggled = now != null && now.done != _old.done;
@@ -553,6 +565,13 @@ class _ItemEditorState extends State<ItemEditor> {
         i.addTo(d, item);
       }
     });
+    if (gone) {
+      if (mounted) setState(() => _listMissing = true);
+      messenger.showSnackBar(SnackBar(
+          content: Text('„${target.name}“ gibt es so nicht mehr. '
+              'Bitte wähle eine andere Liste.')));
+      return false;
+    }
     if (isNew) {
       _lastList = target.id;
       messenger

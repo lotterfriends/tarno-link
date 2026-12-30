@@ -98,8 +98,9 @@ class _ListScreenState extends State<ListScreen> {
       listId: list.id,
       text: text,
       store: list.offers ? _store : null,
-      due: _due,
-      repeat: _repeat,
+      // Gewählt, bevor die Liste zur Merkliste wurde.
+      due: list.memo ? null : _due,
+      repeat: list.memo ? null : _repeat,
       links: _links,
     );
     final images = NewItemImage.all(_images.jpegs);
@@ -286,8 +287,8 @@ class _ListScreenState extends State<ListScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
-        leading: point
-            ? const PointMark()
+        leading: list.memo
+            ? PointMark(done: item.done)
             : shown.pausedOn(today())
                 ? ResumeButton(item)
                 : DoneCheckbox(

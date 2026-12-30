@@ -158,8 +158,8 @@ class _SharedListScreenState extends State<SharedListScreen>
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
         child: ListTile(
-          leading: memo && !item.done
-              ? const PointMark()
+          leading: memo
+              ? PointMark(done: item.done)
               : SizedBox.square(
                   dimension: mayCheck ? kMinInteractiveDimension : null,
                   child: checkbox

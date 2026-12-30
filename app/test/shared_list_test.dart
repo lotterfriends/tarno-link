@@ -117,6 +117,10 @@ void main() {
     expect(shared.list.memo, isTrue);
     expect(shared.check, isFalse);
     expect(shared.items.last.due, isNull);
+    // Was der Server vor der Umstellung annahm, geht nicht verloren.
+    expect(
+        d.applyGuestCheck('l', GuestCheck('a', true, 'Oma'), DateTime.now()),
+        isTrue);
   });
 
   test('Name eines Besuchers: einzeilig, begrenzt, nicht leer', () {

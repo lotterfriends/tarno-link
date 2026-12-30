@@ -491,6 +491,21 @@ void main() {
     await tester.tap(find.text('Erstellen'));
     await tester.pumpAndSettle();
 
+    // Verschwindet die gewählte Liste, landet nichts still in einer anderen.
+    await openTask();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Haushalt'));
+    await tester.pumpAndSettle();
+    final chosen = state.data.list('h')!;
+    await state.put(
+        const PlannerList(id: 'h', sort: 2, name: 'Haushalt', memo: true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Erstellen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte eine Liste wählen'), findsOneWidget);
+    await state.put(chosen);
+    await tester.tap(find.byTooltip('Abbrechen'));
+    await tester.pumpAndSettle();
+
     final first = state.data.itemsOf('h').single;
     final second = state.data.itemsOf('b').single;
     expect(first.text, 'Regal ausmessen');
@@ -503,6 +518,12 @@ void main() {
     expect(state.data.itemsOf('m').single.toJson(), point.toJson());
     // Die Bilder gehören der Aufgabe, nicht dem Punkt.
     await state.delete(point);
+    // Früher Erledigtes steht fest.
+    await state.put(const ListItem(
+        id: 'x', sort: 9, listId: 'm', text: 'Alt', done: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(DoneCheckbox), findsNothing);
+    expect(find.bySemanticsLabel('Erledigt'), findsWidgets);
     expect(
         await state.loadImage(state.data.imagesOf(first).single), isNotNull);
   });

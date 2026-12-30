@@ -173,15 +173,20 @@ class DoneCheckbox extends StatelessWidget {
       );
 }
 
-/// Steht in Merklisten anstelle des Hakens, genauso breit.
+/// Steht in Merklisten anstelle des Hakens, genauso breit. [done]: abgehakt,
+/// bevor die Liste zur Merkliste wurde.
 class PointMark extends StatelessWidget {
-  const PointMark({super.key});
+  const PointMark({super.key, this.done = false});
+
+  final bool done;
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
         dimension: kMinInteractiveDimension,
-        child: Icon(Icons.circle,
-            size: 8, color: Theme.of(context).colorScheme.primary),
+        child: Icon(done ? Icons.check_circle : Icons.circle,
+            size: done ? null : 8,
+            semanticLabel: done ? 'Erledigt' : null,
+            color: Theme.of(context).colorScheme.primary),
       );
 }
 

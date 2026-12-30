@@ -518,7 +518,9 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
       data.taskLists.where((l) => !l.offers).toList();
 
   PlannerList? _target(AppData data) =>
-      data.list(_chosen) ?? _default(_lists(data));
+      _chosen == null
+          ? _default(_lists(data))
+          : _lists(data).where((l) => l.id == _chosen).firstOrNull;
 
   Future<bool> _save() async {
     final state = context.read<AppState>();
