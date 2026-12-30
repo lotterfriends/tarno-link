@@ -58,6 +58,17 @@ export interface Invite {
   expiresAt: number;
 }
 
+/**
+ * Persönlicher Bereich eines Kontos: ein eigener Vault für alles, was die
+ * übrige Familie nicht sehen soll. Nur dieses Konto kommt an ihn heran.
+ */
+export interface Personal {
+  /** Gehashte Vault-ID. */
+  vault: Buffer;
+  /** Sein Sync-Code, verschlüsselt mit dem der Familie. */
+  box: string;
+}
+
 export type CreateResult = 'ok' | 'userTaken' | 'inviteInvalid' | 'vaultTaken';
 
 export interface AccountStore {
@@ -98,6 +109,14 @@ export interface AccountStore {
   addInvite(invite: Invite): Promise<void>;
   /** `null`, wenn es sie nicht gibt oder sie abgelaufen ist. */
   invite(id: Buffer): Promise<Invite | null>;
+  personal(accountId: string): Promise<Personal | null>;
+  /**
+   * Legt den persönlichen Bereich an. Hat das Konto schon einen, bleibt er und
+   * wird geliefert. `null`, wenn der Vault einem anderen Konto gehört.
+   */
+  addPersonal(accountId: string, personal: Personal): Promise<Personal | null>;
+  /** Konto, dessen persönlicher Bereich [vault] ist. */
+  personalOwner(vault: Buffer): Promise<string | null>;
 }
 
 // ---------------------------------------------------------------------------
@@ -107,6 +126,7 @@ export class MemoryAccounts implements AccountStore {
   private readonly sessions = new Map<string, string>();
   private readonly keys = new Map<string, Passkey>();
   private readonly invites = new Map<string, Invite>();
+  private readonly personals = new Map<string, Personal>();
   private readonly touchVault: (vault: Buffer) => Promise<void>;
 
   /** [touchVault] legt den Vault an, falls er fehlt. */
@@ -202,6 +222,7 @@ export class MemoryAccounts implements AccountStore {
 
   private drop(id: string) {
     this.accounts.delete(id);
+    this.personals.delete(id);
     this.endSessions(id);
     for (const [k, key] of this.keys) if (key.account === id) this.keys.delete(k);
   }
@@ -225,6 +246,23 @@ export class MemoryAccounts implements AccountStore {
   async invite(id: Buffer) {
     const i = this.invites.get(id.toString('hex'));
     return i && i.expiresAt > Date.now() ? i : null;
+  }
+
+  async personal(accountId: string) {
+    return this.personals.get(accountId) ?? null;
+  }
+
+  async addPersonal(accountId: string, personal: Personal) {
+    const old = this.personals.get(accountId);
+    if (old) return old;
+    if (await this.personalOwner(personal.vault)) return null;
+    this.personals.set(accountId, personal);
+    return personal;
+  }
+
+  async personalOwner(vault: Buffer) {
+    for (const [id, p] of this.personals) if (p.vault.equals(vault)) return id;
+    return null;
   }
 
   /** Alles, was zu [vault] gehört (beim Ablauf des Vaults). */
@@ -294,6 +332,17 @@ export const accountTables = (d: Dialect): Table[] => [
       'FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE',
     ],
     indexes: { by_vault: 'vault' },
+  },
+  {
+    // `vault` ohne Fremdschlüssel: Läuft der Vault ab, bleibt der Sync-Code, und
+    // die Geräte laden ihre Daten neu hoch.
+    name: 'personal_vaults',
+    columns: [
+      `account ${d.ascii(16)} NOT NULL PRIMARY KEY`,
+      `vault ${d.bytes(32)} NOT NULL UNIQUE`,
+      `box ${d.ascii(512)} NOT NULL`,
+      'FOREIGN KEY (account) REFERENCES accounts (id) ON DELETE CASCADE',
+    ],
   },
 ];
 
@@ -511,6 +560,30 @@ export class SqlAccounts implements AccountStore {
       ? { id: r['id'], vault: r['vault'], role: r['role'], box: r['box'], expiresAt: Number(r['expires_at']) }
       : null;
   }
+
+  async personal(accountId: string): Promise<Personal | null> {
+    const { rows } = await this.sql.query('SELECT vault, box FROM personal_vaults WHERE account = ?', [accountId]);
+    return rows[0] ? { vault: rows[0]['vault'], box: rows[0]['box'] } : null;
+  }
+
+  async addPersonal(accountId: string, { vault, box }: Personal) {
+    try {
+      await this.sql.query('INSERT INTO personal_vaults (account, vault, box) VALUES (?, ?, ?)', [
+        accountId,
+        vault,
+        box,
+      ]);
+    } catch (e) {
+      // Ein anderes Gerät war schneller, oder der Vault ist vergeben.
+      if (!this.sql.isDuplicate(e)) throw e;
+    }
+    return this.personal(accountId);
+  }
+
+  async personalOwner(vault: Buffer): Promise<string | null> {
+    const { rows } = await this.sql.query('SELECT account FROM personal_vaults WHERE vault = ?', [vault]);
+    return rows[0]?.['account'] ?? null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -540,8 +613,8 @@ export interface AccountHooks {
   checkCapacity(vault: Buffer): Promise<void>;
   /** Trennt die laufenden Verbindungen eines Kontos, dessen Sitzungen beendet sind. */
   disconnect(account: Account): void;
-  /** Das letzte Mitglied ist gegangen: Daten der Familie löschen. */
-  deleteFamily(vault: Buffer): Promise<void>;
+  /** Löscht die Daten einer Familie ohne Mitglieder oder eines persönlichen Bereichs. */
+  deleteVault(vault: Buffer): Promise<void>;
 }
 
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest();
@@ -579,7 +652,12 @@ export class Accounts {
         const box = boxOf(req);
         const inviteId = req['invite'] === undefined ? null : sha256(bytes(req, 'invite', 16));
         const vault = this.hooks.vaultHash(bytes(req, 'vault', 16));
-        if (!inviteId) await this.hooks.checkCapacity(vault);
+        if (!inviteId) {
+          await this.hooks.checkCapacity(vault);
+          if (await this.store.personalOwner(vault)) {
+            throw fail(ErrorCode.forbidden, 'Ein persönlicher Bereich kann keine Familie werden');
+          }
+        }
         const account: Account = {
           id: randomBytes(8).toString('hex'),
           user,
@@ -648,11 +726,28 @@ export class Accounts {
         const me = await this.requireParent(ctx);
         const target = await this.memberOf(me, req);
         if (!target) return {};
+        const personal = await this.store.personal(target.id);
         const rest = await this.store.remove(target);
         if (rest === null) throw lastParent();
-        if (rest === 0) await this.hooks.deleteFamily(me.vault);
+        if (rest === 0) await this.hooks.deleteVault(me.vault);
         else this.hooks.disconnect(target);
+        if (personal) await this.hooks.deleteVault(personal.vault);
         return {};
+      }
+      case 'personal': {
+        // Das erste Gerät legt den persönlichen Bereich an, alle weiteren
+        // bekommen dessen Schlüssel.
+        const { id } = this.require(ctx);
+        let personal = await this.store.personal(id);
+        if (!personal) {
+          const vault = this.hooks.vaultHash(bytes(req, 'vault', 16));
+          const box = boxOf(req);
+          // Den Vault einer Familie darf sich niemand aneignen.
+          const taken = (await this.store.members(vault)).length > 0;
+          personal = taken ? null : await this.store.addPersonal(id, { vault, box });
+        }
+        if (!personal) throw fail(ErrorCode.forbidden, 'Dieser Bereich ist schon vergeben');
+        return { box: personal.box };
       }
       case 'security': {
         const { id } = this.require(ctx);

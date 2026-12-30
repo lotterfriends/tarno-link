@@ -8,7 +8,7 @@ import { databases } from './databases.ts';
 import { ErrorCode, Op, encodeAccount, encodeHello, encodePush } from '../src/protocol.ts';
 import { MemoryStore } from '../src/store.ts';
 import type { Store } from '../src/store.ts';
-import { SyncServer } from '../src/sync-server.ts';
+import { SyncServer, vaultHash } from '../src/sync-server.ts';
 import { currentStep, totpCode, totpStep } from '../src/totp.ts';
 
 type Reply = Record<string, any>;
@@ -256,6 +256,11 @@ function suite(name: string, makeStore: () => Promise<Store>) {
         assert.equal((await sync(b.vault, b.token)).reply['frame'], Op.synced);
         assert.ok((await call({ ...register, user: newUser(), vault: old }))['token']);
 
+        // Persönliche Bereiche sind keine neuen Familien.
+        const own = b64(16);
+        await call({ op: 'personal', vault: own, box: 'UEVS' }, b.token);
+        assert.equal((await sync(own, b.token)).reply['frame'], Op.synced);
+
         // Eine gelöschte Familie lässt sich nicht wieder anlegen.
         await call({ op: 'remove', id: b.id }, a.token);
         await call({ op: 'remove', id: a.id }, a.token);
@@ -331,6 +336,49 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       await call({ op: 'remove', id: b.id }, b.token);
       assert.equal((await again.next())[0], Op.vaultDeleted);
       assert.equal((await sync(b.vault)).reply['frame'], Op.vaultDeleted);
+    });
+
+    test('Persönlicher Bereich: nur für das eigene Konto', async () => {
+      const a = await family();
+      const b = await join(a);
+      const vault = b64(16);
+      const create = { op: 'personal', vault, box: 'UEVS' };
+      assert.equal((await call(create))['error'], ErrorCode.sessionInvalid);
+      // Den Vault der Familie oder eines anderen Kontos bekommt niemand.
+      assert.equal((await call({ ...create, vault: a.vault }, a.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call(create, a.token), { box: 'UEVS' });
+      assert.equal((await call({ ...create, box: 'QkJC' }, b.token))['error'], ErrorCode.forbidden);
+      // Ein zweites Gerät bekommt den Schlüssel des ersten.
+      assert.deepEqual(await call({ ...create, vault: b64(16), box: 'QkJC' }, a.token), { box: 'UEVS' });
+
+      const before = await store.vaultCount();
+      const { conn, reply } = await sync(vault, a.token);
+      assert.equal(reply['frame'], Op.synced);
+      conn.ws.send(encodePush(1, [{ key: Buffer.alloc(16, 1), data: Buffer.from('geheim') }]));
+      assert.equal((await conn.next())[0], Op.ack);
+      assert.equal(await store.vaultCount(), before);
+      // Er wird keine neue Familie.
+      const found = await call({ op: 'register', user: newUser(), auth: b64(32), vault, box: 'QUFB' });
+      assert.equal(found['error'], ErrorCode.forbidden);
+      // Er läuft nicht ab, solange es das Konto gibt.
+      const own = vaultHash(Buffer.from(vault, 'base64'));
+      await new Promise((r) => setTimeout(r, 1100));
+      await store.expire(new Date(Date.now() + 5000), (v) => !v.equals(own));
+      assert.equal((await store.head(own)).seq, 1);
+      assert.equal((await sync(vault, b.token)).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(vault)).reply['error'], ErrorCode.sessionInvalid);
+      // Auch in der Familie taucht nichts davon auf.
+      assert.equal((await sync(a.vault, b.token)).reply['frame'], Op.synced);
+
+      // Passwort ändern meldet auch hier ab, die Daten bleiben erreichbar.
+      const r = await call({ op: 'password', auth: a.auth, newAuth: b64(32), box: 'TkVV' }, a.token);
+      assert.equal(parse(await conn.next())['error'], ErrorCode.sessionInvalid);
+      assert.deepEqual(await call(create, r['token']), { box: 'UEVS' });
+      assert.equal((await sync(vault, r['token'])).reply['frame'], Op.changes);
+
+      // Mit dem Konto verschwinden die Daten.
+      await call({ op: 'remove', id: a.id }, b.token);
+      assert.equal((await store.head(vaultHash(Buffer.from(vault, 'base64')))).deleted, true);
     });
 
     test('Passwort raten wird gebremst, ungültige Befehle werden abgewiesen', async () => {

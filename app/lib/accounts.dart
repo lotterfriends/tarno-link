@@ -55,6 +55,10 @@ const _inviteFragment = 'einladung=';
   return code == null ? null : (url: s.substring(0, at), code: code);
 }
 
+/// Fragt, ob persönliche Listen eines anderen Kontos auf diesem Gerät
+/// entfernt werden dürfen.
+typedef ConfirmDiscard = Future<bool> Function();
+
 /// `null`, wenn [user] als Benutzername taugt (siehe server/src/accounts.ts).
 String? userError(String user) =>
     RegExp(r'^[a-z0-9._@+-]{3,64}$').hasMatch(user)
@@ -91,7 +95,10 @@ class Accounts {
     required String password,
     required String name,
     String? invite,
+    ConfirmDiscard? confirmDiscard,
   }) async {
+    // Ein neues Konto ist nie das bisherige, auch bei derselben Person.
+    await _checkDiscard(null, confirmDiscard);
     final client = AccountClient(server.url, serverKey: server.key);
     final key = await SecretBoxKey.ofPassword(user, password);
     String code;
@@ -134,6 +141,7 @@ class Accounts {
     required String user,
     required String password,
     String? totp,
+    ConfirmDiscard? confirmDiscard,
   }) async {
     final key = await SecretBoxKey.ofPassword(user, password);
     final r = await AccountClient(server.url, serverKey: server.key).call({
@@ -142,18 +150,36 @@ class Accounts {
       'auth': base64Encode(key.public),
       'code': ?totp,
     });
-    await _enter(server, await _open(key, r['box'] as String), _account(r, user));
+    final code = await _open(key, r['box'] as String);
+    final account = _account(r, user);
+    await _checkDiscard(account.id, confirmDiscard);
+    await _enter(server, code, account);
   }
 
-  Future<void> loginWithPasskey(ServerAccess server) async {
+  Future<void> loginWithPasskey(ServerAccess server,
+      {ConfirmDiscard? confirmDiscard}) async {
     final client = AccountClient(server.url, serverKey: server.key);
     final p =
         await usePasskey(await client.call({'op': 'passkey-login-options'}));
     final r =
         await client.call({'op': 'passkey-login', 'response': p.response});
     final key = await SecretBoxKey.ofPasskey(p.secret);
-    await _enter(server, await _open(key, r['box'] as String),
-        _account(r, r['user'] as String));
+    final code = await _open(key, r['box'] as String);
+    final account = _account(r, r['user'] as String);
+    await _checkDiscard(account.id, confirmDiscard);
+    await _enter(server, code, account);
+  }
+
+  /// Bricht ab, wenn die Anmeldung als [accountId] fremde persönliche Listen
+  /// entfernen würde und [confirm] das nicht erlaubt.
+  Future<void> _checkDiscard(String? accountId, ConfirmDiscard? confirm) async {
+    if (confirm == null || !await _state.holdsForeignPersonal(accountId)) {
+      return;
+    }
+    if (!await confirm()) {
+      throw const AccountException('Anmeldung abgebrochen, auf diesem Gerät '
+          'hat sich nichts geändert.');
+    }
   }
 
   static Future<String> _open(SecretBoxKey key, String box) async {
@@ -169,16 +195,57 @@ class Accounts {
   Future<void> _enter(
       ServerAccess server, String code, SyncAccount account) async {
     if (_sync.code == code && _sync.url == server.url) {
-      return _sync.setAccess(account, server.key);
+      return _setAccess(account, server.key);
     }
     // Angemeldet bei einer anderen Familie: deren Daten nicht vermischen.
     if (_sync.enabled && _sync.code != code) await _state.clear();
+    await _state.claimPersonal(account.id);
+    // Unter der neuen Adresse öffnet sich der persönliche Bereich neu, die
+    // Listen bleiben solange auf dem Gerät.
+    await _state.personalSync.disable();
     await _sync.enable(
         url: server.url,
         code: code,
         join: true,
         serverKey: server.key,
         account: account);
+  }
+
+  Future<void> _setAccess(SyncAccount account, String? serverKey) async {
+    await _sync.setAccess(account, serverKey);
+    // Erst jetzt: Ein gerade noch laufendes [openPersonal] für das vorige
+    // Konto merkt so, dass es zu spät kommt.
+    await _state.claimPersonal(account.id);
+    await _state.personalSync.setAccess(account, serverKey);
+  }
+
+  /// Schaltet den Abgleich der persönlichen Listen ein. Sie haben einen
+  /// eigenen Sync-Code, den der Server nur diesem Konto gibt.
+  Future<void> openPersonal() async {
+    final account = _sync.account!;
+    final family = _sync.code!;
+    final url = _sync.url!;
+    final serverKey = _sync.serverKey;
+    final key = await SecretBoxKey.ofFamily(family);
+    // Gilt nur, wenn das Konto noch keinen hat.
+    final offer = SyncCrypto.generateCode();
+    final r = await _client.call({
+      'op': 'personal',
+      'vault': base64Encode((await SyncCrypto.fromCode(offer)).vaultId),
+      'box': await key.seal(offer),
+    });
+    final code = await _open(key, r['box'] as String);
+    // Inzwischen abgemeldet oder anders angemeldet?
+    bool current() =>
+        _sync.account?.token == account.token && _sync.code == family;
+    if (!current()) return;
+    await _state.personalSync.enable(
+        url: url,
+        code: code,
+        join: true,
+        serverKey: serverKey,
+        account: account);
+    if (!current()) await _state.personalSync.disable();
   }
 
   /// Meldet ab und entfernt die Daten von diesem Gerät.
@@ -203,7 +270,7 @@ class Accounts {
       'newAuth': base64Encode(newKey.public),
       'box': await newKey.seal(_sync.code!),
     });
-    await _sync.setAccess(_account(r, old.user), _sync.serverKey);
+    await _setAccess(_account(r, old.user), _sync.serverKey);
   }
 
   Future<List<ServerMember>> members() async {

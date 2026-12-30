@@ -100,6 +100,46 @@ void main() {
     expect(tester.testTextInput.isVisible, isTrue);
   });
 
+  testWidgets('Persönliche Liste: Schloss, erst nach Rückfrage für alle',
+      (tester) async {
+    init();
+    final list =
+        PlannerList(id: newPersonalListId(), sort: 1, name: 'Geschenke');
+    await state.put(list);
+    await state.put(
+        ListItem(id: 'i', sort: 1, listId: list.id, text: 'Halskette'));
+    await state.put(ListItem(
+        id: 'j', sort: 2, listId: list.id, text: 'Weg', done: true));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tester.tap(find.text('Geschenke'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Alle löschen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rückgängig'), findsOneWidget);
+    await tester.tap(find.byTooltip('Liste bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Persönlich'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abbrechen').last);
+    await tester.pumpAndSettle();
+    expect(state.data.lists.single.personal, isTrue);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sichtbar machen'));
+    await tester.pumpAndSettle();
+    expect(state.data.lists.single.personal, isFalse);
+    // Es bezöge sich noch auf die alte Liste.
+    expect(find.text('Rückgängig'), findsNothing);
+    // Die Liste bleibt offen, obwohl sie umgezogen ist.
+    expect(find.text('Halskette'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_outline), findsNothing);
+  });
+
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
       (tester) async {
     init();

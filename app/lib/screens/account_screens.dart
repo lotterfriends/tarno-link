@@ -213,17 +213,29 @@ class _AccountFormState extends State<AccountForm> {
             server: server,
             user: user,
             password: password,
-            totp: _needsCode ? _code.text.trim() : null);
+            totp: _needsCode ? _code.text.trim() : null,
+            confirmDiscard: _confirmDiscard);
       } else {
         await accounts.register(
             server: server,
             user: user,
             password: password,
             name: name,
-            invite: invite?.code);
+            invite: invite?.code,
+            confirmDiscard: _confirmDiscard);
       }
     });
   }
+
+  Future<bool> _confirmDiscard() async =>
+      mounted &&
+      await confirm(context,
+          title: 'Persönliche Listen entfernen?',
+          text: 'Auf diesem Gerät liegen persönliche Listen eines anderen '
+              'Kontos. Wenn du fortfährst, werden sie hier entfernt. Gibt es '
+              'das Konto nicht mehr, sind sie dann verloren. Sind es deine, '
+              'mach sie vorher in der App für alle sichtbar.',
+          action: 'Entfernen und fortfahren');
 
   Future<void> _passkey() async {
     if (_busy) return;
@@ -239,7 +251,7 @@ class _AccountFormState extends State<AccountForm> {
     await _enter(() => accounts.loginWithPasskey((
           url: url,
           key: keyText.isEmpty ? null : ServerKey.normalize(keyText)
-        )));
+        ), confirmDiscard: _confirmDiscard));
   }
 
   /// Führt die Anmeldung [action] aus und kehrt danach zur App zurück.

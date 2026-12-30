@@ -38,6 +38,19 @@ enum Kind {
 
 final _rnd = Random.secure();
 
+/// Beginn der IDs persönlicher Listen.
+///
+/// Ob etwas persönlich ist, steht in der ID der Liste, nicht in einem Feld:
+/// So ist es bei jedem Eintrag für sich allein klar, auch wenn seine Liste
+/// noch fehlt, und eine Liste kann nicht zugleich persönlich und geteilt sein.
+/// [newId] enthält nie einen Bindestrich.
+const _personalPrefix = 'p-';
+
+bool _isPersonal(String listId) => listId.startsWith(_personalPrefix);
+
+/// ID für eine neue persönliche Liste.
+String newPersonalListId() => '$_personalPrefix${newId()}';
+
 /// Neue zufällige ID (16 Zeichen, 80 Bit).
 String newId() {
   const chars = '0123456789abcdefghjkmnpqrstvwxyz';
@@ -55,6 +68,9 @@ sealed class Entity {
   final int sort;
 
   Kind get kind;
+
+  /// Gehört zu einer persönlichen Liste (siehe [PlannerList.personal]).
+  bool get personal => false;
   Map<String, dynamic> toJson();
 }
 
@@ -151,6 +167,11 @@ class PlannerList extends Entity {
   /// Angebotsliste: Einträge haben Markt, Preis und Gültigkeit.
   final bool offers;
 
+  /// Nur für das eigene Konto sichtbar. Wird getrennt gespeichert und
+  /// abgeglichen, siehe [AppData.part]. Ändern mit [AppData.setPersonal].
+  @override
+  bool get personal => _isPersonal(id);
+
   @override
   Kind get kind => Kind.list;
 
@@ -235,11 +256,16 @@ class ListItem extends Entity {
         validUntil: validUntil,
       );
 
-  ListItem withText(String text) => ListItem(
-        id: id,
+  ListItem withText(String text) => _copy(text: text);
+
+  /// Kopie mit neuer ID für eine andere Liste.
+  ListItem copyTo(String listId) => _copy(id: newId(), listId: listId);
+
+  ListItem _copy({String? id, String? listId, String? text}) => ListItem(
+        id: id ?? this.id,
         sort: sort,
-        listId: listId,
-        text: text,
+        listId: listId ?? this.listId,
+        text: text ?? this.text,
         done: done,
         doneBy: doneBy,
         doneAt: doneAt,
@@ -250,6 +276,9 @@ class ListItem extends Entity {
         price: price,
         validUntil: validUntil,
       );
+
+  @override
+  bool get personal => _isPersonal(listId);
 
   @override
   Kind get kind => Kind.item;
@@ -668,6 +697,9 @@ class PastItem extends Entity {
   final int hidden;
 
   @override
+  bool get personal => _isPersonal(listId);
+
+  @override
   Kind get kind => Kind.past;
 
   @override
@@ -687,11 +719,31 @@ class PastItem extends Entity {
 
 /// Alle Daten der App.
 class AppData {
+  AppData();
+
   final _tables = {for (final k in Kind.values) k: <String, Entity>{}};
 
   Map<String, Entity> table(Kind kind) => _tables[kind]!;
 
   void put(Entity e) => table(e.kind)[e.id] = e;
+
+  /// Nur der persönliche Teil bzw. nur der gemeinsame der Familie.
+  AppData part({required bool personal}) {
+    final part = AppData();
+    for (final t in _tables.values) {
+      t.values.where((e) => e.personal == personal).forEach(part.put);
+    }
+    return part;
+  }
+
+  /// Beide Teile zusammen. Was nicht in seinen Teil gehört, entfällt.
+  factory AppData.join({required AppData family, required AppData personal}) {
+    final all = family.part(personal: false);
+    for (final t in personal.part(personal: true)._tables.values) {
+      t.values.forEach(all.put);
+    }
+    return all;
+  }
 
   List<T> _sorted<T extends Entity>(Kind kind) =>
       table(kind).values.cast<T>().toList()
@@ -777,6 +829,39 @@ class AppData {
             count: old.count - 1,
             hidden: old.hidden))
         : table(Kind.past).remove(old.id);
+  }
+
+  /// Macht die Liste [old] persönlich bzw. wieder für alle sichtbar.
+  ///
+  /// Sie zieht dafür samt Inhalt in eine neue um, und die alte wird gelöscht:
+  /// Bei den anderen verschwindet sie so ganz normal, auch in älteren
+  /// App-Versionen, und deren spätere Änderungen treffen nur die alte. Liefert
+  /// die ID der neuen Liste.
+  String setPersonal(PlannerList old, bool personal) {
+    if (old.personal == personal) return old.id;
+    final id = personal ? newPersonalListId() : newId();
+    put(PlannerList(
+        id: id,
+        sort: old.sort,
+        name: old.name,
+        icon: old.icon,
+        categoryId: old.categoryId,
+        childId: old.childId,
+        offers: old.offers));
+    for (final i in itemsOf(old.id)) {
+      put(i.copyTo(id));
+    }
+    for (final p in table(Kind.past).values.cast<PastItem>().toList()) {
+      if (p.listId != old.id) continue;
+      put(PastItem(
+          sort: p.sort,
+          listId: id,
+          text: p.text,
+          count: p.count,
+          hidden: p.hidden));
+    }
+    delete(old);
+    return id;
   }
 
   /// Löscht [e] samt allem, was nur dazu gehört.

@@ -102,13 +102,15 @@ export interface Store {
   touch(vault: Buffer): Promise<void>;
   /**
    * Zahl der belegten Plätze für `MAX_VAULTS`: Vaults mit Daten, die nicht
-   * gelöscht sind. Leere Vaults (nur verbunden, nie etwas hochgeladen)
+   * gelöscht sind, ohne die persönlichen Bereiche der Konten. Leere Vaults (nur verbunden, nie etwas hochgeladen)
    * zählen nicht – sonst ließe sich der Server mit bloßen Verbindungen füllen.
    */
   vaultCount(): Promise<number>;
   /**
    * Entfernt Vaults (auch gelöschte), die seit [before] nicht benutzt wurden,
-   * samt Konten vollständig. Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
+   * samt Konten vollständig. Persönliche Bereiche bleiben, solange es ihr
+   * Konto gibt, und laufen danach ab.
+   * Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
    * Vaults, für die [keep] `true` liefert, bleiben. Gibt die Zahl der
    * entfernten Vaults zurück.
    */
@@ -189,13 +191,16 @@ export class MemoryStore implements Store {
 
   async vaultCount() {
     let n = 0;
-    for (const v of this.vaults.values()) if (v.seq > 0 && !v.deleted) n++;
+    for (const [k, v] of this.vaults) {
+      if (v.seq > 0 && !v.deleted && !(await this.accounts.personalOwner(Buffer.from(k, 'hex')))) n++;
+    }
     return n;
   }
 
   async expire(before: Date, keep?: (vault: Buffer) => boolean) {
     let n = 0;
     for (const [k, v] of this.vaults) {
+      if (await this.accounts.personalOwner(Buffer.from(k, 'hex'))) continue;
       if (v.activeAt < before.getTime() && !keep?.(Buffer.from(k, 'hex'))) {
         this.vaults.delete(k);
         await this.accounts.dropVault(Buffer.from(k, 'hex'));

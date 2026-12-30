@@ -465,8 +465,10 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   bool _missing = false;
   late final _on = {...widget.lines};
 
-  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol.
-  static PlannerList? _default(List<PlannerList> lists) {
+  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol. Nie
+  /// eine persönliche, dort sähen die anderen die Zutaten nicht.
+  static PlannerList? _default(List<PlannerList> all) {
+    final lists = all.where((l) => !l.personal).toList();
     bool shopping(PlannerList l) =>
         const {'basket', 'cart', 'bag', 'store'}.contains(l.icon);
     return lists.where((l) => l.id == _lastList).firstOrNull ??
@@ -475,11 +477,11 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   }
 
   Future<void> _newList() async {
-    final id = newId();
-    await showEditor(context, ListEditor(newListId: id));
-    if (mounted && context.read<AppState>().data.list(id) != null) {
-      setState(() => _chosen = id);
-    }
+    await showEditor(
+        context,
+        ListEditor(onSaved: (id) {
+          if (mounted) setState(() => _chosen = id);
+        }));
   }
 
   static List<PlannerList> _lists(AppData data) =>
@@ -499,7 +501,9 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
     final lines = widget.lines.where(_on.contains).toList();
     await state.update((d) {
       addToList(d, list.id, lines);
-      for (final m in widget.meals) {
+      // Der Kochplan ist gemeinsam: Was nur auf einer persönlichen Liste
+      // steht, gilt für die anderen nicht als eingekauft.
+      for (final m in list.personal ? const <Meal>[] : widget.meals) {
         // Womöglich gerade woanders geändert oder gelöscht: Für ein anderes
         // Gericht ist noch nichts eingekauft.
         if (d.meal(m.id) case final now?
@@ -537,7 +541,13 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
               ChoiceChip(
                 avatar: Icon(listIcon(l.icon)),
                 showCheckmark: false,
-                label: Text(l.name),
+                label: l.personal
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(child: Text(l.name)),
+                        const SizedBox(width: 4),
+                        const PersonalIcon(size: 16),
+                      ])
+                    : Text(l.name),
                 selected: l.id == target?.id,
                 onSelected: (_) => setState(() => _chosen = l.id),
               ),

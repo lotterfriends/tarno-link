@@ -69,7 +69,7 @@ jobs:
       - name: Tests, auch der Abgleich über den Server
         run: |
           (cd server && npm ci)
-          (cd server && STORE=memory PORT=18080 node src/main.ts) &
+          (cd server && STORE=memory PORT=18080 CONNECTS_PER_IP_PER_MINUTE=0 node src/main.ts) &
           curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:18080/health
           cd app && SYNC_TEST_URL=http://127.0.0.1:18080 flutter test
       - run: flutter build web --release --no-web-resources-cdn
