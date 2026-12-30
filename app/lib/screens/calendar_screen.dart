@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/month_grid.dart';
 import 'event_editor.dart';
+import 'search_screen.dart';
 
 /// Familienkalender: Monat mit den Terminen des gewählten Tages, dazu alles
 /// Überfällige.
@@ -79,6 +80,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
             tooltip: 'Nächster Monat',
             icon: const Icon(Icons.chevron_right),
             onPressed: () => _moveMonth(1)),
+        const SearchButton(),
       ],
     );
 

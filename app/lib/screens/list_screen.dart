@@ -7,6 +7,7 @@ import '../icons.dart';
 import '../item_images.dart';
 import '../item_repeat.dart';
 import '../models.dart';
+import '../search.dart';
 import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
@@ -15,6 +16,7 @@ import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
 import '../widgets/item_text.dart';
 import '../widgets/repeat_picker.dart';
+import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
 import 'page_images_screen.dart';
@@ -57,6 +59,14 @@ class _ListScreenState extends State<ListScreen> {
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
 
+  final _search = TextEditingController();
+  bool _searching = false;
+
+  void _closeSearch() => setState(() {
+        _searching = false;
+        _search.clear();
+      });
+
   void _onSaved(String id) {
     if (!mounted || id == _listId) return;
     // „Rückgängig“ bezöge sich noch auf die alte Liste.
@@ -67,6 +77,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void dispose() {
     _text.dispose();
+    _search.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -496,14 +507,16 @@ class _ListScreenState extends State<ListScreen> {
                 text: 'Diese Liste gibt es nicht mehr.')),
       );
     }
-    final items = data.itemsOf(list.id);
+    final all = data.itemsOf(list.id);
+    final query = SearchQuery(_search.text);
+    final items = all.where((i) => itemMatches(query, i)).toList();
     final paused =
         items.where((i) => !i.done && i.pausedOn(today())).toList();
     final open =
         items.where((i) => !i.done && !i.pausedOn(today())).toList();
     final done = items.where((i) => i.done).toList();
     // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
-    final expired = items
+    final expired = all
         .where((i) => i.repeat == null && i.expiredOn(today()))
         .toList();
     final person = data.person(list.personId);
@@ -518,41 +531,61 @@ class _ListScreenState extends State<ListScreen> {
     final theme = Theme.of(context);
     final shared = data.share(list.id) != null;
     return PopScope(
-      canPop: wide || !_adding,
-      // „Zurück“ schließt zuerst die Eingabe.
+      canPop: !_searching && (wide || !_adding),
+      // „Zurück“ schließt zuerst die Suche oder Eingabe.
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _adding = false);
+        if (didPop) return;
+        _searching ? _closeSearch() : setState(() => _adding = false);
       },
       child: Scaffold(
         appBar: AppBar(
-          actions: [
-            if (context.read<AppState>().shares.allowedFor(list))
-              IconButton(
-                tooltip: 'Per Link freigeben',
-                icon: const Icon(Icons.share_outlined),
-                onPressed: () => showDialog<void>(
-                    context: context, builder: (_) => ShareDialog(list)),
-              ),
-            IconButton(
-              tooltip: 'Liste bearbeiten',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: () => showEditor(
-                  context,
-                  ListEditor(
-                      list: list,
-                      onSaved: _onSaved)),
-            ),
-            if (expired.isNotEmpty)
-              PopupMenuButton<void>(
-                itemBuilder: (_) => [
-                  PopupMenuItem(
-                    onTap: () => _remove(expired),
-                    child: const Text('Abgelaufene löschen'),
+          title: !_searching
+              ? null
+              : SearchField(
+                  controller: _search,
+                  hint: 'In dieser Liste suchen',
+                  autofocus: true,
+                  onChanged: () => setState(() {}),
+                ),
+          actions: _searching
+              ? null
+              : [
+                  if (all.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Liste durchsuchen',
+                      icon: const Icon(Icons.search),
+                      onPressed: () => setState(() {
+                        _searching = true;
+                        _adding = false;
+                      }),
+                    ),
+                  if (context.read<AppState>().shares.allowedFor(list))
+                    IconButton(
+                      tooltip: 'Per Link freigeben',
+                      icon: const Icon(Icons.share_outlined),
+                      onPressed: () => showDialog<void>(
+                          context: context, builder: (_) => ShareDialog(list)),
+                    ),
+                  IconButton(
+                    tooltip: 'Liste bearbeiten',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: () => showEditor(
+                        context,
+                        ListEditor(
+                            list: list,
+                            onSaved: _onSaved)),
                   ),
+                  if (expired.isNotEmpty)
+                    PopupMenuButton<void>(
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          onTap: () => _remove(expired),
+                          child: const Text('Abgelaufene löschen'),
+                        ),
+                      ],
+                    ),
+                  const SizedBox(width: 8),
                 ],
-              ),
-            const SizedBox(width: 8),
-          ],
           bottom: ListHeader(
             leading: person == null
                 ? ListIcon(list.icon, size: 30, color: theme.colorScheme.primary)
@@ -570,7 +603,7 @@ class _ListScreenState extends State<ListScreen> {
             ],
           ),
         ),
-        floatingActionButton: wide || _adding
+        floatingActionButton: wide || _adding || _searching
             ? null
             : AddButton(
                 tooltip:
@@ -594,7 +627,11 @@ class _ListScreenState extends State<ListScreen> {
                       padding: EdgeInsets.fromLTRB(
                           8, 0, 8, wide || _adding ? 8 : 88),
                       children: [
-                        if (items.isEmpty)
+                        if (items.isEmpty && all.isNotEmpty)
+                          const EmptyHint(
+                              icon: Icons.search_off,
+                              text: 'Nichts gefunden.'),
+                        if (all.isEmpty)
                           EmptyHint(
                               leading: ListIcon(list.icon),
                               text: 'Diese Liste ist noch leer.'),
@@ -615,9 +652,12 @@ class _ListScreenState extends State<ListScreen> {
                             padding: const EdgeInsets.only(left: 4),
                             child: SectionTitle(
                               'Erledigt',
-                              trailing: TextButton(
-                                  onPressed: () => _remove(done),
-                                  child: const Text('Alle löschen')),
+                              // Beim Suchen stehen hier nicht alle.
+                              trailing: _searching
+                                  ? null
+                                  : TextButton(
+                                      onPressed: () => _remove(done),
+                                      child: const Text('Alle löschen')),
                             ),
                           ),
                           for (final i in done) _tile(context, i, list),
@@ -626,7 +666,8 @@ class _ListScreenState extends State<ListScreen> {
                     ),
                   ),
                 ),
-                if (wide || _adding) _addBar(list, stores, wide: wide),
+                if ((wide || _adding) && !_searching)
+                  _addBar(list, stores, wide: wide),
               ],
             ),
           ),

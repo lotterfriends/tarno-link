@@ -95,6 +95,19 @@ Iterable<CalendarEntry> occurrences(
   }
 }
 
+/// Das Vorkommen von [e], das am Tag [day] läuft oder als nächstes kommt, sonst
+/// das letzte.
+CalendarEntry nearestOccurrence(CalendarEvent e, DateTime day) {
+  final first = dayOf(e.start);
+  final from = first.isAfter(day) ? first : day;
+  final last = e.repeatUntil ?? first;
+  // Der 29. Februar kann acht Jahre auf sich warten lassen, Gelöschtes
+  // dazwischen kommt noch dazu.
+  return occurrences(e, day, addDays(from, 366 * 10)).firstOrNull ??
+      occurrences(e, addDays(last, -366 * 2), last).lastOrNull ??
+      CalendarEntry.event(e, e.start, e.end);
+}
+
 /// Auswahl im Kalender.
 class CalendarFilter {
   const CalendarFilter.all()
