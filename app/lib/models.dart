@@ -549,14 +549,15 @@ class Note extends Entity {
   const Note({
     required super.id,
     required super.sort,
-    required this.personId,
+    this.personId,
     this.title = '',
     this.text = '',
   });
 
-  /// [Person], zu der die Notiz gehört; in den Daten `child`, siehe
-  /// [PlannerList.personId].
-  final String personId;
+  /// [Person], zu der die Notiz gehört; `null` = Familie. In den Daten
+  /// `child`, siehe [PlannerList.personId], und bei der Familie leer statt
+  /// weggelassen: Ohne das Feld können ältere App-Versionen nichts anfangen.
+  final String? personId;
   final String title;
   final String text;
 
@@ -565,12 +566,21 @@ class Note extends Entity {
 
   @override
   Map<String, dynamic> toJson() =>
-      {'id': id, 'sort': sort, 'child': personId, 'title': title, 'text': text};
+      {
+        'id': id,
+        'sort': sort,
+        'child': personId ?? '',
+        'title': title,
+        'text': text,
+      };
 
   factory Note.fromJson(Map<String, dynamic> j) => Note(
         id: j['id'] as String,
         sort: _sortOf(j),
-        personId: j['child'] as String,
+        personId: switch (j['child']) {
+          final String id when id.isNotEmpty => id,
+          _ => null,
+        },
         title: j['title'] as String? ?? '',
         text: j['text'] as String? ?? '',
       );
@@ -1273,7 +1283,8 @@ class AppData {
   List<PlannerList> listsOf(String? personId) =>
       lists.where((l) => person(l.personId)?.id == personId).toList();
 
-  List<Note> notesOf(String personId) =>
+  /// Notizen einer Person bzw. (mit `null`) der Familie.
+  List<Note> notesOf(String? personId) =>
       notes.where((n) => person(n.personId)?.id == personId).toList();
 
   List<Diary> get diaries => _sorted(Kind.diary);

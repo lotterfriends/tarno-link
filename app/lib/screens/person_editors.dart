@@ -212,12 +212,12 @@ class _PersonEditorState extends State<PersonEditor> {
   }
 }
 
-/// Notiz zu einer Person anlegen oder ändern.
+/// Notiz zu einer Person oder (ohne [personId]) der Familie anlegen oder ändern.
 class NoteEditor extends StatefulWidget {
-  const NoteEditor({super.key, this.note, required this.personId});
+  const NoteEditor({super.key, this.note, this.personId});
 
   final Note? note;
-  final String personId;
+  final String? personId;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
