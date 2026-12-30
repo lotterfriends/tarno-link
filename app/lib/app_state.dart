@@ -14,7 +14,7 @@ import 'sync/sync_records.dart';
 import 'sync/sync_service.dart';
 import 'sync/tab_coordination.dart';
 
-/// Abgleich der Listen, die nicht die ganze Familie sieht: ein eigener Vault mit
+/// Abgleich der Listen und Tagebücher, die nicht die ganze Familie sieht: ein eigener Vault mit
 /// eigener Verbindung, den der Server nur berechtigten Konten öffnet.
 class PrivateArea {
   PrivateArea._(this.audience, this.sync);
@@ -92,7 +92,7 @@ class AppState extends ChangeNotifier {
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
 
-  /// Darf dieses Konto Listen für [audience] haben? Ohne Konto gibt es nur
+  /// Darf dieses Konto Listen und Tagebücher für [audience] haben? Ohne Konto gibt es nur
   /// gemeinsame, die sieht ohnehin niemand sonst.
   bool canUse(Audience audience) => switch (audience) {
         Audience.family => true,
@@ -136,7 +136,8 @@ class AppState extends ChangeNotifier {
       area.sync.enabled ? area.sync.hasPending() : _holds(area);
 
   bool _holds(PrivateArea area) =>
-      data.lists.any((l) => l.audience == area.audience);
+      data.lists.any((l) => l.audience == area.audience) ||
+      data.diaries.any((d) => d.audience == area.audience);
 
   /// Merkt sich, dass die persönlichen Listen auf diesem Gerät dem Konto
   /// [accountId] gehören. Meldet sich jemand anderes an, verschwinden sie.
@@ -267,14 +268,24 @@ class AppState extends ChangeNotifier {
                 d.itemsOf(l.id).every(unsent))
               l,
         ];
-    if (only(data).isEmpty) return;
+    List<Diary> onlyDiaries(AppData d) => [
+          for (final b in d.diaries)
+            if (b.audience == Audience.parents &&
+                unsent(b) &&
+                d.diaryEntriesOf(b.id).every(unsent))
+              b,
+        ];
+    if (only(data).isEmpty && onlyDiaries(data).isEmpty) return;
     await update((d) {
       for (final l in only(d)) {
         d.setAudience(l, Audience.personal);
       }
+      for (final b in onlyDiaries(d)) {
+        d.setDiaryAudience(b, Audience.personal);
+      }
     });
-    sync.notice = 'Dein Konto ist jetzt ein Kinderkonto. Listen nur für '
-        'Eltern, die noch nicht abgeglichen waren, sind jetzt persönlich.';
+    sync.notice = 'Dein Konto ist jetzt ein Kinderkonto. Was nur für '
+        'Eltern und noch nicht abgeglichen war, ist jetzt persönlich.';
   }
 
   void _onSyncChanged() {

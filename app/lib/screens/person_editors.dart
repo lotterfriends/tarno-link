@@ -97,7 +97,8 @@ class _PersonEditorState extends State<PersonEditor> {
     final state = context.read<AppState>();
     if (!await confirmDelete(context,
         title: '${_old!.name} löschen?',
-        text: 'Auch die Listen, Notizen und Termine von ${_old.name} werden '
+        text: 'Auch die Listen, Notizen, Tagebücher und Termine von '
+            '${_old.name} werden '
             'bei allen gelöscht. Termine mit anderen Personen bleiben.')) {
       return false;
     }

@@ -306,17 +306,18 @@ extension AudienceText on Audience {
         Audience.personal => 'Nur ich',
       };
 
-  String get lists => switch (this) {
-        Audience.family => 'Gemeinsame Listen',
-        Audience.parents => 'Listen nur für Eltern',
-        Audience.personal => 'Persönliche Listen',
+  /// Was in dem Bereich liegt.
+  String get content => switch (this) {
+        Audience.family => 'Gemeinsame Listen und Tagebücher',
+        Audience.parents => 'Listen und Tagebücher nur für Eltern',
+        Audience.personal => 'Persönliche Listen und Tagebücher',
       };
 
   String get description => switch (this) {
-        Audience.family => 'Die ganze Familie sieht diese Liste.',
+        Audience.family => 'Sichtbar für die ganze Familie.',
         Audience.parents =>
-          'Nur Elternteile sehen diese Liste, Kinderkonten nicht.',
-        Audience.personal => 'Nur du siehst diese Liste.',
+          'Sichtbar nur für Elternteile, nicht für Kinderkonten.',
+        Audience.personal => 'Sichtbar nur für dich.',
       };
 
   IconData get icon => switch (this) {
@@ -326,7 +327,78 @@ extension AudienceText on Audience {
       };
 }
 
-/// Zeichen an Listen, die nicht die ganze Familie sieht.
+/// Auswahl, wer etwas sieht. Ohne Konto gibt es nichts zu wählen.
+class AudiencePicker extends StatelessWidget {
+  const AudiencePicker(
+      {super.key,
+      required this.title,
+      required this.value,
+      required this.onChanged,
+      this.old,
+      this.hint = ''});
+
+  final String title;
+  final Audience value;
+  final ValueChanged<Audience> onChanged;
+
+  /// Bisheriger Kreis; bleibt auch dann zur Wahl, wenn das Konto ihn nicht
+  /// mehr verwenden darf.
+  final Audience? old;
+
+  /// Ergänzt die Erklärung, wenn es nicht alle sehen.
+  final String hint;
+
+  static List<Audience> _choices(AppState state, Audience? old) =>
+      [for (final a in Audience.values) if (state.canUse(a) || a == old) a];
+
+  static bool offered(AppState state, Audience? old) =>
+      _choices(state, old).length > 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 16,
+      children: [
+        Text(title),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final a in _choices(state, old))
+              ChoiceChip(
+                avatar: Icon(a.icon),
+                showCheckmark: false,
+                label: Text(a.label),
+                selected: value == a,
+                onSelected: (_) => onChanged(a),
+              ),
+          ],
+        ),
+        Text('${value.description}${value == Audience.family ? '' : hint}',
+            style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+  }
+}
+
+/// Fragt nach, bevor mehr Leute als bisher [name] sehen.
+Future<bool> confirmAudience(BuildContext context,
+        {required Audience? from,
+        required Audience to,
+        required String name}) async =>
+    from == null ||
+    to.index >= from.index ||
+    await confirm(context,
+        title: to == Audience.family
+            ? 'Für alle sichtbar machen?'
+            : 'Für Eltern sichtbar machen?',
+        text: '${to == Audience.family ? 'Die ganze Familie sieht' : 'Alle Elternteile sehen'} '
+            'dann „$name“ mit allen Einträgen.',
+        action: 'Sichtbar machen');
+
+/// Zeichen an dem, was nicht die ganze Familie sieht.
 class AudienceIcon extends StatelessWidget {
   const AudienceIcon(this.audience, {super.key, this.size = 20});
 
@@ -366,7 +438,7 @@ Future<bool> confirm(BuildContext context,
   return ok ?? false;
 }
 
-/// Auswahl eines Symbols für Listen und Kategorien.
+/// Auswahl eines Symbols für Listen, Kategorien und Tagebücher.
 class IconPicker extends StatelessWidget {
   const IconPicker({super.key, required this.value, required this.onChanged});
 
@@ -584,13 +656,15 @@ class PickerField extends StatelessWidget {
 }
 
 Future<DateTime?> pickDay(BuildContext context, DateTime initial,
-    {DateTime? first}) async {
+    {DateTime? first, DateTime? last}) async {
   final from = first ?? DateTime.utc(2000);
   final d = await showDatePicker(
     context: context,
     initialDate: DateTime(initial.year, initial.month, initial.day),
     firstDate: DateTime(from.year, from.month, from.day),
-    lastDate: DateTime(2100, 12, 31),
+    lastDate: last == null
+        ? DateTime(2100, 12, 31)
+        : DateTime(last.year, last.month, last.day),
   );
   return d == null ? null : DateTime.utc(d.year, d.month, d.day);
 }

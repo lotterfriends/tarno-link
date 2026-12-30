@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Symbole für Listen und Kategorien: gespeicherter Name → Symbol und
+/// Symbole für Listen, Kategorien und Tagebücher: gespeicherter Name → Symbol und
 /// Beschriftung. Namen nicht ändern, sie stehen in den Daten.
 const listIcons = <String, (IconData, String)>{
   'list': (Icons.checklist, 'Liste'),
@@ -43,6 +43,14 @@ const listIcons = <String, (IconData, String)>{
   'movie': (Icons.movie_outlined, 'Filme'),
   'game': (Icons.sports_esports_outlined, 'Spiele'),
   'health': (Icons.medical_services_outlined, 'Gesundheit'),
+  'diary': (Icons.auto_stories_outlined, 'Tagebuch'),
+  'pain': (Icons.sick_outlined, 'Beschwerden'),
+  'medicine': (Icons.medication_outlined, 'Medikamente'),
+  'fever': (Icons.thermostat_outlined, 'Temperatur'),
+  'weight': (Icons.monitor_weight_outlined, 'Gewicht'),
+  'toilet': (Icons.wc_outlined, 'Toilette'),
+  'sleep': (Icons.bedtime_outlined, 'Schlaf'),
+  'mood': (Icons.mood_outlined, 'Stimmung'),
   'work': (Icons.work_outline, 'Arbeit'),
   'money': (Icons.savings_outlined, 'Geld'),
   'phone': (Icons.phone_outlined, 'Anrufen'),

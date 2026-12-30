@@ -22,7 +22,8 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
-- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen und Notizen. Elternteile erscheinen, sobald sie ein Konto haben.
+- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen, Notizen und Tagebücher. Elternteile erscheinen, sobald sie ein Konto haben.
+- **Tagebücher** je Person, zum Beispiel für Bauchschmerzen, mit eigenem Icon. Ein Eintrag hat ein Datum, auf Wunsch Uhrzeit und Notiz, dazu frei angelegte Felder (Text, Zahl, Ja/Nein, Auswahl). Die Übersicht zeigt, wie lange der letzte Eintrag her ist. Sichtbar für die Familie, nur für Eltern oder nur für das eigene Konto.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link, ruft der Server die Seite ab und sieht dabei den Link. Die Android-App ruft sie selbst ab.
@@ -34,9 +35,9 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 
 | | Elternteil | Kind |
 | --- | --- | --- |
-| Termine, Listen, Rezepte, Kochplan und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
-| Eigene persönliche Listen, für alle anderen unsichtbar | ja | ja |
-| Listen nur für Eltern sehen, anlegen, ändern | ja | nein |
+| Termine, Listen, Rezepte, Kochplan, Notizen und Tagebücher sehen, anlegen, ändern, abhaken | ja | ja |
+| Eigene persönliche Listen und Tagebücher, für alle anderen unsichtbar | ja | ja |
+| Listen und Tagebücher nur für Eltern sehen, anlegen, ändern | ja | nein |
 | Kinder anlegen und löschen, Name, Bild und Farbe aller ändern | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 
@@ -44,9 +45,9 @@ Die Rechte an Konten und an Listen nur für Eltern setzt auch der Server durch, 
 
 **Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
 
-**Persönliche Listen** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar. Wer auf einem Gerät ein anderes Konto anmeldet, entfernt dort die persönlichen Listen des vorigen, nach einer Rückfrage.
+**Persönliche Listen und Tagebücher** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar. Wer auf einem Gerät ein anderes Konto anmeldet, entfernt dort die persönlichen Listen des vorigen, nach einer Rückfrage.
 
-**Listen nur für Eltern** liegen ebenso in einem eigenen Bereich, den der Server nur Konten mit der Rolle Elternteil öffnet. Wird ein Konto zum Kinderkonto, verschwinden sie von seinen Geräten, sobald diese verbunden sind. Wird es wieder Elternteil, sind sie nach dem nächsten Verbinden zurück. Für den Schlüssel gilt dasselbe wie bei persönlichen Listen.
+**Listen und Tagebücher nur für Eltern** liegen ebenso in einem eigenen Bereich, den der Server nur Konten mit der Rolle Elternteil öffnet. Wird ein Konto zum Kinderkonto, verschwinden sie von seinen Geräten, sobald diese verbunden sind. Wird es wieder Elternteil, sind sie nach dem nächsten Verbinden zurück. Für den Schlüssel gilt dasselbe wie bei persönlichen Listen.
 
 **Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
 

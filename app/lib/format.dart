@@ -32,6 +32,43 @@ String formatDayName(DateTime t) => switch (
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
 
+/// Wie lange [t] her ist: „vor 5 Min.“, „vor 3 Std.“, „gestern“,
+/// „vor 12 Tagen“. Ohne Uhrzeit zählen nur die Tage.
+String formatAgo(DateTime t, bool hasTime, {DateTime? now}) {
+  final n = now ?? wallNow();
+  final passed = n.difference(t);
+  if (hasTime && passed.inHours < 24) {
+    return passed.inMinutes < 1
+        ? 'gerade eben'
+        : passed.inHours < 1
+            ? 'vor ${passed.inMinutes} Min.'
+            : 'vor ${passed.inHours} Std.';
+  }
+  final days = dayOf(n).difference(dayOf(t)).inDays;
+  return days < 1
+      ? 'heute'
+      : days == 1
+          ? 'gestern'
+          : 'vor $days Tagen';
+}
+
+/// Inhalt eines Tagebuchfelds, z. B. „7,5“ oder „Ja“.
+String formatFieldValue(Object value) => switch (value) {
+      num() => formatNumber(value),
+      bool() => value ? 'Ja' : 'Nein',
+      _ => '$value',
+    };
+
+String formatNumber(num n) =>
+    (NumberFormat.decimalPattern(_de)..maximumFractionDigits = 6).format(n);
+
+/// Liest „7“, „-1,5“ oder „38.2“; `null` = keine Zahl.
+num? parseNumber(String s) {
+  final t = s.trim().replaceAll(',', '.');
+  if (!RegExp(r'^-?\d{1,9}(\.\d{1,6})?$').hasMatch(t)) return null;
+  return num.parse(t);
+}
+
 /// Wer wann abgehakt hat: „Anna, Heute, 14:05“, ohne Konto nur der Zeitpunkt.
 String formatChecked(ListItem item, AppData data) => [
       if (item.doneBy != null) memberName(data, item.doneBy),

@@ -55,7 +55,8 @@ class Repository {
     for (final a in [Audience.parents, Audience.personal]) {
       final part = parts[a]!;
       final before = await part.load();
-      if (before.lists.any((l) => data.list(l.id) == null)) {
+      if (before.lists.any((l) => data.list(l.id) == null) ||
+          before.diaries.any((d) => data.diary(d.id) == null)) {
         last.add(part);
       } else {
         await part.saveAll(data);
@@ -103,7 +104,7 @@ class _Part implements SyncStore {
       '${_family ? 'data' : _audience.name}.${kind.prefix}';
 
   Iterable<Kind> get _kinds =>
-      _family ? Kind.values : const [Kind.list, Kind.item, Kind.past];
+      _family ? Kind.values : Audience.privateKinds;
 
   @override
   Future<T> exclusive<T>(Future<T> Function() action) =>

@@ -141,4 +141,59 @@ void main() {
     expect(d.list(shown)!.audience, Audience.parents);
     expect(d.items.single.audience, Audience.parents);
   });
+
+  test('Tagebuch: umstellen und löschen nimmt die Einträge mit', () {
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Diary(id: 'd', sort: 1, personId: 'k', name: 'Bauch'))
+      ..put(DiaryEntry(
+          id: 'a', sort: 1, diaryId: 'd', at: parseWall('2027-01-05')))
+      ..put(DiaryEntry(
+          id: 'b',
+          sort: 2,
+          diaryId: 'd',
+          at: parseWall('2027-01-05T08:00'),
+          hasTime: true,
+          values: const {'f': 3}));
+    expect(d.diaryEntriesOf('d').map((e) => e.id), ['b', 'a']);
+    final id = d.setDiaryAudience(d.diary('d')!, Audience.parents);
+    expect(d.diaries.single.id, id);
+    expect(d.part(Audience.family).table(Kind.diaryEntry), isEmpty);
+    final moved = d.part(Audience.parents).diaryEntriesOf(id);
+    expect(moved.first.values, {'f': 3});
+    expect(moved, hasLength(2));
+    // Persönliche Tagebücher anderer kennt nicht, wer das Kind löscht.
+    d.table(Kind.child).clear();
+    expect(d.orphanDiaries, hasLength(1));
+    d.delete(const Child(id: 'k', sort: 1, name: 'Mia'));
+    expect(d.diaries, isEmpty);
+    expect(d.table(Kind.diaryEntry), isEmpty);
+  });
+
+  test('Ganze Zahlen im Tagebuch sehen auf jedem Gerät gleich aus', () {
+    final e = DiaryEntry(
+        id: 't',
+        sort: 1,
+        diaryId: 'd',
+        at: parseWall('2027-01-05'),
+        values: const {'f': 3.0});
+    expect(e.toJson()['values'].toString(), '{f: 3}');
+    expect(parseNumber('38,2'), 38.2);
+    expect(parseNumber('-4'), -4);
+    expect(parseNumber('viel'), isNull);
+    expect(formatFieldValue(1234.5), '1.234,5');
+  });
+
+  test('Wie lange etwas her ist', () {
+    final now = parseWall('2027-01-05T09:00');
+    String ago(String t) => formatAgo(parseWall(t), t.contains('T'), now: now);
+    expect(ago('2027-01-05T09:00'), 'gerade eben');
+    expect(ago('2027-01-05T08:15'), 'vor 45 Min.');
+    expect(ago('2027-01-04T22:00'), 'vor 11 Std.');
+    expect(ago('2027-01-04T08:00'), 'gestern');
+    expect(ago('2027-01-02T23:00'), 'vor 3 Tagen');
+    expect(ago('2027-01-05'), 'heute');
+    expect(ago('2027-01-04'), 'gestern');
+    expect(ago('2026-12-26'), 'vor 10 Tagen');
+  });
 }

@@ -1,0 +1,488 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../format.dart';
+import '../icons.dart';
+import '../models.dart';
+import '../wall_time.dart';
+import '../widgets/common.dart';
+
+/// Grenzen, damit ein Eintrag verschlüsselt in einen Datensatz passt (48 KB).
+const _maxFields = 20;
+const _maxOptions = 20;
+const _maxText = 300;
+const _maxNote = 5000;
+
+/// Eingaben zu einem Feld im [DiaryEditor].
+class _FieldDraft {
+  _FieldDraft([this.old])
+      : id = old?.id ?? newId(),
+        name = TextEditingController(text: old?.name),
+        options = TextEditingController(text: old?.options.join(', ')),
+        type = old?.type ?? FieldType.text;
+
+  /// Schon gespeichert: Die Art bleibt dann, sonst passten vorhandene
+  /// Einträge nicht mehr dazu.
+  final DiaryField? old;
+  final String id;
+  final TextEditingController name;
+  final TextEditingController options;
+  FieldType type;
+  String? nameError;
+  String? optionsError;
+
+  List<String> get optionList => {
+        for (final o in options.text.split(RegExp('[,\n]')))
+          if (o.trim().isNotEmpty) o.trim(),
+      }.toList();
+
+  bool validate() {
+    nameError = name.text.trim().isEmpty ? 'Bitte einen Namen eingeben' : null;
+    final count = optionList.length;
+    optionsError = type != FieldType.choice
+        ? null
+        : count < 2
+            ? 'Mindestens zwei, mit Komma getrennt'
+            : count > _maxOptions
+                ? 'Höchstens $_maxOptions'
+                : null;
+    return nameError == null && optionsError == null;
+  }
+
+  DiaryField get field => DiaryField(
+        id: id,
+        name: name.text.trim(),
+        type: type,
+        options: type == FieldType.choice ? optionList : const [],
+      );
+
+  void dispose() {
+    name.dispose();
+    options.dispose();
+  }
+}
+
+/// Tagebuch anlegen oder ändern.
+class DiaryEditor extends StatefulWidget {
+  const DiaryEditor(
+      {super.key, this.diary, required this.personId, this.onSaved});
+
+  final Diary? diary;
+  final String personId;
+
+  /// Bekommt die ID des gespeicherten Tagebuchs. Sie ändert sich, wenn sich
+  /// ändert, wer es sieht.
+  final ValueChanged<String>? onSaved;
+
+  @override
+  State<DiaryEditor> createState() => _DiaryEditorState();
+}
+
+class _DiaryEditorState extends State<DiaryEditor> {
+  late final _old = widget.diary;
+  late final _name = TextEditingController(text: _old?.name);
+  late String _icon = _old?.icon ?? Diary.defaultIcon;
+  late Audience _audience = _old?.audience ?? Audience.family;
+  late final _fields = [
+    for (final f in _old?.fields ?? const <DiaryField>[]) _FieldDraft(f),
+  ];
+  final _removed = <_FieldDraft>[];
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    for (final f in [..._fields, ..._removed]) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _removeField(_FieldDraft f) async {
+    final used = _old != null &&
+        context
+            .read<AppState>()
+            .data
+            .diaryEntriesOf(_old.id)
+            .any((e) => e.values.containsKey(f.id));
+    if (used &&
+        !await confirmDelete(context,
+            title: 'Feld „${f.old?.name}“ löschen?',
+            text: 'Was dort eingetragen ist, wird nach dem Speichern nicht '
+                'mehr angezeigt.')) {
+      return;
+    }
+    if (!mounted) return;
+    // Die Eingabefelder hängen noch bis zum nächsten Bild daran.
+    setState(() {
+      _fields.remove(f);
+      _removed.add(f);
+    });
+  }
+
+  Future<bool> _save() async {
+    final name = _name.text.trim();
+    // Alle prüfen, nicht nur bis zum ersten Fehler.
+    final fieldsOk = _fields.map((f) => f.validate()).toList();
+    setState(() => _error = name.isEmpty ? 'Bitte einen Namen eingeben' : null);
+    if (_error != null || fieldsOk.contains(false)) return false;
+    final state = context.read<AppState>();
+    if (!state.canUse(_audience)) {
+      // Das Konto ist inzwischen ein Kinderkonto.
+      setState(() => _audience = Audience.personal);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Tagebücher nur für Eltern kann dein Konto nicht mehr '
+              'anlegen. Bitte wähle neu, wer das Tagebuch sieht.')));
+      return false;
+    }
+    if (!await confirmAudience(context,
+        from: _old?.audience, to: _audience, name: name)) {
+      return false;
+    }
+    final diary = Diary(
+      id: _old?.id ?? newListId(_audience),
+      sort: _old?.sort ?? newSort(),
+      personId: widget.personId,
+      name: name,
+      icon: _icon,
+      fields: [for (final f in _fields) f.field],
+    );
+    late String id;
+    // In einem Schritt, siehe ListEditor.
+    await state.update((d) {
+      d.put(diary);
+      id = d.setDiaryAudience(diary, _audience);
+    });
+    widget.onSaved?.call(id);
+    return true;
+  }
+
+  Future<bool> _delete() async {
+    final state = context.read<AppState>();
+    if (!await confirmDelete(context,
+        title: 'Tagebuch löschen?',
+        text: '„${_old!.name}“ wird mit allen Einträgen '
+            '${switch (_old.audience) {
+          Audience.family => 'bei allen ',
+          Audience.parents => 'bei allen Eltern ',
+          Audience.personal => '',
+        }}gelöscht.')) {
+      return false;
+    }
+    await state.delete(_old);
+    return true;
+  }
+
+  Widget _field(_FieldDraft f) => Card(
+        key: ObjectKey(f),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: f.name,
+                      maxLength: 40,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                          labelText: 'Name des Felds',
+                          hintText: 'z. B. Stärke',
+                          counterText: '',
+                          errorText: f.nameError),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Feld löschen',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _removeField(f),
+                  ),
+                ],
+              ),
+              if (f.old != null)
+                Text(f.type.label,
+                    style: Theme.of(context).textTheme.bodySmall)
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final t in FieldType.values)
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(t.label),
+                        selected: f.type == t,
+                        onSelected: (_) => setState(() => f.type = t),
+                      ),
+                  ],
+                ),
+              if (f.type == FieldType.choice)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: TextField(
+                    controller: f.options,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 600,
+                    decoration: InputDecoration(
+                        labelText: 'Zur Auswahl',
+                        hintText: 'leicht, mittel, stark',
+                        counterText: '',
+                        errorText: f.optionsError),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return EditorFrame(
+      title: _old == null ? 'Neues Tagebuch' : 'Tagebuch',
+      onSave: _save,
+      onDelete: _old == null ? null : _delete,
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: _old == null,
+          maxLength: 100,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+              labelText: 'Name',
+              hintText: 'z. B. Bauchschmerzen',
+              counterText: '',
+              prefixIcon: Icon(listIcon(_icon)),
+              errorText: _error),
+        ),
+        if (AudiencePicker.offered(state, _old?.audience))
+          AudiencePicker(
+            title: 'Wer sieht das Tagebuch?',
+            value: _audience,
+            old: _old?.audience,
+            onChanged: (a) => setState(() => _audience = a),
+          ),
+        const Text('Felder je Eintrag'),
+        Text('Datum, Uhrzeit und Notiz hat jeder Eintrag schon.',
+            style: Theme.of(context).textTheme.bodySmall),
+        for (final f in _fields) _field(f),
+        if (_fields.length < _maxFields)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.add),
+              label: const Text('Feld hinzufügen'),
+              onPressed: () => setState(() => _fields.add(_FieldDraft())),
+            ),
+          ),
+        const Text('Icon'),
+        IconPicker(
+            value: _icon, onChanged: (v) => setState(() => _icon = v)),
+      ],
+    );
+  }
+}
+
+/// Eintrag eines Tagebuchs anlegen oder ändern.
+class DiaryEntryEditor extends StatefulWidget {
+  const DiaryEntryEditor({super.key, required this.diary, this.entry});
+
+  final Diary diary;
+  final DiaryEntry? entry;
+
+  @override
+  State<DiaryEntryEditor> createState() => _DiaryEntryEditorState();
+}
+
+class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
+  late final _old = widget.entry;
+  late DateTime _at = _old?.at ?? wallNow();
+  late bool _hasTime = _old?.hasTime ?? true;
+  late final _note = TextEditingController(text: _old?.note);
+
+  /// Werte der Felder, die angetippt werden.
+  late final _values = {...?_old?.values};
+
+  /// Eingaben der Felder, in die geschrieben wird.
+  late final _texts = {
+    for (final f in widget.diary.fields)
+      if (f.type == FieldType.text || f.type == FieldType.number)
+        f.id: TextEditingController(
+            text: switch (_old?.values[f.id]) {
+          null => '',
+          // Ohne Tausenderpunkte, damit es sich wieder lesen lässt.
+          final num n => '$n'.replaceAll('.', ','),
+          final v => formatFieldValue(v),
+        }),
+  };
+  final _errors = <String, String>{};
+
+  @override
+  void dispose() {
+    _note.dispose();
+    for (final c in _texts.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _pickDay() async {
+    final d = await pickDay(context, _at,
+        last: _at.isAfter(today()) ? _at : today());
+    if (d == null || !mounted) return;
+    setState(() =>
+        _at = d.add(Duration(hours: _at.hour, minutes: _at.minute)));
+  }
+
+  Future<void> _pickTime() async {
+    final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(_hasTime ? _at : wallNow()));
+    if (t == null || !mounted) return;
+    setState(() {
+      _at = dayOf(_at).add(Duration(hours: t.hour, minutes: t.minute));
+      _hasTime = true;
+    });
+  }
+
+  Future<bool> _save() async {
+    final values = {..._values};
+    _errors.clear();
+    for (final f in widget.diary.fields) {
+      final text = _texts[f.id]?.text.trim();
+      if (text == null) continue;
+      final value = text.isEmpty
+          ? null
+          : f.type == FieldType.number
+              ? parseNumber(text)
+              : text;
+      if (value != null) {
+        values[f.id] = value;
+      } else if (text.isEmpty) {
+        values.remove(f.id);
+      } else {
+        _errors[f.id] = 'Bitte eine Zahl eingeben, z. B. 7,5';
+      }
+    }
+    setState(() {});
+    if (_errors.isNotEmpty) return false;
+    final entry = DiaryEntry(
+      id: _old?.id ?? newId(),
+      sort: _old?.sort ?? newSort(),
+      diaryId: widget.diary.id,
+      at: _hasTime ? _at : dayOf(_at),
+      hasTime: _hasTime,
+      note: _note.text.trim(),
+      values: values,
+    );
+    var saved = false;
+    await context.read<AppState>().update((d) {
+      saved = d.diary(entry.diaryId) != null;
+      if (saved) d.put(entry);
+    });
+    if (!saved && mounted) {
+      // Auf einem anderen Gerät gelöscht, oder andere sehen es jetzt.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Dieses Tagebuch gibt es nicht mehr, der Eintrag '
+              'wurde nicht gespeichert.')));
+    }
+    return saved;
+  }
+
+  Future<bool> _delete() async {
+    final state = context.read<AppState>();
+    if (!await confirmDelete(context, title: 'Eintrag löschen?')) return false;
+    await state.delete(_old!);
+    return true;
+  }
+
+  /// Auswahl per Antippen; noch einmal antippen nimmt sie zurück.
+  Widget _chips(DiaryField f, List<(Object, String)> choices) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(f.name),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, label) in choices)
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(label),
+                  selected: _values[f.id] == value,
+                  onSelected: (on) => setState(() =>
+                      on ? _values[f.id] = value : _values.remove(f.id)),
+                ),
+            ],
+          ),
+        ],
+      );
+
+  Widget _field(DiaryField f) => switch (f.type) {
+        FieldType.yesNo => _chips(f, const [(true, 'Ja'), (false, 'Nein')]),
+        FieldType.choice => _chips(f, [
+            for (final o in f.options) (o, o),
+            // Steht inzwischen nicht mehr zur Auswahl.
+            if (_values[f.id] case final v? when !f.options.contains(v))
+              (v, formatFieldValue(v)),
+          ]),
+        FieldType.text => TextField(
+            controller: _texts[f.id],
+            minLines: 1,
+            maxLines: 4,
+            maxLength: _maxText,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(labelText: f.name, counterText: ''),
+          ),
+        FieldType.number => TextField(
+            controller: _texts[f.id],
+            keyboardType: const TextInputType.numberWithOptions(
+                decimal: true, signed: true),
+            decoration: InputDecoration(
+                labelText: f.name, errorText: _errors[f.id]),
+          ),
+      };
+
+  @override
+  Widget build(BuildContext context) => EditorFrame(
+        title: _old == null ? 'Neuer Eintrag' : 'Eintrag',
+        onSave: _save,
+        onDelete: _old == null ? null : _delete,
+        children: [
+          Text(widget.diary.name,
+              style: Theme.of(context).textTheme.titleMedium),
+          PickerField(
+            label: 'Datum',
+            icon: Icons.event_outlined,
+            value: formatDateLong(_at),
+            onTap: _pickDay,
+          ),
+          PickerField(
+            label: 'Uhrzeit',
+            icon: Icons.schedule,
+            value: _hasTime ? formatTime(_at) : null,
+            onTap: _pickTime,
+            onClear: () => setState(() => _hasTime = false),
+          ),
+          for (final f in widget.diary.fields) _field(f),
+          TextField(
+            controller: _note,
+            minLines: 3,
+            maxLines: null,
+            maxLength: _maxNote,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+                labelText: 'Notiz (optional)',
+                alignLabelWithHint: true,
+                counterText: ''),
+          ),
+        ],
+      );
+}

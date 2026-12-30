@@ -135,15 +135,16 @@ class _MembersScreenState extends State<MembersScreen> {
         title: Text(self ? 'Eigenes Konto löschen?' : '$name entfernen?'),
         content: Text(last
             ? 'Du bist das letzte Mitglied. Mit deinem Konto werden alle '
-                'Listen, Termine und Notizen der Familie gelöscht, auf dem '
+                'Listen, Termine, Notizen und Tagebücher der Familie gelöscht, auf dem '
                 'Server und auf diesem Gerät.'
             : self
                 ? 'Du verlierst den Zugang zur Familie, und die Daten werden '
                     'von diesem Gerät entfernt. Die anderen behalten sie. '
-                    'Deine persönlichen Listen werden endgültig gelöscht.'
+                    'Deine persönlichen Listen und Tagebücher werden '
+                    'endgültig gelöscht.'
                 : 'Das Konto wird gelöscht und bekommt keine Änderungen mehr. '
                     'Was schon auf den Geräten liegt, bleibt dort. Persönliche '
-                    'Listen des Kontos werden auf dem Server endgültig '
+                    'Listen und Tagebücher des Kontos werden auf dem Server endgültig '
                     'gelöscht.'),
         actions: [
           TextButton(
@@ -296,9 +297,9 @@ class _RoleDialogState extends State<_RoleDialog> {
               const SizedBox(height: 12),
               Text(_role == Role.parent
                   ? 'Darf Kinder anlegen und die Konten der Familie verwalten. '
-                      'Sieht auch Listen nur für Eltern.'
+                      'Sieht auch Listen und Tagebücher nur für Eltern.'
                   : 'Darf keine Kinder anlegen und keine Konten verwalten. '
-                      'Sieht keine Listen nur für Eltern.'),
+                      'Sieht keine Listen und Tagebücher nur für Eltern.'),
               if (_role == Role.child) ...[
                 const SizedBox(height: 16),
                 ChildDropdown(
