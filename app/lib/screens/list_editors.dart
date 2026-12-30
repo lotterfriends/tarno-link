@@ -125,12 +125,10 @@ class _ListEditorState extends State<ListEditor> {
         if (state.canHavePersonal || _personal)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            secondary: Icon(_personal ? Icons.lock_outline : Icons.group_outlined),
+            secondary: const Icon(Icons.lock_outline),
             title: const Text('Persönlich'),
-            subtitle: Text(_personal
-                ? 'Nur du siehst diese Liste und ihre Einträge. Kategorien '
-                    'sehen weiterhin alle.'
-                : 'Die ganze Familie sieht diese Liste'),
+            subtitle: Text('Nur du siehst diese Liste und ihre Einträge.'
+                '${_personal ? ' Kategorien sehen weiterhin alle.' : ''}'),
             value: _personal,
             onChanged: (v) => setState(() => _personal = v),
           ),
