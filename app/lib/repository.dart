@@ -38,6 +38,7 @@ class Repository {
   /// Schalter nur für dieses Gerät, siehe die gleichnamigen in AppState.
   static const kLocalOnly = 'localOnly';
   static const kNotify = 'notify';
+  static const kNotifyEvents = 'notify.events';
 
   Future<void> _lock = Future.value();
 

@@ -51,7 +51,8 @@ AppData fullData() => AppData()
       note: 'Schuhe',
       repeat: Repeat.weekly,
       repeatUntil: parseWall('2027-06-30'),
-      skip: const ['2027-01-12']))
+      skip: const ['2027-01-12'],
+      by: 'm'))
   ..put(const Diary(
       id: 'd',
       sort: 11,

@@ -12,7 +12,7 @@ Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 
 ## Funktionen
 
-- **Familienkalender:** Termine der Familie, einzelner Eltern und Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
+- **Familienkalender:** Termine der Familie, einzelner Eltern und Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen. Auf Wunsch kommt eine Benachrichtigung, wenn jemand einen Termin einträgt.
 - **Listen** mit eigenem Icon oder Emoji, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender; Überfälliges bleibt dort oben in einem eigenen Abschnitt, bis es abgehakt ist.
 - **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste. Wiederholungen lassen sich pausieren, bis zu einem Datum oder bis man sie fortsetzt.
 - **Merklisten:** Listen, deren Punkte sich nicht abhaken lassen, etwa für Ideen. Aus jedem Punkt lassen sich beliebig viele Aufgaben erstellen, jede in einer Liste nach Wahl und auf Wunsch mit Termin; Notiz, Links und Bilder kommen mit. Der Punkt bleibt stehen. Auch bestehende Listen lassen sich umstellen: Termine und Wiederholungen ihrer Einträge ruhen dann.
@@ -62,7 +62,7 @@ Die Rechte an Konten, an Listen nur für Eltern und am Freigeben per Link setzt 
 
 **Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
 
-**Benachrichtigungen** kommen, wenn jemand anderes etwas abhakt, und zwar sofort, solange die App läuft oder die Webapp in einem Tab offen ist. Bei geschlossener Android-App dauert es etwa 15 Minuten, je nach Akkusparmodus auch länger. Bei geschlossener Webapp kommen keine.
+**Benachrichtigungen** kommen, wenn jemand anderes etwas abhakt oder einen neuen Termin einträgt. Beides schaltet man unter *Einstellungen* für jedes Gerät einzeln ein. Sie kommen sofort, solange die App läuft oder die Webapp in einem Tab offen ist. Bei geschlossener Android-App dauert es etwa 15 Minuten, je nach Akkusparmodus auch länger. Bei geschlossener Webapp kommen keine.
 
 Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-Konto ist abgeschaltet, weil sie den Schlüssel enthielte.
 

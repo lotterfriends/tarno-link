@@ -15,8 +15,8 @@ from typing import Any
 type Value = dict[str, Any]
 type Wall = date | datetime
 
-# `doneBy` von Einträgen, die Home Assistant abgehakt hat (app/lib/activity.dart).
-DONE_BY = "home-assistant"
+# Steht statt eines Kontos an allem, was Home Assistant abgehakt oder eingetragen hat (app/lib/activity.dart).
+BY = "home-assistant"
 
 # Längeres schlägt die App nicht vor (`PastItem.maxLength`).
 MAX_SUGGESTION = 100
@@ -266,7 +266,7 @@ class Planner:
             return
         repeat = _repeats(changed)
         changed.pop("repeat", None)
-        changed |= {"done": True, "doneBy": DONE_BY, "doneAt": int(now.timestamp() * 1000)}
+        changed |= {"done": True, "doneBy": BY, "doneAt": int(now.timestamp() * 1000)}
         if repeat and "due" in item:
             series, _, number = item["id"].partition("~")
             count = int(number) + 1 if number.isdecimal() else 1
@@ -338,14 +338,17 @@ class Planner:
         """Neuer Termin, für die Familie, eine Person oder dieselben Personen wie `like`."""
         event = {"id": new_id(), "sort": _now_ms()} | content
         if like:
+            # Ohne `by`: Eine aufgeteilte Reihe soll niemandem als neuer Termin gemeldet werden.
             event |= {field: like[field] for field in ("children", "parents") if field in like}
-        elif person:
-            event["children" if self.get("k", person) else "parents"] = [person]
+        else:
+            event["by"] = BY
+            if person:
+                event["children" if self.get("k", person) else "parents"] = [person]
         self._put("e", event)
 
     def edit_event(self, event: Value, content: Value) -> None:
         """Ersetzt alles außer den Personen. Gelöschte Wiederholungen bleiben gelöscht."""
-        kept = {field: event[field] for field in ("id", "sort", "children", "parents") if field in event}
+        kept = {field: event[field] for field in ("id", "sort", "children", "parents", "by") if field in event}
         if "repeat" in content and "skip" in event:
             kept["skip"] = event["skip"]
         self._put("e", kept | content)

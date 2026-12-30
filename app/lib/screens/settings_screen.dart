@@ -22,7 +22,7 @@ class SettingsScreen extends StatelessWidget {
             const Card(child: AccountTiles()),
             if (state.sync.enabled) ...const [
               SectionTitle('Benachrichtigungen'),
-              Card(child: NotifyTile()),
+              Card(child: NotifyTiles()),
             ],
             const SectionTitle('Darstellung'),
             Align(

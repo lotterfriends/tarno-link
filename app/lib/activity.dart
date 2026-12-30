@@ -1,3 +1,4 @@
+import 'format.dart';
 import 'models.dart';
 
 /// Einträge, die ein anderes Mitglied als [me] zwischen [before] und [after]
@@ -18,13 +19,13 @@ List<ListItem> newlyChecked(AppData before, AppData after,
 /// Besucher mit gleichem Namen lassen sich nicht unterscheiden.
 String? _by(ListItem i) => i.guest == null ? i.doneBy : 'per Link ${i.guest}';
 
-/// Benachrichtigung über abgehakte Einträge.
-typedef CheckedNotice = ({int id, String title, String body});
+/// Inhalt einer Benachrichtigung.
+typedef Notice = ({int id, String title, String body});
 
 /// Fasst zusammen, was dieselbe Person in derselben Liste kurz nacheinander
 /// abgehakt hat: Beim Einkaufen soll nicht jeder Eintrag einzeln stören. Die
-/// Benachrichtigung ersetzt deshalb die vorige mit derselben [CheckedNotice.id].
-List<CheckedNotice> checkedNotices(AppData data, List<ListItem> checked) {
+/// Benachrichtigung ersetzt deshalb die vorige mit derselben [Notice.id].
+List<Notice> checkedNotices(AppData data, List<ListItem> checked) {
   const window = 60 * 60 * 1000;
   final groups = <(String, String), ListItem>{};
   for (final i in checked) {
@@ -50,12 +51,45 @@ List<CheckedNotice> checkedNotices(AppData data, List<ListItem> checked) {
   ];
 }
 
+/// Termine, die ein anderes Mitglied als [me] zwischen [before] und [after] neu
+/// eingetragen hat, ab [since] (ms) wie bei [newlyChecked]. Ohne Angabe, von
+/// wem sie sind, könnten es auch eigene sein.
+List<CalendarEvent> newEvents(AppData before, AppData after,
+        {required String me, required int since}) =>
+    after.events
+        .where((e) =>
+            e.by != null &&
+            e.by != me &&
+            e.sort >= since &&
+            before.event(e.id) == null)
+        .toList();
+
+/// Eine Benachrichtigung je Person: Bei geschlossener App kommt sonst alles
+/// aus der Zwischenzeit einzeln.
+List<Notice> eventNotices(AppData data, List<CalendarEvent> events) {
+  final groups = <String, List<CalendarEvent>>{};
+  for (final e in events) {
+    (groups[e.by!] ??= []).add(e);
+  }
+  return [
+    for (final MapEntry(key: by, value: added) in groups.entries)
+      (
+        id: _noticeId(added.first.id),
+        title: '${memberName(data, by)} hat '
+            '${added.length == 1 ? 'einen Termin' : '${added.length} Termine'}'
+            ' eingetragen',
+        body: [for (final e in added) formatEvent(e, data)].join('\n'),
+      ),
+  ];
+}
+
 /// Alles mit bekanntem Zeitpunkt Abgehakte, das Neueste zuerst.
 List<ListItem> recentlyChecked(AppData data) =>
     data.items.where((i) => i.done && i.doneAt != null).toList()
       ..sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
 
-/// `doneBy` von Einträgen, die Home Assistant abgehakt hat.
+/// Steht statt eines Kontos an allem, was Home Assistant abgehakt oder
+/// eingetragen hat.
 const homeAssistantId = 'home-assistant';
 
 String memberName(AppData data, String? id) => id == homeAssistantId

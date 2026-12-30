@@ -178,25 +178,39 @@ class AccountTiles extends StatelessWidget {
 }
 
 /// Schalter für Benachrichtigungen auf diesem Gerät.
-class NotifyTile extends StatelessWidget {
-  const NotifyTile({super.key});
+class NotifyTiles extends StatelessWidget {
+  const NotifyTiles({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    return SwitchListTile(
-      secondary: const Icon(Icons.notifications_outlined),
-      title: const Text('Wenn jemand etwas abhakt'),
-      subtitle: const Text('Nur auf diesem Gerät'),
-      value: state.notify,
-      onChanged: (on) => switchNotify(context, on),
+    return Column(
+      children: [
+        SwitchListTile(
+          secondary: const Icon(Icons.notifications_outlined),
+          title: const Text('Wenn jemand etwas abhakt'),
+          subtitle: const Text('Nur auf diesem Gerät'),
+          value: state.notify,
+          onChanged: (on) => switchNotify(context, checked: on),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.event_outlined),
+          title: const Text('Wenn jemand einen Termin einträgt'),
+          subtitle: const Text('Nur auf diesem Gerät'),
+          value: state.notifyEvents,
+          onChanged: (on) => switchNotify(context, events: on),
+        ),
+      ],
     );
   }
 }
 
-Future<void> switchNotify(BuildContext context, bool on) async {
+Future<void> switchNotify(BuildContext context,
+    {bool? checked, bool? events}) async {
   final messenger = ScaffoldMessenger.of(context);
-  if (!await context.read<AppState>().setNotify(on)) {
+  if (!await context
+      .read<AppState>()
+      .setNotify(checked: checked, events: events)) {
     messenger.showSnackBar(const SnackBar(
         content: Text('Benachrichtigungen sind nicht erlaubt. Bitte in den '
             'Einstellungen des Geräts oder Browsers freigeben.')));

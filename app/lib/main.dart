@@ -37,7 +37,8 @@ Future<void> main() async {
   final state = AppState(repo, await repo.load(),
       themeMode: await repo.loadThemeMode(),
       localOnly: await repo.loadFlag(Repository.kLocalOnly),
-      notify: await repo.loadFlag(Repository.kNotify));
+      notify: await repo.loadFlag(Repository.kNotify),
+      notifyEvents: await repo.loadFlag(Repository.kNotifyEvents));
   final invite = takeInviteLink();
   // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.
   await state.startSync();

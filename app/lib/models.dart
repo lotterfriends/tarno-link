@@ -496,6 +496,7 @@ class CalendarEvent extends Entity {
     this.repeat = Repeat.none,
     this.repeatUntil,
     this.skip = const [],
+    this.by,
   });
 
   final String title;
@@ -520,6 +521,10 @@ class CalendarEvent extends Entity {
   /// Einzeln gelöschte Wiederholungen (Tag des Beginns, `yyyy-MM-dd`).
   final List<String> skip;
 
+  /// Wer den Termin eingetragen hat: ID des Kontos oder `home-assistant`;
+  /// `null` = ohne Konto oder von einer älteren App-Version. Wann, sagt [sort].
+  final String? by;
+
   CalendarEvent copyWith(
           {List<String>? childIds,
           List<String>? parentIds,
@@ -538,6 +543,7 @@ class CalendarEvent extends Entity {
         repeat: repeat,
         repeatUntil: repeatUntil,
         skip: skip ?? this.skip,
+        by: by,
       );
 
   @override
@@ -557,6 +563,7 @@ class CalendarEvent extends Entity {
         if (repeat != Repeat.none) 'repeat': repeat.name,
         if (repeatUntil != null) 'until': formatDay(repeatUntil!),
         if (skip.isNotEmpty) 'skip': skip,
+        if (by != null) 'by': by,
       };
 
   factory CalendarEvent.fromJson(Map<String, dynamic> j) {
@@ -578,6 +585,7 @@ class CalendarEvent extends Entity {
       repeat: Repeat.values.asNameMap()[j['repeat']] ?? Repeat.none,
       repeatUntil: until == null ? null : parseWall(until),
       skip: (j['skip'] as List?)?.cast<String>().toList() ?? const [],
+      by: j['by'] as String?,
     );
   }
 }

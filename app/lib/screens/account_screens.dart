@@ -283,7 +283,7 @@ class _AccountFormState extends State<AccountForm> {
       return;
     }
     navigator.popUntil((r) => r.isFirst);
-    if (!state.notify && navigator.mounted) {
+    if (!state.notify && !state.notifyEvents && navigator.mounted) {
       await _askNotify(navigator.context);
     }
   }
@@ -294,8 +294,8 @@ class _AccountFormState extends State<AccountForm> {
       builder: (c) => AlertDialog(
         title: const Text('Benachrichtigungen einschalten?'),
         content: const Text('Dieses Gerät meldet sich dann, wenn jemand aus '
-            'der Familie etwas abhakt. Das lässt sich jederzeit in den '
-            'Einstellungen ändern.'),
+            'der Familie etwas abhakt oder einen Termin einträgt. Beides '
+            'lässt sich jederzeit in den Einstellungen ändern.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c),
@@ -306,7 +306,9 @@ class _AccountFormState extends State<AccountForm> {
         ],
       ),
     );
-    if (on == true && context.mounted) await switchNotify(context, true);
+    if (on == true && context.mounted) {
+      await switchNotify(context, checked: true, events: true);
+    }
   }
 
   @override

@@ -13,6 +13,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:tarno_link/accounts.dart';
+import 'package:tarno_link/activity.dart';
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/item_images.dart';
@@ -25,6 +26,7 @@ import 'package:tarno_link/sync/account_client.dart';
 import 'package:tarno_link/sync/sync_crypto.dart';
 import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/sync/sync_service.dart';
+import 'package:tarno_link/wall_time.dart';
 
 import 'memory_images.dart';
 
@@ -83,8 +85,8 @@ class FakeNotifier extends Notifier {
   Future<bool> request() async => true;
 
   @override
-  Future<void> show(int id, String title, String body) async =>
-      shown.add('$title / $body');
+  Future<void> show(NoticeChannel channel, Notice notice) async =>
+      shown.add('${notice.title} / ${notice.body}');
 
   @override
   Future<void> setBackgroundSync(bool active) async {}
@@ -103,6 +105,7 @@ class FakePhone {
 
   AppState _app(AppData data) => AppState(repo, data,
       notify: true,
+      notifyEvents: true,
       notifier: FakeNotifier(shown),
       networkChanges: () => const Stream.empty());
 
@@ -347,6 +350,26 @@ void main() {
     expect(done.doneBy, mia.id);
     expect(DateTime.now().millisecondsSinceEpoch - done.doneAt!,
         inInclusiveRange(0, 60000));
+
+    // Ein neuer Termin meldet sich einmal, eine Änderung daran nicht.
+    a.shown.clear();
+    final event = CalendarEvent(
+        id: 'turnen',
+        sort: newSort(),
+        title: 'Turnen',
+        start: parseWall('2031-01-07'),
+        end: parseWall('2031-01-07'),
+        allDay: true,
+        by: mia.id);
+    await b.state.put(event);
+    await waitFor(() => a.shown.isNotEmpty, 'Benachrichtigung zum Termin');
+    await b.state.put(event.copyWith(skip: ['2031-01-07']));
+    await waitFor(() => a.state.data.event('turnen')!.skip.isNotEmpty,
+        'geänderter Termin');
+    expect(a.shown, [
+      'Mia hat einen Termin eingetragen / Turnen: Di. 7. Jan. 2031',
+    ]);
+    expect(b.shown, isEmpty);
 
     // Wie von einer älteren App-Version: Die Rolle fehlt in den Daten. Das
     // nächste Gerät eines Elternteils trägt sie beim Verbinden nach.
