@@ -41,6 +41,7 @@ class AppState extends ChangeNotifier {
     this._repo,
     this.data, {
     this.themeMode = ThemeMode.system,
+    this.localAccent,
     this.localOnly = false,
     this.notify = false,
     this.notifyEvents = false,
@@ -80,6 +81,11 @@ class AppState extends ChangeNotifier {
   AppData data;
   ThemeMode themeMode;
 
+  /// Akzentfarbe, die (noch) nicht beim Mitglied steht: ohne Konto gewählt
+  /// oder bevor das Mitglied abgeglichen war. Sobald es da ist, zieht sie dorthin
+  /// um, siehe [_moveAccent].
+  int? localAccent;
+
   /// Ohne Konto, nur auf diesem Gerät.
   bool localOnly;
 
@@ -93,6 +99,7 @@ class AppState extends ChangeNotifier {
   bool? _signedIn;
   bool? _backgroundSync;
   bool _addingMember = false;
+  bool _movingAccent = false;
   bool _rolesChecked = false;
   bool _checkingRole = false;
   bool _droppingParents = false;
@@ -100,6 +107,10 @@ class AppState extends ChangeNotifier {
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
+
+  /// Akzentfarbe der Person, die hier angemeldet ist (0xRRGGBB); `null` = die
+  /// übliche.
+  int? get accent => localAccent ?? data.member(sync.account?.id)?.accent;
 
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
@@ -368,6 +379,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     _addMember();
+    _moveAccent();
     _checkRoles();
     unawaited(_dropParents());
     areas.forEach(_open);
@@ -437,6 +449,7 @@ class AppState extends ChangeNotifier {
   void _replace(AppData next) {
     data = next;
     notifyListeners();
+    _moveAccent();
   }
 
   void _onRemoteData(Audience audience, AppData part) {
@@ -499,6 +512,7 @@ class AppState extends ChangeNotifier {
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
     localOnly = await _repo.loadFlag(Repository.kLocalOnly);
+    localAccent = await _repo.loadAccent();
     // Benachrichtigungen zeigt der Tab, der die Verbindung zum Server hält.
     notify = await _repo.loadFlag(Repository.kNotify);
     notifyEvents = await _repo.loadFlag(Repository.kNotifyEvents);
@@ -549,6 +563,8 @@ class AppState extends ChangeNotifier {
     }
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
+    localAccent = null;
+    await _repo.saveAccent(null);
     _replace(AppData());
   }
 
@@ -583,6 +599,38 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await _repo.saveThemeMode(mode);
+  }
+
+  Future<void> setAccent(int? accent) async {
+    final id = sync.account?.id;
+    if (data.member(id) == null) {
+      localAccent = accent;
+      notifyListeners();
+      return _repo.saveAccent(accent);
+    }
+    await update((d) {
+      final member = d.member(id);
+      if (member != null) d.put(member.copyWith(accent: () => accent));
+    });
+    await dropLocalAccent();
+  }
+
+  Future<void> dropLocalAccent() async {
+    if (localAccent == null) return;
+    localAccent = null;
+    notifyListeners();
+    await _repo.saveAccent(null);
+  }
+
+  void _moveAccent() {
+    final accent = localAccent;
+    if (_movingAccent ||
+        accent == null ||
+        data.member(sync.account?.id) == null) {
+      return;
+    }
+    _movingAccent = true;
+    unawaited(setAccent(accent).whenComplete(() => _movingAccent = false));
   }
 
   @override
