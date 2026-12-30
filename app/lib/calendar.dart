@@ -26,13 +26,18 @@ class CalendarEntry {
   bool get done => item?.done ?? false;
 
   /// Alle Beteiligten, auch wenn ihr Konto inzwischen entfernt ist; niemand =
-  /// Familie.
-  Set<Person> people(AppData data) => {
-        for (final id in event == null
-            ? [list!.personId]
-            : [...event!.parentIds, ...event!.childIds])
-          ?data.person(id),
-      };
+  /// Familie. Ein Listeneintrag, der niemandem zugeordnet ist, gehört zu der
+  /// Person seiner Liste.
+  Set<Person> people(AppData data) {
+    if (item case final item?) {
+      final assigned = data.assignedTo(item);
+      return assigned.isNotEmpty ? assigned : {?data.person(list!.personId)};
+    }
+    return {
+      for (final id in [...event!.parentIds, ...event!.childIds])
+        ?data.person(id),
+    };
+  }
 
   DateTime get firstDay => dayOf(start);
 

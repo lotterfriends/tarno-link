@@ -12,15 +12,13 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
-import '../widgets/item_text.dart';
+import '../widgets/item_tile.dart';
 import '../widgets/list_card.dart';
 import '../widgets/note_tile.dart';
 import '../widgets/search_field.dart';
 import 'cooking_editors.dart';
 import 'diary_editors.dart';
 import 'family_screen.dart';
-import 'list_editors.dart';
-import 'list_screen.dart';
 import 'recipe_screen.dart';
 
 /// Lupe, die die Suche öffnet.
@@ -114,7 +112,8 @@ class _SearchScreenState extends State<SearchScreen> {
                   icon: Icons.search_off, text: 'Nichts gefunden.'),
             ..._section('Personen', found.people, _person),
             ..._section('Listen', found.lists, (l) => ListGrid([l])),
-            ..._section('Einträge', found.items, (i) => _item(i, query, data)),
+            ..._section('Einträge', found.items, (i) => ItemTile(i,
+                key: ValueKey(i.id), excerpt: query.excerpt(i.note))),
             ..._section(
                 'Termine',
                 found.events,
@@ -163,47 +162,6 @@ class _SearchScreenState extends State<SearchScreen> {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => _open(context, PersonScreen(personId: p.id)),
       ));
-
-  /// Wie in der Liste, dazu ihr Name und ein Knopf, der sie öffnet.
-  Widget _item(ListItem item, SearchQuery query, AppData data) {
-    final list = data.list(item.listId)!;
-    final shown = list.memo ? item.asPoint : item;
-    final details = [
-      list.name,
-      ?item.store,
-      ?data.tagOf(item),
-      if (shown.due case final due? when shown.pause?.until != null ||
-          !shown.pausedOn(today()))
-        formatDue(due, shown.dueHasTime),
-      ?query.excerpt(item.note),
-    ].join(' · ');
-    return _card(ListTile(
-      key: ValueKey(item.id),
-      contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-      leading: list.memo
-          ? PointMark(done: item.done)
-          : shown.pausedOn(today())
-              ? ResumeButton(item)
-              : DoneCheckbox(
-                  label: '${item.text} erledigt',
-                  value: item.done,
-                  onChanged: (v) => setItemDone(context, item, v),
-                ),
-      title: ItemTitle(shown),
-      subtitle: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (list.audience != Audience.family) AudienceIcon(list.audience),
-        if (list.memo && !item.done) TaskButton(item),
-        IconButton(
-          tooltip: 'Liste „${list.name}“ öffnen',
-          icon: ListIcon(list.icon),
-          onPressed: () => _open(
-              context, ListScreen(listId: list.id, showDone: item.done)),
-        ),
-      ]),
-      onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
-    ));
-  }
 
   Widget _note(Note n, SearchQuery query, AppData data) {
     final person = data.person(n.personId);

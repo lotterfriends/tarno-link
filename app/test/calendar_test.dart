@@ -162,6 +162,17 @@ void main() {
     expect(titles(const CalendarFilter.family()), ['familie']);
     expect(titles(const CalendarFilter.person('mia')), ['Heft kaufen', 'arzt']);
     expect(titles(const CalendarFilter.person('anna')), ['arzt', 'yoga']);
+    // Zugeordnet zählt, wer am Eintrag steht, nicht mehr die Liste.
+    d.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Heft kaufen',
+        due: parseWall('2027-01-05'),
+        personIds: const ['anna']));
+    expect(titles(const CalendarFilter.person('mia')), ['arzt']);
+    expect(titles(const CalendarFilter.person('anna')),
+        ['Heft kaufen', 'arzt', 'yoga']);
   });
 
   test('Überfällig ist nur Offenes von früheren Tagen, Ältestes zuerst', () {

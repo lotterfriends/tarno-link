@@ -54,10 +54,11 @@ class _ListScreenState extends State<ListScreen> {
   String? _store;
   String? _tag;
 
-  /// Termin, Wiederholung, Links und Bilder für den nächsten neuen Eintrag.
+  /// Termin, Wiederholung, Personen, Links und Bilder für den nächsten neuen Eintrag.
   DateTime? _due;
   ItemRepeat? _repeat;
   List<String> _links = const [];
+  Set<String> _people = const {};
   final _images = PickedImages();
   bool _loadingImages = false;
 
@@ -97,8 +98,8 @@ class _ListScreenState extends State<ListScreen> {
     if (text.isEmpty) return;
     if (_loadingImages) return showImagesLoading(context);
     final messenger = ScaffoldMessenger.of(context);
-    final (due, repeat, links, jpegs) =
-        (_due, _repeat, _links, _images.jpegs);
+    final (due, repeat, links, people, jpegs) =
+        (_due, _repeat, _links, _people, _images.jpegs);
     _text.clear();
     final item = ListItem(
       id: newId(),
@@ -111,11 +112,13 @@ class _ListScreenState extends State<ListScreen> {
       repeat: list.memo ? null : _repeat,
       links: _links,
       tag: _tagFor(list),
+      personIds: [..._people],
     );
     final images = NewItemImage.all(_images.jpegs);
     setState(() {
       _due = _repeat = null;
       _links = const [];
+      _people = const {};
       _images.clear();
     });
     final key = PastItem.keyOf(text);
@@ -144,6 +147,7 @@ class _ListScreenState extends State<ListScreen> {
         _due = due;
         _repeat = repeat;
         _links = links;
+        _people = people;
         _images
           ..clear()
           ..add(jpegs);
@@ -181,6 +185,12 @@ class _ListScreenState extends State<ListScreen> {
       _due = d;
       _repeat = _repeat?.startingAt(d);
     });
+  }
+
+  Future<void> _pickPeople() async {
+    final people = await pickPeople(
+        context, context.read<AppState>().data.people, _people);
+    if (people != null && mounted) setState(() => _people = people);
   }
 
   Future<void> _pickRepeat(BuildContext chip) async {
@@ -274,6 +284,7 @@ class _ListScreenState extends State<ListScreen> {
     final shown = list.memo ? item.asPoint : item;
     final point = list.memo && !item.done;
     final showImages = list.showImages && images.isNotEmpty;
+    final people = state.data.assignedTo(item);
     final details = itemDetails(context, shown,
         checked: item.doneAt == null ? null : formatChecked(item, state.data),
         images: showImages ? 0 : images.length,
@@ -317,7 +328,10 @@ class _ListScreenState extends State<ListScreen> {
                     ),
                 ],
               ),
-        trailing: item.price == null && item.links.isEmpty && !point
+        trailing: item.price == null &&
+                item.links.isEmpty &&
+                people.isEmpty &&
+                !point
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
@@ -325,6 +339,7 @@ class _ListScreenState extends State<ListScreen> {
                   if (item.price != null)
                     Text(formatPrice(item.price!),
                         style: Theme.of(context).textTheme.titleMedium),
+                  if (people.isNotEmpty) PeopleAvatars(people),
                   if (item.links.isNotEmpty) OpenLinksButton(item),
                   if (point) TaskButton(item),
                 ],
@@ -434,7 +449,8 @@ class _ListScreenState extends State<ListScreen> {
       );
 
   /// Eingabe für neue Einträge am unteren Rand.
-  Widget _addBar(PlannerList list, List<String> stores, {required bool wide}) =>
+  Widget _addBar(PlannerList list, List<String> stores, AppData data,
+          {required bool wide}) =>
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(
@@ -519,6 +535,23 @@ class _ListScreenState extends State<ListScreen> {
                     ),
                     const SizedBox(width: 8),
                   ],
+                  if (data.people.isNotEmpty) ...[
+                    InputChip(
+                      avatar: const Icon(Icons.person_outline),
+                      label: Text(_people.isEmpty
+                          ? 'Person'
+                          : _people
+                              .map((id) => data.person(id)?.name)
+                              .nonNulls
+                              .join(', ')),
+                      onPressed: _pickPeople,
+                      deleteButtonTooltipMessage: 'Personen entfernen',
+                      onDeleted: _people.isEmpty
+                          ? null
+                          : () => setState(() => _people = const {}),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   InputChip(
                     avatar: const Icon(Icons.add_photo_alternate_outlined),
                     label: Text(_loadingImages
@@ -571,7 +604,7 @@ class _ListScreenState extends State<ListScreen> {
     }
     final all = data.itemsOf(list.id);
     final query = SearchQuery(_search.text);
-    final items = all.where((i) => itemMatches(query, i, data.tagOf(i))).toList();
+    final items = all.where((i) => itemMatches(query, i, data)).toList();
     bool isPaused(ListItem i) => !list.memo && i.pausedOn(today());
     final paused = items.where((i) => !i.done && isPaused(i)).toList();
     final open = items.where((i) => !i.done && !isPaused(i)).toList();
@@ -734,7 +767,7 @@ class _ListScreenState extends State<ListScreen> {
                   ),
                 ),
                 if ((wide || _adding) && !_searching)
-                  _addBar(list, stores, wide: wide),
+                  _addBar(list, stores, data, wide: wide),
               ],
             ),
           ),

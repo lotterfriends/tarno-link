@@ -129,6 +129,41 @@ class PersonAvatar extends StatelessWidget {
   }
 }
 
+/// Kleine Bilder von [people] nebeneinander, ab dem vierten nur die Anzahl der
+/// übrigen.
+class PeopleAvatars extends StatelessWidget {
+  const PeopleAvatars(this.people, {super.key});
+
+  final Iterable<Person> people;
+
+  static const _shown = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    // Eine Person mehr nähme so viel Platz weg wie „+1“.
+    final shown = people.length > _shown + 1 ? _shown : people.length;
+    return Tooltip(
+      message: 'Für ${people.map((p) => p.name).join(', ')}',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final p in people.take(shown))
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: PersonAvatar(p, radius: 12),
+            ),
+          if (people.length > shown)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text('+${people.length - shown}',
+                  style: Theme.of(context).textTheme.labelMedium),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Anfangsbuchstabe von [name], lesbar auf [color].
 class _Initial extends StatelessWidget {
   const _Initial(this.name, {required this.color, required this.size});
@@ -744,14 +779,15 @@ class _EmojiDialogState extends State<_EmojiDialog> {
       );
 }
 
-/// Auswahl beteiligter Personen über ihre IDs; niemand = Familie.
+/// Auswahl beteiligter Personen über ihre IDs; niemand = [none].
 class PeoplePicker extends StatelessWidget {
   const PeoplePicker(
       {super.key,
       required this.people,
       required this.selected,
       required this.onChanged,
-      this.single = false});
+      this.single = false,
+      this.none = 'Familie'});
 
   final List<Person> people;
   final Set<String> selected;
@@ -759,6 +795,7 @@ class PeoplePicker extends StatelessWidget {
 
   /// Höchstens eine Person wählbar.
   final bool single;
+  final String none;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -766,8 +803,10 @@ class PeoplePicker extends StatelessWidget {
         runSpacing: 8,
         children: [
           FilterChip(
-            avatar: const Icon(Icons.family_restroom),
-            label: const Text('Familie'),
+            avatar: Icon(none == 'Familie'
+                ? Icons.family_restroom
+                : Icons.person_off_outlined),
+            label: Text(none),
             showCheckmark: false,
             selected: selected.isEmpty,
             onSelected: (_) => onChanged({}),
@@ -785,6 +824,36 @@ class PeoplePicker extends StatelessWidget {
             ),
         ],
       );
+}
+
+/// Fragt, wem ein Eintrag zugeordnet sein soll; `null` = abgebrochen.
+Future<Set<String>?> pickPeople(
+    BuildContext context, List<Person> people, Set<String> selected) {
+  var chosen = selected;
+  return showDialog<Set<String>>(
+    context: context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (_, setState) => AlertDialog(
+        title: const Text('Für wen?'),
+        content: SingleChildScrollView(
+          child: PeoplePicker(
+            none: 'Niemand',
+            people: people,
+            selected: chosen,
+            onChanged: (v) => setState(() => chosen = v),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Abbrechen')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialog, chosen),
+              child: const Text('Übernehmen')),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Formular als Dialog: auf schmalen Bildschirmen bildschirmfüllend.

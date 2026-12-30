@@ -63,10 +63,16 @@ class SearchScope {
   final bool familyNotes;
 }
 
-/// [tag] ist der, der am Eintrag zu sehen ist, siehe [AppData.tagOf].
-bool itemMatches(SearchQuery q, ListItem i, String? tag,
+bool itemMatches(SearchQuery q, ListItem i, AppData data,
         [Iterable<String?> context = const []]) =>
-    q.matches([i.text, i.note, i.store, tag, ...i.links], context);
+    q.matches([
+      i.text,
+      i.note,
+      i.store,
+      data.tagOf(i),
+      ...i.links,
+      for (final p in data.assignedTo(i)) p.name,
+    ], context);
 
 bool diaryEntryMatches(SearchQuery q, Diary diary, DiaryEntry e,
         [Iterable<String?> context = const []]) =>
@@ -156,10 +162,13 @@ SearchResults search(AppData data, String query,
           [nameOf(l.personId)]))
       .toList();
 
-  final items = data.items.where((i) => switch (lists[i.listId]) {
-        final l? => itemMatches(q, i, data.tagOf(i), [l.name, nameOf(l.personId)]),
-        null => false,
-      });
+  final items = data.items.where((i) {
+    final list = data.list(i.listId);
+    if (list == null) return false;
+    return (lists.containsKey(list.id) ||
+            data.assignedTo(i).any((p) => p.id == personId)) &&
+        itemMatches(q, i, data, [list.name, nameOf(list.personId)]);
+  });
   // Von einer Wiederholung nur den offenen oder zuletzt erledigten Eintrag.
   final series = <(String, String)>{};
   found.items = [

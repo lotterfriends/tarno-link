@@ -478,8 +478,8 @@ class TaskButton extends StatelessWidget {
       );
 }
 
-/// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, Links, Bilder, bei
-/// Angeboten auch Markt, Preis und Gültigkeit, in Listen mit Tags der Tag.
+/// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, Links, Bilder,
+/// Personen, bei Angeboten auch Markt, Preis und Gültigkeit, in Listen mit Tags der Tag.
 class ItemEditor extends StatefulWidget {
   const ItemEditor({super.key, required this.item, required PlannerList this.list})
       : point = null;
@@ -497,7 +497,8 @@ class ItemEditor extends StatefulWidget {
             store: point.store,
             price: point.price,
             validUntil: point.validUntil,
-            tag: point.tag);
+            tag: point.tag,
+            personIds: point.personIds);
 
   final ListItem item;
   final ListItem? point;
@@ -524,6 +525,9 @@ class _ItemEditorState extends State<ItemEditor> {
   late ItemPause? _pause =
       _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
+  late Set<String> _people = {
+    for (final p in context.read<AppState>().data.assignedTo(_old)) p.id,
+  };
 
   /// Gewählter Tag je Liste, solange nicht der bisherige gilt: Beim Verschieben
   /// stehen die der neuen Liste zur Wahl.
@@ -689,6 +693,7 @@ class _ItemEditorState extends State<ItemEditor> {
                 ? d.tagNamed(target.id, _tagIn(target.id))
                 : null
             : _tagIn(_old.listId),
+        personIds: [..._people],
       );
       d.put(item);
       if (missed) d.pause(now.next, _pause!.until);
@@ -900,6 +905,8 @@ class _ItemEditorState extends State<ItemEditor> {
                 _old.price != null ||
                 _old.validUntil != null);
     final memo = target?.memo ?? false;
+    // Wer schon eingetragen ist, bleibt wählbar, auch ohne Konto.
+    final people = {...data.people, ...data.assignedTo(_old)}.toList();
     // Nach dem Speichern steht der Eintrag dort.
     final tagList = data.list(_moveTo) ?? data.list(target?.id);
     return EditorFrame(
@@ -939,6 +946,15 @@ class _ItemEditorState extends State<ItemEditor> {
         if (tagList != null && tagList.hasTags) ...[
           const Text('Tag'),
           _tagChips(data, tagList.id),
+        ],
+        if (people.isNotEmpty) ...[
+          const Text('Für'),
+          PeoplePicker(
+            none: 'Niemand',
+            people: people,
+            selected: _people,
+            onChanged: (v) => setState(() => _people = v),
+          ),
         ],
         if (offer) ...[
           TextField(

@@ -187,6 +187,16 @@ void main() {
     ]);
   });
 
+  test('Zugeordnete Einträge über die Person', () {
+    final d = _data()
+      ..put(const ListItem(
+          id: 'c', sort: 3, listId: 'l', text: 'Eier', personIds: ['tom']));
+    expect(_ids(hits('tom', data: d).items), ['c']);
+    const tom = SearchScope.person('tom');
+    expect(_ids(hits('eier', data: d, scope: tom).items), ['c']);
+    expect(hits('milch', data: d, scope: tom).items, isEmpty);
+  });
+
   test('Tags nur, wo sie gelten', () {
     final d = AppData()
       ..put(const PlannerList(

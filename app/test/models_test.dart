@@ -46,6 +46,39 @@ void main() {
     expect(d.event('mitAnna')!.parentIds, ['anna']);
   });
 
+  test('Einträge zuordnen: bleibt erhalten, gelöschte Personen fallen weg', () {
+    const mia = Child(id: 'mia', sort: 1, name: 'Mia');
+    ListItem item(String id, List<String> people, {DateTime? due}) => ListItem(
+        id: id, sort: 1, listId: 'l', text: id, due: due, personIds: people);
+    final d = AppData()
+      ..put(mia)
+      ..put(const Member(id: 'anna', sort: 1, name: 'Anna'))
+      ..put(const Member(id: 'konto', sort: 2, name: 'Mia K.', childId: 'mia'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Aufgaben'))
+      ..put(const PlannerList(id: 'z', sort: 2, name: 'Ziel'))
+      ..put(item('beide', ['anna', 'mia']))
+      ..put(item('konto', ['konto', 'mia', 'weg']))
+      ..put(item('termin', ['mia'], due: DateTime.utc(2027)))
+      ..put(item('niemand', []));
+    ListItem of(String id) => d.table(Kind.item)[id] as ListItem;
+    expect(ListItem.fromJson(of('beide').toJson()).personIds, ['anna', 'mia']);
+    expect(of('niemand').toJson(), isNot(contains('people')));
+    // Das verknüpfte Konto ist das Kind.
+    expect(d.assignedTo(of('konto')), {mia});
+    expect(d.undatedItemsOf('mia').map((i) => i.id), ['beide', 'konto']);
+    expect(d.undatedItemsOf('anna').map((i) => i.id), ['beide']);
+    final moved = d.moveItems(['beide'], 'z').single;
+    expect(of(moved).personIds, ['anna', 'mia']);
+    d.setDone(moved, true, at: DateTime.utc(2027));
+    expect(d.undatedItemsOf('anna'), isEmpty);
+
+    d.delete(mia);
+    expect(d.items, hasLength(4));
+    expect(of(moved).personIds, ['anna']);
+    expect(of('konto').personIds, ['weg']);
+    expect(d.assignedTo(of('konto')), isEmpty);
+  });
+
   test('Listen und Notizen gehören auch zu Eltern und gehen nicht verloren', () {
     const anna = Member(id: 'anna', sort: 1, name: 'Anna');
     final d = AppData()
