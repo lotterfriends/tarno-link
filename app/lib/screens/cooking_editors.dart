@@ -117,6 +117,11 @@ class _RecipeEditorState extends State<RecipeEditor> {
       TextEditingController(text: _from?.ingredients.join('\n'));
   late final _steps = TextEditingController(text: _from?.steps);
   late final _note = TextEditingController(text: _from?.note);
+  final _category = TextEditingController();
+  late final _categories = [...?_from?.categories];
+
+  /// Zum Einstieg, bis es eigene Kategorien gibt.
+  static const _starters = ['Backen', 'Schnell', 'Suppen'];
   late int _servings = _from?.servings ?? Recipe.defaultServings;
   late String? _photo = _from?.photo;
   bool _loading = false;
@@ -127,10 +132,38 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
   @override
   void dispose() {
-    for (final c in [_name, _minutes, _ingredients, _steps, _note]) {
+    for (final c in [_name, _minutes, _ingredients, _steps, _note, _category]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Vorschläge und gewählte Kategorien, jede einmal. Neue stehen hinten,
+  /// damit beim Antippen nichts unter dem Finger wegrutscht.
+  List<String> _choices(AppData data) {
+    final seen = <String>{};
+    return [
+      for (final c in [
+        ...data.recipeCategories,
+        ..._starters,
+        ..._categories,
+      ])
+        if (seen.add(c.toLowerCase())) c,
+    ];
+  }
+
+  /// Wählt die eingetippte Kategorie, in der Schreibweise, die es schon gibt.
+  void _addCategory() {
+    final text = _category.text.trim();
+    if (text.isEmpty) return;
+    bool same(String c) => c.toLowerCase() == text.toLowerCase();
+    if (!_categories.any(same)) {
+      _categories.add(_choices(context.read<AppState>().data)
+              .where(same)
+              .firstOrNull ??
+          text);
+    }
+    _category.clear();
   }
 
   Future<void> _pickPhoto() async {
@@ -158,6 +191,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
   }
 
   Future<bool> _save() async {
+    // Auch, was noch ohne Tipp auf das Plus im Feld steht.
+    setState(_addCategory);
     final name = _name.text.trim();
     final minutes = int.tryParse(_minutes.text.trim());
     final recipe = Recipe(
@@ -172,6 +207,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
       ],
       steps: _steps.text.trim(),
       note: _note.text.trim(),
+      categories: [..._categories],
       source: _from?.source,
       photo: _photo,
     );
@@ -261,6 +297,38 @@ class _RecipeEditorState extends State<RecipeEditor> {
           child: ServingsStepper(
               value: _servings,
               onChanged: (v) => setState(() => _servings = v)),
+        ),
+        const Text('Kategorien'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final c in _choices(context.watch<AppState>().data))
+              FilterChip(
+                label: Text(c),
+                selected: _categories
+                    .any((x) => x.toLowerCase() == c.toLowerCase()),
+                onSelected: (on) => setState(() => on
+                    ? _categories.add(c)
+                    : _categories.removeWhere(
+                        (x) => x.toLowerCase() == c.toLowerCase())),
+              ),
+          ],
+        ),
+        TextField(
+          controller: _category,
+          maxLength: 40,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            labelText: 'Neue Kategorie',
+            counterText: '',
+            suffixIcon: IconButton(
+              tooltip: 'Kategorie hinzufügen',
+              icon: const Icon(Icons.add),
+              onPressed: () => setState(_addCategory),
+            ),
+          ),
+          onSubmitted: (_) => setState(_addCategory),
         ),
         TextField(
           controller: _ingredients,

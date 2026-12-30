@@ -113,10 +113,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   style: theme.textTheme.headlineMedium
                       ?.copyWith(color: theme.colorScheme.primary)),
             ),
-            if (recipe.minutes != null)
+            if (recipeDetails(recipe) case final details
+                when details.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(formatMinutes(recipe.minutes!), style: muted),
+                child: Text(details, style: muted),
               ),
             const SizedBox(height: 16),
             Wrap(
@@ -207,6 +208,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
     );
   }
 }
+
+/// Dauer und Kategorien in einer Zeile.
+String recipeDetails(Recipe r) =>
+    [if (r.minutes case final m?) formatMinutes(m), ...r.categories]
+        .join(' · ');
 
 /// Herz, das ein Rezept für alle zum Lieblingsrezept macht.
 class FavoriteButton extends StatelessWidget {

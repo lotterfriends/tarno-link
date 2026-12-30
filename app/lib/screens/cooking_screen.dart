@@ -27,6 +27,9 @@ class CookingScreen extends StatefulWidget {
 class _CookingScreenState extends State<CookingScreen> {
   var _page = _Page.week;
   bool _favorites = false;
+
+  /// Gewählte Kategorien, klein geschrieben.
+  final _categories = <String>{};
   DateTime _monday = mondayOf(today());
   final _search = TextEditingController();
 
@@ -283,9 +286,15 @@ class _CookingScreenState extends State<CookingScreen> {
         ),
       ];
     }
+    final categories = data.recipeCategories;
+    // Eine Kategorie verschwindet mit ihrem letzten Rezept.
+    final chosen =
+        categories.where((c) => _categories.contains(c.toLowerCase())).toList();
     final found = [
       for (final r in searchRecipes(recipes, _search.text))
-        if (!_favorites || data.isFavorite(r)) r,
+        if ((!_favorites || data.isFavorite(r)) &&
+            chosen.every(r.inCategory))
+          r,
     ];
     return [
       SearchField(
@@ -295,9 +304,8 @@ class _CookingScreenState extends State<CookingScreen> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: FilterChip(
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
+          FilterChip(
             avatar:
                 Icon(_favorites ? Icons.favorite : Icons.favorite_border),
             showCheckmark: false,
@@ -305,7 +313,16 @@ class _CookingScreenState extends State<CookingScreen> {
             selected: _favorites,
             onSelected: (on) => setState(() => _favorites = on),
           ),
-        ),
+          for (final c in categories)
+            FilterChip(
+              showCheckmark: false,
+              label: Text(c),
+              selected: chosen.contains(c),
+              onSelected: (on) => setState(() => on
+                  ? _categories.add(c.toLowerCase())
+                  : _categories.remove(c.toLowerCase())),
+            ),
+        ]),
       ),
       if (found.isEmpty)
         _favorites && !recipes.any(data.isFavorite)
@@ -324,8 +341,10 @@ class _CookingScreenState extends State<CookingScreen> {
               contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
               leading: RecipePhoto(r, width: 84, height: 56),
               title: Text(r.name),
-              subtitle:
-                  r.minutes == null ? null : Text(formatMinutes(r.minutes!)),
+              subtitle: switch (recipeDetails(r)) {
+                '' => null,
+                final details => Text(details),
+              },
               trailing: FavoriteButton(r),
               onTap: () => openRecipe(context, r.id),
             ),

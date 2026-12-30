@@ -761,6 +761,62 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Rezepte in mehrere Kategorien einordnen und filtern',
+      (tester) async {
+    init();
+    await state.put(const Recipe(
+        id: 'a', sort: 0, name: 'Auflauf', categories: ['Ofen']));
+    await state.put(const Recipe(id: 'b', sort: 1, name: 'Brot'));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Brot'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Rezept bearbeiten'));
+    await tester.pumpAndSettle();
+    final baking = find.widgetWithText(FilterChip, 'Backen');
+    await tester.ensureVisible(baking);
+    await tester.pumpAndSettle();
+    // Antippen verschiebt die anderen nicht.
+    final soups = find.widgetWithText(FilterChip, 'Suppen');
+    await tester.tap(soups);
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widgetList<FilterChip>(find.byType(FilterChip))
+            .map((c) => (c.label as Text).data),
+        ['Ofen', 'Backen', 'Schnell', 'Suppen']);
+    await tester.tap(soups);
+    await tester.tap(baking);
+    final field = find.widgetWithText(TextField, 'Neue Kategorie');
+    await tester.ensureVisible(field);
+    // Vorhandene in ihrer Schreibweise, neue ohne Tipp auf das Plus.
+    await tester.enterText(field, 'ofen');
+    await tester.tap(find.byTooltip('Kategorie hinzufügen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'Frühstück');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.recipe('b')!.categories, ['Backen', 'Ofen', 'Frühstück']);
+    expect(state.data.recipeCategories, ['Backen', 'Frühstück', 'Ofen']);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Ofen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Auflauf'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'Backen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Auflauf'), findsNothing);
+    expect(find.text('Brot'), findsOneWidget);
+    // Ohne ein Rezept darin verschwindet die Kategorie samt Filter.
+    await state.delete(state.data.recipe('b')!);
+    await tester.pumpAndSettle();
+    expect(find.text('Auflauf'), findsOneWidget);
+  });
+
   testWidgets('Lieblingsrezepte markieren und filtern', (tester) async {
     init();
     await state.put(const Recipe(id: 'a', sort: 0, name: 'Auflauf'));
@@ -789,7 +845,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Fladen');
     final note = find.widgetWithText(TextField, 'Notizen');
-    await tester.ensureVisible(note);
+    await tester.dragUntilVisible(
+        note, find.byType(Scrollable).hitTestable().first, const Offset(0, -200));
     await tester.enterText(note, 'Weniger Salz\nLänger backen');
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();

@@ -91,7 +91,7 @@ bool diaryEntryMatches(SearchQuery q, Diary diary, DiaryEntry e,
 /// vorkommt.
 List<Recipe> searchRecipes(List<Recipe> recipes, String query) {
   final q = SearchQuery(query);
-  return recipes.where((r) => q.matches([r.name, ...r.ingredients])).toList();
+  return recipes.where((r) => q.matches([r.name, ...r.ingredients, ...r.categories])).toList();
 }
 
 /// Treffer von [search] nach Art.
@@ -193,7 +193,7 @@ SearchResults search(AppData data, String query,
   if (personId != null) return found;
   found.people = data.people.where((p) => q.matches([p.name])).toList();
   found.recipes = data.recipes
-      .where((r) => q.matches([r.name, ...r.ingredients, r.steps, r.note]))
+      .where((r) => q.matches([r.name, ...r.ingredients, r.steps, r.note, ...r.categories]))
       .toList();
   final meals = data
       .table(Kind.meal)

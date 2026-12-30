@@ -88,6 +88,7 @@ AppData fullData() => AppData()
       ingredients: ['1 l Brühe'],
       steps: 'Kochen.',
       note: 'Weniger Salz.',
+      categories: ['Suppen', 'Schnell'],
       source: 'https://rezepte.example/suppe',
       photo: 'AAAA'))
   ..put(const Favorite(id: 'r', sort: 12))
