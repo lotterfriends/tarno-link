@@ -603,7 +603,16 @@ class PeoplePicker extends StatelessWidget {
           for (final p in people)
             FilterChip(
               avatar: PersonAvatar(p, radius: 12),
-              label: Text(p.name),
+              label: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(child: Text(p.name, overflow: TextOverflow.ellipsis)),
+                // Der Haken zeigt, dass sich mehrere ankreuzen lassen. Hinter
+                // dem Namen, damit er das Bild nicht verdeckt.
+                if (!single && selected.contains(p.id))
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(Icons.check, size: 16),
+                  ),
+              ]),
               showCheckmark: false,
               selected: selected.contains(p.id),
               onSelected: (on) => onChanged({

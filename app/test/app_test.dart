@@ -719,6 +719,51 @@ void main() {
     }
   });
 
+  testWidgets('Gemeinsamer Termin zeigt alle Avatare und steht bei jeder Person',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'l', sort: 2, name: 'Leo'))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna')));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Anna'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Termin anlegen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Zoo');
+    expect(find.text('Für wen? Mehrere möglich'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, 'Mia'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+
+    void expectBothAvatars() {
+      final tile = find.widgetWithText(EntryTile, 'Zoo');
+      expect(tile, findsOneWidget);
+      expect(
+          tester
+              .widgetList<PersonAvatar>(find.descendant(
+                  of: tile, matching: find.byType(PersonAvatar)))
+              .map((a) => a.person.name),
+          unorderedEquals(['Anna', 'Mia']));
+    }
+
+    expectBothAvatars();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.pumpAndSettle();
+    expectBothAvatars();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Leo'));
+    await tester.pumpAndSettle();
+    expect(find.byType(EntryTile), findsNothing);
+  });
+
   testWidgets('Elternteile haben im Reiter Familie dasselbe wie Kinder',
       (tester) async {
     init();

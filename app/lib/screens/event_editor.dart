@@ -219,12 +219,14 @@ class _EventEditorState extends State<EventEditor> {
           decoration:
               InputDecoration(labelText: 'Titel', errorText: _titleError),
         ),
-        if (people.isNotEmpty)
+        if (people.isNotEmpty) ...[
+          const Text('Für wen? Mehrere möglich'),
           PeoplePicker(
             people: people,
             selected: _people,
             onChanged: (v) => setState(() => _people = v),
           ),
+        ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Ganztägig'),
