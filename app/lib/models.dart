@@ -267,6 +267,7 @@ class ListItem extends Entity {
     this.pause,
     this.next,
     this.note = '',
+    this.links = const [],
     this.store,
     this.price,
     this.validUntil,
@@ -298,6 +299,12 @@ class ListItem extends Entity {
   /// Abgehakt und wiederholt: ID des Eintrags, der dabei folgte.
   final String? next;
   final String note;
+
+  /// Webseiten (http/https), höchstens [maxLinks].
+  final List<String> links;
+
+  /// Damit der Eintrag in einen Datensatz passt.
+  static const maxLinks = 10;
 
   /// Nur Angebote: Markt, Preis in Cent, letzter Tag.
   final String? store;
@@ -377,6 +384,7 @@ class ListItem extends Entity {
         pause: pause == null ? this.pause : pause(),
         next: next == null ? this.next : next(),
         note: note,
+        links: links,
         store: store,
         price: price,
         validUntil: validUntil == null ? this.validUntil : validUntil(),
@@ -402,6 +410,7 @@ class ListItem extends Entity {
         if (pause != null) 'pause': pause!.toJson(),
         if (next != null) 'next': next,
         if (note.isNotEmpty) 'note': note,
+        if (links.isNotEmpty) 'links': links,
         if (store != null) 'store': store,
         if (price != null) 'price': price,
         if (validUntil != null) 'until': formatDay(validUntil!),
@@ -425,6 +434,7 @@ class ListItem extends Entity {
       pause: repeat == null ? null : ItemPause.fromJson(j['pause']),
       next: j['next'] as String?,
       note: j['note'] as String? ?? '',
+      links: [...?(j['links'] as List?)?.whereType<String>()],
       store: j['store'] as String?,
       price: (j['price'] as num?)?.toInt(),
       validUntil: until == null ? null : parseWall(until),

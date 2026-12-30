@@ -10,6 +10,8 @@ import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
+import '../widgets/item_links.dart';
+import 'page_images_screen.dart';
 import '../widgets/repeat_picker.dart';
 
 /// Liste anlegen oder ändern.
@@ -288,8 +290,8 @@ class _CategoryEditorState extends State<CategoryEditor> {
       );
 }
 
-/// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, bei Angeboten auch Markt,
-/// Preis und Gültigkeit.
+/// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, Links, Bilder, bei
+/// Angeboten auch Markt, Preis und Gültigkeit.
 class ItemEditor extends StatefulWidget {
   const ItemEditor({super.key, required this.item, required this.list});
 
@@ -315,6 +317,7 @@ class _ItemEditorState extends State<ItemEditor> {
   late ItemPause? _pause =
       _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
+  late final _links = [..._old.links];
   final _added = PickedImages();
   final _removed = <String>{};
   bool _loadingImages = false;
@@ -368,6 +371,7 @@ class _ItemEditorState extends State<ItemEditor> {
         pause: toggled ? now.pause : _pause,
         next: (now ?? _old).next,
         note: _note.text.trim(),
+        links: _links,
         store: store.isEmpty ? null : store,
         price: price,
         validUntil: _validUntil,
@@ -387,8 +391,20 @@ class _ItemEditorState extends State<ItemEditor> {
     return true;
   }
 
-  Future<void> _pickImages() async {
-    final jpegs = await pickItemImages(context, () {
+  Future<void> _addLink() async {
+    final added = await askLink(context, _links);
+    if (added == null || !mounted) return;
+    setState(() => _links.add(added.link));
+    if (added.search) await _pickImages(added.link);
+  }
+
+  /// Vom Gerät oder von der Seite [link].
+  Future<void> _pickImages([String? link]) async {
+    if (_loadingImages) return;
+    final pick = link == null
+        ? pickItemImages
+        : (BuildContext c, VoidCallback l) => pickPageImages(c, link, l);
+    final jpegs = await pick(context, () {
       if (mounted) setState(() => _loadingImages = true);
     });
     if (!mounted) return;
@@ -575,6 +591,13 @@ class _ItemEditorState extends State<ItemEditor> {
             maxLines: 6,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Notiz'),
+          ),
+          const Text('Links'),
+          ItemLinksField(
+            links: _links,
+            onAdd: _addLink,
+            onRemove: (l) => setState(() => _links.remove(l)),
+            onSearch: _pickImages,
           ),
           const Text('Bilder'),
           ItemImagesField(

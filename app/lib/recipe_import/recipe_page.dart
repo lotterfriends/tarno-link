@@ -23,7 +23,7 @@ List<String> jsonLdBlocks(String html) {
 
 /// Adresse aus einem eingefügten Text, auch wenn mehr darin steht („Schau
 /// mal: https://…“) oder das `https://` fehlt.
-Uri? recipeUrl(String text) {
+Uri? webUrl(String text) {
   text = text.trim();
   final found =
       RegExp(r'https?://\S+', caseSensitive: false).firstMatch(text)?[0] ??
@@ -37,7 +37,7 @@ Uri? recipeUrl(String text) {
 /// Liest das Rezept aus den JSON-LD-Blöcken einer Seite; `null` = keins da.
 /// [image] ist die Adresse des Bildes.
 ({Recipe recipe, Uri? image})? readRecipe(List<String> blocks, Uri page) {
-  for (final node in blocks.expand((b) => _recipes(_decode(b), 0))) {
+  for (final node in blocks.expand((b) => _recipes(decodeJsonLd(b), 0))) {
     final name = _text(node['name']);
     final ingredients = [
       for (final i in _list(node['recipeIngredient'] ?? node['ingredients']))
@@ -63,7 +63,7 @@ Uri? recipeUrl(String text) {
         steps: _cut(steps, maxSteps),
         source: page.toString().length > 1000 ? null : page.toString(),
       ),
-      image: image == null ? null : _resolve(page, image),
+      image: image == null ? null : resolveLink(page, image),
     );
   }
   return null;
@@ -75,7 +75,7 @@ const maxSteps = 8000;
 String _cut(String s, int length) =>
     s.length <= length ? s : String.fromCharCodes(s.runes.take(length));
 
-Uri? _resolve(Uri page, String link) {
+Uri? resolveLink(Uri page, String link) {
   try {
     final u = page.resolve(link);
     return u.isScheme('http') || u.isScheme('https') ? u : null;
@@ -84,7 +84,7 @@ Uri? _resolve(Uri page, String link) {
   }
 }
 
-Object? _decode(String json) {
+Object? decodeJsonLd(String json) {
   try {
     return jsonDecode(json);
   } on FormatException {
@@ -119,7 +119,7 @@ List<String> _steps(Object? v, int depth) {
   if (depth > 10) return const [];
   return switch (v) {
     String() => [
-        for (final line in _plain(v).split('\n'))
+        for (final line in plainText(v).split('\n'))
           if (line.trim().isNotEmpty) line.trim(),
       ],
     List() => [for (final e in v) ..._steps(e, depth + 1)],
@@ -166,7 +166,7 @@ String? _image(Object? v) => switch (v) {
 
 /// Einzeiliger Text.
 String _text(Object? v) =>
-    v is String ? _plain(v).replaceAll(RegExp(r'\s+'), ' ').trim() : '';
+    v is String ? plainText(v).replaceAll(RegExp(r'\s+'), ' ').trim() : '';
 
 const _entities = {
   'amp': '&', 'shy': '', 'lt': '<', 'gt': '>', 'quot': '"', 'apos': "'", 'nbsp': ' ',
@@ -178,7 +178,7 @@ const _entities = {
 };
 
 /// Ohne HTML; Absätze werden Zeilen.
-String _plain(String s) => s
+String plainText(String s) => s
     .replaceAll(
         RegExp(r'<(?:br|/p|/li|/div)\b[^<>]*>', caseSensitive: false), '\n')
     .replaceAll(RegExp(r'<[a-z/!][^<>]*>', caseSensitive: false), '')

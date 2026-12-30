@@ -46,7 +46,7 @@ class _ImportDialogState extends State<_ImportDialog> {
 
   Future<void> _load() async {
     if (_loading) return;
-    final url = recipeUrl(_link.text);
+    final url = webUrl(_link.text);
     if (url == null) {
       setState(() => _error = 'Bitte den Link zu einem Rezept einfügen');
       return;

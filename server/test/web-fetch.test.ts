@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import { WebFetcher, isPublicAddress, jsonLdBlocks, ownNetworks } from '../src/web-fetch.ts';
+import { WebFetcher, imageTags, isPublicAddress, jsonLdBlocks, ownNetworks } from '../src/web-fetch.ts';
 
 test('Nur öffentliche Adressen', () => {
   for (const ip of ['93.184.216.34', '8.8.8.8', '2606:4700::1111']) assert.ok(isPublicAddress(ip), ip);
@@ -40,6 +40,16 @@ test('JSON-LD-Blöcke finden, auch in kaputten Seiten zügig', () => {
   assert.ok(Date.now() - start < 2000);
 });
 
+test('Tags mit Bildern finden, auch in kaputten Seiten zügig', () => {
+  const html = `<META property="og:image" content="/a.jpg"><meta name="description" content="geheim"><p>x</p>
+    <img\nsrc=b.png><image src=c><img src="data:${'A'.repeat(9000)}"><base href="/x/">`;
+  assert.deepEqual(imageTags(html), ['<META property="og:image" content="/a.jpg">', '<img\nsrc=b.png>', '<base href="/x/">']);
+  const start = Date.now();
+  imageTags('<img '.repeat(1_000_000));
+  imageTags(`<img ${'a'.repeat(5_000_000)}`);
+  assert.ok(Date.now() - start < 2000);
+});
+
 describe('Abruf', () => {
   let port: number;
   const routes: Record<string, (req: IncomingMessage, res: ServerResponse) => void> = {
@@ -48,6 +58,8 @@ describe('Abruf', () => {
       res.end(gzipSync('<html><script type="application/ld+json">{"name":"Käsespätzle"}</script>geheim</html>'));
     },
     '/bild': (_, res) => res.writeHead(200, { 'content-type': 'image/png' }).end('PNG'),
+    '/shop/seite': (_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<p>geheim</p><img src="a.jpg">'),
+    '/kurz': (_, res) => res.writeHead(302, { location: '/shop/seite' }).end(),
     '/umweg': (_, res) => res.writeHead(302, { location: '/rezept' }).end(),
     '/kreis': (_, res) => res.writeHead(302, { location: '/kreis' }).end(),
     '/intern': (_, res) => res.writeHead(302, { location: `http://127.0.0.2:${port}/rezept` }).end(),
@@ -78,6 +90,13 @@ describe('Abruf', () => {
     assert.deepEqual(await local().image(url('/bild')), { data: Buffer.from('PNG').toString('base64') });
     await assert.rejects(local().image(url('/rezept')), /kein Bild/);
     await assert.rejects(local().recipe(url('/bild')), /kein Link/);
+  });
+
+  test('nennt die Bilder einer Seite, mit der Adresse nach Weiterleitungen', async () => {
+    assert.deepEqual(await local().images(url('/kurz')), { url: url('/shop/seite'), blocks: [], tags: ['<img src="a.jpg">'] });
+    const direct = await local().images(url('/bild'));
+    assert.equal(direct.data, Buffer.from('PNG').toString('base64'));
+    await assert.rejects(local().images(url('/intern')), /nicht erreichbar/);
   });
 
   test('lehnt interne Ziele, Umwege dorthin und Übergroßes ab', async () => {

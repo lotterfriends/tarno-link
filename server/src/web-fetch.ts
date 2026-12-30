@@ -12,19 +12,21 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { ErrorCode, ProtocolError } from './protocol.ts';
 
 /**
- * Ruft für die Webapp fremde Seiten ab, um Rezepte zu übernehmen: Browser
- * erlauben das nicht. Damit sich der Server nicht als Zugang zum internen Netz
+ * Ruft für die Webapp fremde Seiten ab, um Rezepte und Bilder zu übernehmen:
+ * Browser erlauben das nicht. Damit sich der Server nicht als Zugang zum internen Netz
  * oder als allgemeiner Proxy missbrauchen lässt:
  *  * nur öffentliche Adressen außerhalb des eigenen Netzes, geprüft an der IP, mit der die Verbindung
  *    wirklich entsteht (auch nach Weiterleitungen und bei wechselndem DNS),
  *  * nur http/https auf den üblichen Ports, ohne Zugangsdaten oder Cookies,
  *  * begrenzt in Größe, Dauer und Zahl gleichzeitiger Abrufe,
- *  * zurück kommen nur die JSON-LD-Blöcke einer Seite bzw. ein Bild.
+ *  * zurück kommen nur die JSON-LD-Blöcke einer Seite, die Tags ihrer Bilder
+ *    bzw. ein Bild.
  */
 
 const MAX_PAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
 const MAX_LD_CHARS = 512 * 1024;
+const MAX_TAG_CHARS = 256 * 1024;
 const MAX_REDIRECTS = 5;
 /** Kürzer als HELLO_TIMEOUT_MS, das während eines Abrufs läuft. */
 const TIMEOUT_MS = 8000;
@@ -149,6 +151,24 @@ export function jsonLdBlocks(html: string): string[] {
   }
 }
 
+/**
+ * Tags, in denen eine Seite ihre Bilder nennt. Auswerten muss sie die App
+ * (app/lib/recipe_import/page_images.dart). `[^<>]` hält die Suche auch bei
+ * kaputten Seiten linear.
+ */
+export function imageTags(html: string): string[] {
+  const out: string[] = [];
+  let size = 0;
+  for (const [tag] of html.matchAll(/<(?:img|meta|base)\s[^<>]*>/gi)) {
+    // Sehr lange enthalten das Bild selbst (data:).
+    if (tag.length > 8000 || (/^<meta/i.test(tag) && !/image/i.test(tag))) continue;
+    size += tag.length;
+    if (size > MAX_TAG_CHARS) break;
+    out.push(tag);
+  }
+  return out;
+}
+
 function decode(body: Buffer, contentType: string): string {
   const charset = /charset\s*=\s*"?([\w-]+)/i.exec(contentType)?.[1] ?? 'utf-8';
   try {
@@ -156,6 +176,13 @@ function decode(body: Buffer, contentType: string): string {
   } catch {
     return new TextDecoder().decode(body);
   }
+}
+
+interface Page {
+  body: Buffer;
+  type: string;
+  /** Nach Weiterleitungen. */
+  url: string;
 }
 
 export interface WebFetcherOptions {
@@ -181,13 +208,22 @@ export class WebFetcher {
     return { blocks: jsonLdBlocks(decode(body, type)) };
   }
 
+  /** Wo die Seite Bilder nennt; führt der Link selbst zu einem Bild, dieses. */
+  async images(link: string): Promise<{ url: string; blocks: string[]; tags: string[]; data?: string }> {
+    const { body, type, url } = await this.fetch(link, MAX_PAGE_BYTES);
+    if (/^image\//i.test(type)) return { url, blocks: [], tags: [], data: body.toString('base64') };
+    if (!/html/i.test(type)) throw failed('Das ist kein Link zu einer Webseite.');
+    const html = decode(body, type);
+    return { url, blocks: jsonLdBlocks(html), tags: imageTags(html) };
+  }
+
   async image(url: string): Promise<{ data: string }> {
     const { body, type } = await this.fetch(url, MAX_IMAGE_BYTES);
     if (!/^image\//i.test(type)) throw failed('Das ist kein Bild.');
     return { data: body.toString('base64') };
   }
 
-  private async fetch(link: string, max: number): Promise<{ body: Buffer; type: string }> {
+  private async fetch(link: string, max: number): Promise<Page> {
     if (this.active >= MAX_ACTIVE) {
       throw new ProtocolError(ErrorCode.rateLimited, 'Der Server ist gerade beschäftigt. Bitte gleich noch einmal.');
     }
@@ -207,7 +243,7 @@ export class WebFetcher {
     }
   }
 
-  private async follow(link: string, max: number, signal: AbortSignal): Promise<{ body: Buffer; type: string }> {
+  private async follow(link: string, max: number, signal: AbortSignal): Promise<Page> {
     let url = new URL(link);
     for (let i = 0; i <= MAX_REDIRECTS; i++) {
       check(url, this.ports, this.allowed);
@@ -230,7 +266,7 @@ export class WebFetcher {
         continue;
       }
       if (status !== 200) throw failed(`Die Seite lässt sich nicht abrufen (Fehler ${status}).`);
-      return { body: await read(res, max), type: res.headers['content-type'] ?? '' };
+      return { body: await read(res, max), type: res.headers['content-type'] ?? '', url: url.href };
     }
     throw unreachable();
   }
