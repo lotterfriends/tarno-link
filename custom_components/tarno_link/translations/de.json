@@ -1,0 +1,62 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Diese Familie ist schon verbunden.",
+      "other_family": "Dieser Link gehört zu einer anderen Familie.",
+      "reauth_successful": "Wieder verbunden.",
+      "reconfigure_successful": "Neuer Zugang übernommen."
+    },
+    "error": {
+      "access_refused": "Dieser Link gilt nicht mehr. Bitte in Tarno Link einen neuen erzeugen.",
+      "cannot_connect": "Der Server von Tarno Link ist nicht erreichbar.",
+      "invalid_link": "Das ist kein Zugangslink für Home Assistant."
+    },
+    "step": {
+      "user": {
+        "title": "Mit Tarno Link verbinden",
+        "description": "Den Link erzeugt ein Elternteil in Tarno Link unter „Einstellungen → Home Assistant“.",
+        "data": {
+          "link": "Link"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neu verbinden",
+        "description": "Der bisherige Zugang gilt nicht mehr. Einen neuen Link erzeugt ein Elternteil in Tarno Link unter „Einstellungen → Home Assistant“.",
+        "data": {
+          "link": "Link"
+        }
+      },
+      "reconfigure": {
+        "title": "Zugang wechseln",
+        "description": "Zum Beispiel, um Listen nur für Eltern dazuzunehmen oder wegzulassen. Der bisherige Zugang wird dabei zurückgegeben.",
+        "data": {
+          "link": "Neuer Link"
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "family": {
+        "name": "Familienkalender"
+      }
+    }
+  },
+  "exceptions": {
+    "access_refused": {
+      "message": "Der Zugang zu Tarno Link gilt nicht mehr"
+    },
+    "cannot_connect": {
+      "message": "Der Server von Tarno Link ist nicht erreichbar"
+    },
+    "event_not_found": {
+      "message": "Den Termin gibt es nicht mehr"
+    },
+    "too_large": {
+      "message": "Der Text ist zu lang für Tarno Link"
+    },
+    "unsupported_rule": {
+      "message": "Diese Wiederholung kennt Tarno Link nicht. Möglich sind täglich, wöchentlich, alle zwei Wochen, monatlich und jährlich, jeweils am Tag des ersten Termins"
+    }
+  }
+}

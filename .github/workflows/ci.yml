@@ -85,6 +85,22 @@ jobs:
           name: server
           path: server/dist/tarno-link-server.cjs
 
+  home-assistant:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm ci
+        working-directory: server
+      - name: Home Assistant installieren
+        run: |
+          pipx run uv venv --python 3.14 "$RUNNER_TEMP/venv"
+          pipx run uv pip install --python "$RUNNER_TEMP/venv" -r home-assistant/requirements.txt
+      - run: '"$RUNNER_TEMP/venv/bin/python" -m pytest'
+        working-directory: home-assistant
+
   android:
     runs-on: ubuntu-24.04
     outputs:
@@ -159,7 +175,7 @@ jobs:
   # dem sich die Android-App aktualisiert (app/lib/update/).
   # Auch von Hand: Merges über die API lösen keinen Lauf aus.
   release:
-    needs: [server, app, android]
+    needs: [server, app, android, home-assistant]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:

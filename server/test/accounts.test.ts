@@ -317,6 +317,71 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       assert.equal((await call({ op: 'login', user: b.user, auth: b.auth }))['error'], ErrorCode.loginFailed);
     });
 
+    test('Zugang für Home Assistant: Familie, auf Wunsch Eltern, nie Persönliches', async () => {
+      const a = await family();
+      const kid = await join(a, 'child');
+      const parents = b64(16);
+      const personal = b64(16);
+      await call({ op: 'parents', vault: parents, box: 'RUxU' }, a.token);
+      await call({ op: 'personal', vault: personal, box: 'UEVS' }, a.token);
+      /** Verbindet mit einem Zugang wie Home Assistant. */
+      const open = async (access: string, vault: string) => {
+        const conn = await Conn.open(port);
+        const r = await conn.account({ op: 'access', access });
+        if (r['error']) return { conn, reply: r };
+        conn.ws.send(encodeHello(Buffer.from(vault, 'base64'), 0));
+        return { conn, reply: parse(await conn.next()) };
+      };
+
+      const all = { op: 'access-add', access: b64(16), parents: true, box: 'QUxM' };
+      const some = { op: 'access-add', access: b64(16), parents: false, box: 'U09N' };
+      assert.equal((await call(all))['error'], ErrorCode.sessionInvalid);
+      assert.equal((await call(all, kid.token))['error'], ErrorCode.forbidden);
+      assert.equal((await call({ op: 'accesses' }, kid.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call(all, a.token), {});
+      assert.deepEqual(await call(some, a.token), {});
+      assert.equal((await call(some, a.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call({ op: 'access', access: all.access }), { parents: true, box: 'QUxM' });
+      const { accesses } = await call({ op: 'accesses' }, a.token);
+      assert.deepEqual(accesses.map((x: Reply) => x['parents']), [true, false]);
+
+      const { conn, reply } = await open(all.access, a.vault);
+      assert.equal(reply['frame'], Op.synced);
+      assert.equal((await open(all.access, parents)).reply['frame'], Op.synced);
+      assert.equal((await open(all.access, personal)).reply['error'], ErrorCode.sessionInvalid);
+      const second = await open(some.access, a.vault);
+      assert.equal(second.reply['frame'], Op.synced);
+      assert.equal((await open(some.access, parents)).reply['error'], ErrorCode.sessionInvalid);
+      const other = await family();
+      assert.equal((await open(all.access, other.vault)).reply['error'], ErrorCode.sessionInvalid);
+
+      // Änderungen gehen in beide Richtungen, verwalten kann der Zugang nichts.
+      conn.ws.send(encodePush(1, [{ key: randomBytes(16), data: randomBytes(40) }]));
+      assert.equal(parse(await conn.next())['frame'], Op.ack);
+      assert.equal(parse(await second.conn.next())['frame'], Op.changes);
+      assert.equal((await conn.account({ op: 'members' }))['error'], ErrorCode.sessionInvalid);
+
+      // Andere Familien können ihn nicht zurückziehen, die eigene sofort.
+      const id = accesses[1]['id'];
+      await call({ op: 'access-remove', id }, other.token);
+      assert.equal((await open(some.access, a.vault)).reply['frame'], Op.changes);
+      await call({ op: 'access-remove', id }, a.token);
+      assert.equal(parse(await second.conn.next())['error'], ErrorCode.sessionInvalid);
+      assert.equal((await open(some.access, a.vault)).reply['error'], ErrorCode.sessionInvalid);
+
+      // Er gibt sich auch selbst zurück.
+      const own = await Conn.open(port);
+      await own.account({ op: 'access', access: all.access });
+      assert.deepEqual(await own.account({ op: 'access-remove' }), {});
+      assert.deepEqual(await call({ op: 'accesses' }, a.token), { accesses: [] });
+
+      // Mit der Familie verschwinden ihre Zugänge.
+      const last = { ...all, access: b64(16) };
+      await call(last, other.token);
+      await call({ op: 'remove', id: other.id }, other.token);
+      assert.equal((await call({ op: 'access', access: last.access }))['error'], ErrorCode.sessionInvalid);
+    });
+
     test('Ein Elternteil muss bleiben, mit dem letzten Konto gehen die Daten', async () => {
       const a = await family();
       const b = await join(a, 'child');

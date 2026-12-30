@@ -5,7 +5,7 @@ import 'sync/sync_records.dart';
 /// [manageFamily], [parentLists] und das Freigeben setzt auch der Server durch. Alles andere prüft allein die
 /// App: Die Inhalte sind verschlüsselt, der Server kann sie nicht unterscheiden.
 enum Permission {
-  /// Konten einladen, entfernen, Rollen ändern.
+  /// Konten einladen, entfernen, Rollen ändern, Zugänge für Home Assistant.
   manageFamily,
 
   /// Kinder anlegen und löschen, Name, Bild und Farbe aller ändern.

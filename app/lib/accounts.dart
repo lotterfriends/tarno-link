@@ -19,6 +19,9 @@ typedef ServerAccess = ({String url, String? key});
 /// Mitglied, wie es der Server kennt.
 typedef ServerMember = ({String id, String user, Role role});
 
+/// Zugang für Home Assistant. [parents]: auch Listen nur für Eltern.
+typedef DeviceAccess = ({String id, bool parents, DateTime createdAt});
+
 /// Zweiter Faktor und Passkeys des eigenen Kontos.
 typedef Security = ({
   bool totp,
@@ -46,6 +49,13 @@ String webLink(String url, String fragment) {
 }
 
 const _inviteFragment = 'einladung=';
+
+/// Was Home Assistant zum Verbinden braucht, als ein Text zum Kopieren. Dort
+/// liest ihn `custom_components/tarno_link/link.py`.
+String accessLink(String url, String code, {String? serverKey}) => webLink(
+    url,
+    'zugang=${SyncCrypto.formatCode(code)}'
+    '${serverKey == null ? '' : '&server=${ServerKey.format(serverKey)}'}');
 
 /// Liest einen Einladungslink oder nur den Code; `null` = ungültig.
 ({String? url, String code})? parseInvite(String text) {
@@ -261,22 +271,27 @@ class Accounts {
     return role;
   }
 
-  /// Schaltet den Abgleich von [area] ein. Der Bereich hat einen eigenen
-  /// Sync-Code, den der Server nur berechtigten Konten gibt.
+  /// Sync-Code des Bereichs [audience], den der Server nur berechtigten Konten
+  /// gibt. Gibt es den Bereich noch nicht, entsteht er dabei.
+  Future<String> _areaCode(String family, Audience audience) async {
+    final key = await SecretBoxKey.ofFamily(family, audience.name);
+    // Gilt nur, wenn das Konto noch keinen hat.
+    final offer = SyncCrypto.generateCode();
+    final r = await _client.call({
+      'op': audience.name,
+      'vault': base64Encode((await SyncCrypto.fromCode(offer)).vaultId),
+      'box': await key.seal(offer),
+    });
+    return _open(key, r['box'] as String);
+  }
+
+  /// Schaltet den Abgleich von [area] ein.
   Future<void> openArea(PrivateArea area) async {
     final account = _sync.account!;
     final family = _sync.code!;
     final url = _sync.url!;
     final serverKey = _sync.serverKey;
-    final key = await SecretBoxKey.ofFamily(family, area.audience.name);
-    // Gilt nur, wenn das Konto noch keinen hat.
-    final offer = SyncCrypto.generateCode();
-    final r = await _client.call({
-      'op': area.audience.name,
-      'vault': base64Encode((await SyncCrypto.fromCode(offer)).vaultId),
-      'box': await key.seal(offer),
-    });
-    final code = await _open(key, r['box'] as String);
+    final code = await _areaCode(family, area.audience);
     // Inzwischen abgemeldet oder anders angemeldet?
     bool current() =>
         _sync.account?.token == account.token &&
@@ -368,6 +383,41 @@ class Accounts {
     });
     return inviteLink(_sync.url!, code);
   }
+
+  Future<List<DeviceAccess>> accesses() async {
+    final r = await _client.call({'op': 'accesses'});
+    return [
+      for (final a in (r['accesses'] as List).cast<Map<String, dynamic>>())
+        (
+          id: a['id'] as String,
+          parents: a['parents'] as bool,
+          createdAt: DateTime.fromMillisecondsSinceEpoch(a['createdAt'] as int),
+        ),
+    ];
+  }
+
+  /// Neuer Zugang für Home Assistant, als Link zum Einfügen dort. Er gilt, bis
+  /// ihn jemand mit [removeAccess] zurückzieht.
+  Future<String> addAccess({required bool parents}) async {
+    final family = _sync.code!;
+    final url = _sync.url!;
+    final serverKey = _sync.serverKey;
+    final code = SyncCrypto.generateCode();
+    final key = await SecretBoxKey.ofAccess(code);
+    final parentsCode =
+        parents ? await _areaCode(family, Audience.parents) : null;
+    await _client.call({
+      'op': 'access-add',
+      'access': base64Encode(key.public),
+      'parents': parents,
+      'box': await key
+          .seal(jsonEncode({'code': family, 'parents': ?parentsCode})),
+    });
+    return accessLink(url, code, serverKey: serverKey);
+  }
+
+  Future<void> removeAccess(String id) =>
+      _client.call({'op': 'access-remove', 'id': id});
 
   /// Entfernt ein Konto. Ist es das eigene, verschwinden auch die Daten von
   /// diesem Gerät.

@@ -699,6 +699,39 @@ void main() {
     again.dispose();
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
+  test('Zugang für Home Assistant: einrichten, zurückziehen, nicht für Kinder',
+      () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    final accounts = a.state.accounts;
+    await accounts.register(
+        server: server,
+        user: 'haus$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    final link = await accounts.addAccess(parents: true);
+    expect(link, matches(r'/#zugang=(\w{5}-){4}\w{5}$'));
+    await accounts.addAccess(parents: false);
+    final accesses = await accounts.accesses();
+    expect(accesses.map((e) => e.parents), [true, false]);
+    await accounts.removeAccess(accesses.first.id);
+    expect((await accounts.accesses()).single.id, accesses.last.id);
+
+    final invite = parseInvite(await accounts.invite(Role.child))!;
+    final b = await FakePhone.start();
+    await b.state.accounts.register(
+        server: server,
+        user: 'hauskind$suffix',
+        password: 'langes passwort',
+        name: 'Mia',
+        invite: invite.code);
+    await expectLater(b.state.accounts.addAccess(parents: false),
+        throwsA(isA<AccountException>()));
+    await expectLater(
+        b.state.accounts.accesses(), throwsA(isA<AccountException>()));
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
   test('Liste per Link freigeben: aktuell halten, zurückziehen, aufräumen',
       () async {
     final server = (url: url!, key: null);

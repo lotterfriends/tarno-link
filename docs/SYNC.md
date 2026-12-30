@@ -1,6 +1,6 @@
 # Sync und Datenformat
 
-Für weitere Clients, etwa die geplante Integration für Home Assistant. Das binäre Protokoll beschreibt [`server/src/protocol.ts`](../server/src/protocol.ts), die Anmeldung mit Server-Schlüssel [`server/src/auth.ts`](../server/src/auth.ts).
+Für weitere Clients. Einer davon ist die [Integration für Home Assistant](../custom_components/tarno_link). Das binäre Protokoll beschreibt [`server/src/protocol.ts`](../server/src/protocol.ts), die Anmeldung mit Server-Schlüssel [`server/src/auth.ts`](../server/src/auth.ts).
 
 ## Konten
 
@@ -23,6 +23,23 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 `auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
 
 Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (hex) `3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536`.
+
+## Zugänge für Geräte
+
+Ein Zugang ist für etwas gedacht, das kein Mitglied ist, etwa Home Assistant. Ein Elternteil richtet ihn ein und zieht ihn zurück. Er öffnet den Vault der Familie und auf Wunsch den der Eltern, nie persönliche, und kann keine Konten verwalten.
+
+Er besteht aus einem Code im Format des Sync-Codes. Daraus entstehen per HKDF-SHA256 mit dem Salt `tarno-link-access-v1` die ID (Info `id`, 16 Byte) und der Schlüssel der `box` (Info `box`, 32 Byte). `box` ist wie bei den Konten verschlüsselt und enthält JSON mit `code` (Sync-Code der Familie) und, wenn `parents` gesetzt ist, `parents` (Sync-Code des Bereichs der Eltern).
+
+Weitergegeben wird er als Link: `<Adresse der Webapp>#zugang=<Code>`, mit Server-Schlüssel dahinter `&server=<Schlüssel>`.
+
+| Befehl | Antwort |
+| --- | --- |
+| `{"op":"access-add","access","parents","box"}` | – Nur Elternteile, sonst Fehler 15. `access` ist die ID, `parents` ein Wahrheitswert. Fehler 7: Es gibt schon 20 Zugänge |
+| `{"op":"accesses"}` | `accesses`: Liste aus `id`, `parents` und `createdAt` (ms). Nur Elternteile |
+| `{"op":"access-remove","id"}` | – `id` wie in der Antwort auf `accesses`; trennt auch bestehende Verbindungen. Ohne `id` gibt sich der angemeldete Zugang selbst zurück |
+| `{"op":"access","access"}` | `parents`, `box`. Meldet den Zugang an, statt `session` vor jedem `HELLO`. Fehler 11: zurückgezogen |
+
+Zum Prüfen: Der Code `0123456789ABCDEFGHJKMNPQR` ergibt die ID `0c1e94e5c5e9660f4f2164cd3fdee8fe`.
 
 ## Bereiche für Eltern und einzelne Konten
 
@@ -80,7 +97,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
 | `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen) |
-| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?` |
+| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos, `home-assistant` für Home Assistant), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds; leer = ganze Familie), `title`, `text` |
 | `m` | Familienmitglied | `name`, `color?` (Platz in der Palette; fehlt = ergibt sich aus der Reihenfolge), `photo?` (JPEG, base64), `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos. Zeigt `child` auf ein vorhandenes Kind, gilt alles, was dem Mitglied zugeordnet ist, als dem Kind zugeordnet |
