@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../item_repeat.dart';
 import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/repeat_picker.dart';
 
 /// Liste anlegen oder ändern.
 class ListEditor extends StatefulWidget {
@@ -258,7 +260,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
       );
 }
 
-/// Listeneintrag ändern: Text, Termin, Notiz, bei Angeboten auch Markt,
+/// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, bei Angeboten auch Markt,
 /// Preis und Gültigkeit.
 class ItemEditor extends StatefulWidget {
   const ItemEditor({super.key, required this.item, required this.list});
@@ -281,6 +283,7 @@ class _ItemEditorState extends State<ItemEditor> {
           : (_old.price! / 100).toStringAsFixed(2).replaceAll('.', ','));
   late DateTime? _due = _old.due;
   late bool _dueHasTime = _old.dueHasTime;
+  late ItemRepeat? _repeat = _old.repeat;
   late DateTime? _validUntil = _old.validUntil;
   String? _textError;
   String? _priceError;
@@ -317,6 +320,8 @@ class _ItemEditorState extends State<ItemEditor> {
         doneAt: (now ?? _old).doneAt,
         due: _due,
         dueHasTime: _due != null && _dueHasTime,
+        // Wandert beim Abhaken zum nächsten Eintrag.
+        repeat: now != null && now.done != _old.done ? now.repeat : _repeat,
         note: _note.text.trim(),
         store: store.isEmpty ? null : store,
         price: price,
@@ -334,9 +339,22 @@ class _ItemEditorState extends State<ItemEditor> {
   Future<void> _pickDue() async {
     final d = await pickDay(context, _due ?? today());
     if (d == null) return;
-    setState(() => _due = _dueHasTime && _due != null
-        ? d.add(Duration(hours: _due!.hour, minutes: _due!.minute))
-        : d);
+    setState(() {
+      _due = _dueHasTime && _due != null
+          ? d.add(Duration(hours: _due!.hour, minutes: _due!.minute))
+          : d;
+      _repeat = _repeat?.startingAt(d);
+    });
+  }
+
+  Future<void> _pickRepeat(BuildContext field) async {
+    final start = _due ?? today();
+    final r = await pickRepeat(field, current: _repeat, start: start);
+    if (r == null) return;
+    setState(() {
+      _due = r.firstFrom(start);
+      _repeat = r.startingAt(_due!);
+    });
   }
 
   Future<void> _pickTime() async {
@@ -401,6 +419,7 @@ class _ItemEditorState extends State<ItemEditor> {
             onClear: () => setState(() {
               _due = null;
               _dueHasTime = false;
+              _repeat = null;
             }),
           ),
           if (_due != null)
@@ -413,6 +432,16 @@ class _ItemEditorState extends State<ItemEditor> {
                 _due = dayOf(_due!);
                 _dueHasTime = false;
               }),
+            ),
+          if (!_old.done)
+            Builder(
+              builder: (field) => PickerField(
+                label: 'Wiederholen',
+                icon: Icons.repeat,
+                value: _repeat?.label,
+                onTap: () => _pickRepeat(field),
+                onClear: () => setState(() => _repeat = null),
+              ),
             ),
           TextField(
             controller: _note,

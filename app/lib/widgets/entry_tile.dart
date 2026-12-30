@@ -35,6 +35,7 @@ class EntryTile extends StatelessWidget {
       if (e.list != null) e.list!.name,
       if (event != null && event.location.isNotEmpty) event.location,
       if (event != null && event.repeat != Repeat.none) event.repeat.label,
+      ?e.item?.repeat?.label,
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: rowGap),

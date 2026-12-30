@@ -1,0 +1,127 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tarno_link/item_repeat.dart';
+import 'package:tarno_link/models.dart';
+import 'package:tarno_link/wall_time.dart';
+
+void main() {
+  /// Die nächsten drei Termine, jeweils pünktlich abgehakt.
+  List<String> three(ItemRepeat r, String due) {
+    var d = parseWall(due);
+    return [
+      for (var i = 0; i < 3; i++) formatDay(d = r.next(d, dayOf(d))),
+    ];
+  }
+
+  test('Nächste Termine', () {
+    expect(three(ItemRepeat(RepeatUnit.day, every: 3), '2026-12-30'),
+        ['2027-01-02', '2027-01-05', '2027-01-08']);
+    // 30.12.2026 ist ein Mittwoch.
+    expect(
+        three(ItemRepeat(RepeatUnit.week, weekdays: ItemRepeat.workdays),
+            '2026-12-30'),
+        ['2026-12-31', '2027-01-01', '2027-01-04']);
+    expect(three(ItemRepeat(RepeatUnit.week), '2026-12-30'),
+        ['2027-01-06', '2027-01-13', '2027-01-20']);
+    expect(
+        three(ItemRepeat(RepeatUnit.week, every: 2, weekdays: [5, 1]),
+            '2026-12-28'),
+        ['2027-01-01', '2027-01-11', '2027-01-15']);
+    // Der 31. bleibt nach dem Februar der 31.
+    expect(three(ItemRepeat(RepeatUnit.month, monthDay: 31), '2026-12-31'),
+        ['2027-01-31', '2027-02-28', '2027-03-31']);
+    expect(three(ItemRepeat(RepeatUnit.year, monthDay: 29), '2027-02-28'),
+        ['2028-02-29', '2029-02-28', '2030-02-28']);
+  });
+
+  test('Überfälliges holt nicht jede Wiederholung nach', () {
+    final daily = ItemRepeat(RepeatUnit.day);
+    final now = parseWall('2027-01-10');
+    expect(daily.next(parseWall('2027-01-01T08:30'), now),
+        parseWall('2027-01-10T08:30'));
+    // Vorzeitig erledigt: trotzdem der danach.
+    expect(daily.next(parseWall('2027-01-12'), now), parseWall('2027-01-13'));
+  });
+
+  test('Richtet sich nach dem gewählten Termin', () {
+    final wed = parseWall('2026-12-30');
+    expect(ItemRepeat(RepeatUnit.week).startingAt(wed).weekdays, [3]);
+    expect(
+        ItemRepeat(RepeatUnit.week, weekdays: [1, 5]).startingAt(wed).weekdays,
+        [1, 5]);
+    expect(ItemRepeat(RepeatUnit.month).startingAt(wed).monthDay, 30);
+    expect(ItemRepeat(RepeatUnit.week, weekdays: [1]).firstFrom(wed),
+        parseWall('2027-01-04'));
+  });
+
+  test('Bezeichnung und Unbekanntes', () {
+    expect(ItemRepeat(RepeatUnit.week, weekdays: ItemRepeat.workdays).label,
+        'Wochentage');
+    expect(ItemRepeat(RepeatUnit.week, every: 2, weekdays: [3, 1]).label,
+        'Alle 2 Wochen: Mo, Mi');
+    expect(ItemRepeat(RepeatUnit.month, every: 3, monthDay: 1).label,
+        'Alle 3 Monate');
+    expect(ItemRepeat.fromJson({'unit': 'hour', 'every': 1}), isNull);
+    expect(ItemRepeat.fromJson({'unit': 'day', 'every': 0})!.every, 1);
+  });
+
+  group('Abhaken', () {
+    final at = DateTime(2026, 12, 30, 10);
+    AppData data() => AppData()
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'))
+      ..put(ListItem(
+          id: 'a',
+          sort: 1,
+          listId: 'l',
+          text: 'Müll',
+          due: parseWall('2026-12-30'),
+          repeat: ItemRepeat(RepeatUnit.week),
+          price: 5,
+          validUntil: parseWall('2026-12-31')));
+    ListItem item(AppData d, String id) =>
+        d.items.firstWhere((i) => i.id == id);
+
+    test('legt den nächsten an, auch doppelt nur einmal', () {
+      final d = data()
+        ..setDone('a', true, by: 'anna', at: at)
+        ..setDone('a', true, by: 'ben', at: at);
+      expect(d.items, hasLength(2));
+      expect(item(d, 'a').doneBy, 'anna');
+      expect(item(d, 'a').repeat, isNull);
+      final next = item(d, 'a~1');
+      expect((next.done, next.doneBy, next.price, next.validUntil),
+          (false, null, 5, null));
+      expect(next.due, parseWall('2027-01-06'));
+      expect(next.repeat, isNotNull);
+      d.setDone('a~1', true, at: at);
+      expect(item(d, 'a~2').due, parseWall('2027-01-13'));
+    });
+
+    test('zurücknehmen entfernt den nächsten', () {
+      final d = data()
+        ..setDone('a', true, at: at)
+        ..setDone('a', false, at: at);
+      expect(d.items.single.repeat, isNotNull);
+      expect(d.items.single.doneAt, isNull);
+      expect(d.items.single.due, parseWall('2026-12-30'));
+      expect(d.table(Kind.past), isEmpty);
+    });
+
+    test('Älteres aufhaken lässt die Reihe in Ruhe', () {
+      final d = data()
+        ..setDone('a', true, at: at)
+        ..setDone('a~1', true, at: at)
+        ..setDone('a', false, at: at);
+      expect(item(d, 'a').repeat, isNull);
+      expect(item(d, 'a~2').done, isFalse);
+      expect(d.items, hasLength(3));
+    });
+
+    test('Umzug der Liste erhält die Reihe', () {
+      final d = data()..setDone('a', true, at: at);
+      final id = d.setPersonal(d.list('l')!, true);
+      final done = d.itemsOf(id).firstWhere((i) => i.done);
+      d.setDone(done.id, false, at: at);
+      expect(d.items.single.repeat, isNotNull);
+    });
+  });
+}
