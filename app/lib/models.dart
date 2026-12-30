@@ -254,6 +254,7 @@ class ListItem extends Entity {
     required this.text,
     this.done = false,
     this.doneBy,
+    this.guest,
     this.doneAt,
     this.due,
     this.dueHasTime = false,
@@ -272,6 +273,9 @@ class ListItem extends Entity {
 
   /// Wer abgehakt hat (ID des [Member]); `null` ohne Konto.
   final String? doneBy;
+
+  /// Name eines Besuchers, der über einen Link abgehakt hat, statt [doneBy].
+  final String? guest;
 
   /// Wann abgehakt wurde, in ms seit 1970.
   final int? doneAt;
@@ -326,9 +330,11 @@ class ListItem extends Entity {
   static bool isFollowUp(String id) => id.contains('~');
 
   /// Abgehakt von [by] bzw. wieder offen. Abgehaktes wiederholt sich nicht.
-  ListItem withDone(bool done, {String? by, DateTime? at}) => _copy(
+  ListItem withDone(bool done, {String? by, String? guest, DateTime? at}) =>
+      _copy(
         done: done,
         doneBy: () => done ? by : null,
+        guest: () => done ? guest : null,
         doneAt: () => done ? at?.millisecondsSinceEpoch : null,
         repeat: done ? () => null : null,
         pause: () => null,
@@ -350,6 +356,7 @@ class ListItem extends Entity {
     String? text,
     bool? done,
     String? Function()? doneBy,
+    String? Function()? guest,
     int? Function()? doneAt,
     DateTime? due,
     ItemRepeat? Function()? repeat,
@@ -364,6 +371,7 @@ class ListItem extends Entity {
         text: text ?? this.text,
         done: done ?? this.done,
         doneBy: doneBy == null ? this.doneBy : doneBy(),
+        guest: guest == null ? this.guest : guest(),
         doneAt: doneAt == null ? this.doneAt : doneAt(),
         due: due ?? this.due,
         dueHasTime: dueHasTime,
@@ -390,6 +398,7 @@ class ListItem extends Entity {
         'text': text,
         if (done) 'done': true,
         if (doneBy != null) 'doneBy': doneBy,
+        if (guest != null) 'guest': guest,
         if (doneAt != null) 'doneAt': doneAt,
         if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
         if (repeat != null) 'repeat': repeat!.toJson(),
@@ -412,6 +421,7 @@ class ListItem extends Entity {
       text: j['text'] as String,
       done: j['done'] == true,
       doneBy: j['doneBy'] as String?,
+      guest: j['guest'] as String?,
       doneAt: (j['doneAt'] as num?)?.toInt(),
       due: due == null ? null : parseWall(due),
       dueHasTime: due != null && due.contains('T'),
@@ -1025,13 +1035,23 @@ class DiaryEntry extends Entity {
 /// eine, ihre ID ist die der Liste. Verschwindet der Eintrag, gilt der Link nicht
 /// mehr.
 class ListShare extends Entity {
-  const ListShare({required String listId, required super.sort, required this.code})
+  const ListShare(
+      {required String listId,
+      required super.sort,
+      required this.code,
+      this.check = false})
       : super(id: listId);
 
   /// Geheimnis im Link; öffnet nur diese eine Liste.
   final String code;
 
+  /// Dürfen Besucher abhaken?
+  final bool check;
+
   String get listId => id;
+
+  ListShare withCheck(bool check) =>
+      ListShare(listId: id, sort: sort, code: code, check: check);
 
   @override
   Audience get audience => Audience.of(id);
@@ -1040,10 +1060,42 @@ class ListShare extends Entity {
   Kind get kind => Kind.share;
 
   @override
-  Map<String, dynamic> toJson() => {'id': id, 'sort': sort, 'code': code};
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'sort': sort, 'code': code, if (check) 'check': true};
 
   factory ListShare.fromJson(Map<String, dynamic> j) => ListShare(
-      listId: j['id'] as String, sort: _sortOf(j), code: j['code'] as String);
+      listId: j['id'] as String,
+      sort: _sortOf(j),
+      code: j['code'] as String,
+      check: j['check'] == true);
+}
+
+/// Vermerk eines Besuchers: Eintrag [itemId] ist erledigt oder wieder offen.
+class GuestCheck {
+  GuestCheck(this.itemId, this.done, String name) : name = cleanName(name) {
+    if (this.name.isEmpty) throw const FormatException('Name fehlt');
+  }
+
+  final String itemId;
+  final bool done;
+  final String name;
+
+  static const maxName = 40;
+
+  /// Einzeilig, ohne Steuerzeichen und nicht zu lang: Der Name kommt von
+  /// außerhalb der Familie.
+  static String cleanName(String name) {
+    final s = name
+        .replaceAll(RegExp(r'[\s\p{Cc}\p{Zl}\p{Zp}]+', unicode: true), ' ')
+        .replaceAll(RegExp('[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+        .trim();
+    return String.fromCharCodes(s.runes.take(maxName)).trim();
+  }
+
+  Map<String, dynamic> toJson() => {'item': itemId, 'done': done, 'name': name};
+
+  factory GuestCheck.fromJson(Map<String, dynamic> j) =>
+      GuestCheck(j['item'] as String, j['done'] == true, j['name'] as String);
 }
 
 /// Alle Daten der App.
@@ -1214,11 +1266,12 @@ class AppData {
   /// Wiederholt er sich, entsteht beim Abhaken der nächste mit neuem Termin.
   /// Beim Aufhaken verschwindet dieser wieder und gibt die Wiederholung
   /// zurück, solange er offen und unverändert ist.
-  void setDone(String id, bool done, {String? by, required DateTime at}) {
+  void setDone(String id, bool done,
+      {String? by, String? guest, required DateTime at}) {
     final item = _item(id);
     // Gelöscht oder schon auf einem anderen Gerät abgehakt.
     if (item == null || item.done == done) return;
-    final changed = item.withDone(done, by: by, at: at);
+    final changed = item.withDone(done, by: by, guest: guest, at: at);
     if (!done) {
       final next = _item(item.next);
       final undo = next != null && _untouched(item, next);
@@ -1238,6 +1291,19 @@ class AppData {
     put(changed._copy(next: () => nextId));
     // Schon da: Ein anderes Gerät war beim Abhaken schneller.
     if (_item(nextId) == null) put(_following(item, nextId, at));
+  }
+
+  /// Überträgt, was ein Besucher über den Link der Liste [listId] abgehakt hat.
+  /// Zurücknehmen kann er nur, was über den Link abgehakt wurde. `true`, wenn
+  /// sich etwas geändert hat.
+  bool applyGuestCheck(String listId, GuestCheck check, DateTime at) {
+    final item = _item(check.itemId);
+    if (item == null || item.listId != listId || item.done == check.done) {
+      return false;
+    }
+    if (!check.done && item.guest == null) return false;
+    setDone(item.id, check.done, guest: check.name, at: at);
+    return true;
   }
 
   /// Pausiert die Wiederholung des offenen Eintrags [id].

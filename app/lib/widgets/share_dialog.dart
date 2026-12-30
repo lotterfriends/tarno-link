@@ -19,6 +19,9 @@ class ShareDialog extends StatefulWidget {
 
 class _ShareDialogState extends State<ShareDialog> {
   bool _busy = false;
+
+  /// Vor dem Erstellen gewählt, danach gilt [ListShare.check].
+  bool _check = false;
   String? _error;
 
   Future<void> _run(Future<void> Function() action) async {
@@ -72,6 +75,7 @@ class _ShareDialogState extends State<ShareDialog> {
     // Währenddessen abgemeldet oder zum Kinderkonto geworden.
     final link =
         share == null || !state.shares.allowed ? null : state.shares.linkOf(share);
+    final check = share?.check ?? _check;
     final theme = Theme.of(context);
     return AlertDialog(
       title: Text(link == null ? 'Per Link freigeben' : 'Freigegebener Link'),
@@ -82,8 +86,23 @@ class _ShareDialogState extends State<ShareDialog> {
         children: [
           Text('Jeder mit dem Link sieht „${widget.list.name}“ im Browser, ohne '
               'Anmeldung und immer auf dem aktuellen Stand: alle Einträge mit '
-              'Terminen, Notizen und Preisen. Ändern lässt sich dort nichts, und '
-              'andere Listen bleiben unsichtbar.'),
+              'Terminen, Notizen und Preisen. Andere Listen bleiben '
+              'unsichtbar.'),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Abhaken erlauben'),
+            subtitle: Text(check
+                ? 'Besucher geben dafür einen Namen an. Er steht dann am '
+                    'Eintrag, für euch und für alle mit dem Link.'
+                : 'Ändern lässt sich über den Link nichts.'),
+            value: check,
+            onChanged: _busy || !state.shares.allowed
+                ? null
+                : (v) => share == null
+                    ? setState(() => _check = v)
+                    : state.shares.setCheck(widget.list, v),
+          ),
           if (link != null) ...[
             const SizedBox(height: 16),
             SelectableText(link),
@@ -102,7 +121,8 @@ class _ShareDialogState extends State<ShareDialog> {
           FilledButton.icon(
               onPressed: _busy || !state.shares.allowed
                   ? null
-                  : () => _run(() => state.shares.create(widget.list)),
+                  : () => _run(() => state.shares
+                      .create(widget.list, check: _check)),
               icon: const Icon(Icons.link),
               label: const Text('Link erstellen')),
         ] else ...[

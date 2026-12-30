@@ -366,6 +366,7 @@ class AppState extends ChangeNotifier {
           sync.syncNow(timeout),
           for (final area in areas) area.sync.syncNow(timeout),
         ]);
+        await shares.settle(timeout);
       });
 
   void _updateBackgroundSync() {
@@ -386,12 +387,33 @@ class AppState extends ChangeNotifier {
     if (notify && account != null) {
       final checked =
           newlyChecked(data, next, me: account.id, since: account.since);
-      for (final n in checkedNotices(next, checked)) {
-        unawaited(_notifier.show(n.id, n.title, n.body));
-      }
+      _showChecked(next, checked);
     }
     _replace(next);
     if (next.hasLateEntries) unawaited(update((d) => d.adoptLateEntries()));
+  }
+
+  void _showChecked(AppData data, List<ListItem> checked) {
+    for (final n in checkedNotices(data, checked)) {
+      unawaited(_notifier.show(n.id, n.title, n.body));
+    }
+  }
+
+  /// Überträgt, was Besucher freigegebener Listen abgehakt haben. Die anderen
+  /// Geräte erfahren es wie jede Änderung über den Abgleich.
+  Future<void> applyGuestChecks(
+      List<({String listId, GuestCheck check, DateTime at})> checks) async {
+    final changed = <String>{};
+    await update((d) {
+      for (final (:listId, :check, :at) in checks) {
+        if (d.applyGuestCheck(listId, check, at)) changed.add(check.itemId);
+      }
+    });
+    if (!notify) return;
+    _showChecked(data, [
+      for (final i in data.items)
+        if (changed.contains(i.id) && i.done && i.guest != null) i,
+    ]);
   }
 
   void _localChanged() {

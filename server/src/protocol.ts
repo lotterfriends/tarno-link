@@ -60,6 +60,8 @@ export const Op = {
   challenge: 0x86,
   authOk: 0x87,
   accountOk: 0x88,
+  /** Ein Besucher hat in einer Freigabe dieses Vaults etwas abgehakt; ohne Inhalt. */
+  shareChecked: 0x89,
   error: 0x8f,
 } as const;
 
@@ -311,6 +313,8 @@ export function encodeChallenge(nonce: Uint8Array): Buffer {
 export function encodeAuthOk(proof: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([Op.authOk]), proof]);
 }
+
+export const SHARE_CHECKED = Buffer.from([Op.shareChecked]);
 
 export function encodeAccountOk(response: Record<string, unknown>): Buffer {
   return Buffer.concat([Buffer.from([Op.accountOk]), Buffer.from(JSON.stringify(response), 'utf8')]);

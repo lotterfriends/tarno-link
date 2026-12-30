@@ -332,6 +332,7 @@ class _ItemEditorState extends State<ItemEditor> {
         text: text,
         done: (now ?? _old).done,
         doneBy: (now ?? _old).doneBy,
+        guest: (now ?? _old).guest,
         doneAt: (now ?? _old).doneAt,
         due: missed ? now.due : _due,
         dueHasTime: missed ? now.dueHasTime : _due != null && _dueHasTime,

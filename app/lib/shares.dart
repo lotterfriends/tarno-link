@@ -20,6 +20,9 @@ import 'sync/sync_service.dart';
 /// steht als [ListShare] in den Daten der Familie. Jedes Gerät mit Verbindung
 /// gleicht die Kopien damit ab: Geändertes schickt es neu, und Kopien ohne
 /// [ListShare] löscht es. So wirkt auch, was jemand ohne Netz getan hat.
+///
+/// Haken Besucher etwas ab, liegen auf dem Server Vermerke. Die Geräte
+/// übertragen sie in die Liste und melden das mit der nächsten Kopie.
 class Shares {
   Shares(this._state) {
     for (final a in Audience.values) {
@@ -45,10 +48,13 @@ class Shares {
   String linkOf(ListShare share) => shareLink(_state.sync.url!, share.code);
 
   /// Gibt [list] frei. Wirft [AccountException] mit einem Text für die Anzeige.
-  Future<void> create(PlannerList list) async {
+  Future<void> create(PlannerList list, {bool check = false}) async {
     if (_state.data.share(list.id) != null) return;
     final share = ListShare(
-        listId: list.id, sort: newSort(), code: SyncCrypto.generateCode());
+        listId: list.id,
+        sort: newSort(),
+        code: SyncCrypto.generateCode(),
+        check: check);
     // Zuerst auf den Server: Der Link soll gleich funktionieren.
     final data = _state.data;
     final copy = await _copyOf(data, list, share);
@@ -60,6 +66,12 @@ class Shares {
       if (d.list(list.id) != null && d.share(list.id) == null) d.put(share);
     });
   }
+
+  /// Erlaubt Besuchern das Abhaken oder nicht. Der Server erfährt es mit der
+  /// nächsten Kopie.
+  Future<void> setCheck(PlannerList list, bool check) => _state.update((d) {
+        if (d.share(list.id) case final share?) d.put(share.withCheck(check));
+      });
 
   /// Zieht die Freigabe von [list] zurück. `false`, wenn der Server gerade nicht
   /// erreichbar ist: Dann endet sie, sobald ein Gerät wieder verbunden ist.
@@ -78,6 +90,11 @@ class Shares {
       return false;
     }
   }
+
+  /// Holt jetzt ab, was Besucher abgehakt haben, und wartet höchstens [timeout].
+  Future<void> settle(Duration timeout) =>
+      Future.wait([for (final c in _copies.values) c.settle()])
+          .timeout(timeout, onTimeout: () => const []);
 
   void _changed() {
     for (final c in _copies.values) {
@@ -98,20 +115,26 @@ class Shares {
   Future<_Copy> _copyOf(
       AppData data, PlannerList list, ListShare share) async {
     final key = await _key(share.code);
-    final text = SharedList.encode(data, list);
+    final text = SharedList.encode(data, list, check: share.check);
     return (
       id: await key.listedId,
       rev: await key.rev(text),
       key: key,
       text: text,
+      share: share,
     );
   }
 
-  Future<void> _put(SyncService sync, _Copy copy) async => _call(sync, {
+  /// [applied]: Vermerke, die in [copy] schon stecken.
+  Future<void> _put(SyncService sync, _Copy copy,
+          [List<int> applied = const []]) async =>
+      _call(sync, {
         'op': 'share-put',
         'id': base64Encode(copy.key.id),
         'rev': copy.rev,
         'box': await copy.key.seal(copy.text),
+        'check': copy.share.check,
+        'applied': applied,
       });
 
   Future<Map<String, dynamic>> _call(
@@ -128,12 +151,26 @@ class Shares {
 }
 
 /// Kopie einer Liste; [id] wie in der Übersicht des Servers.
-typedef _Copy = ({String id, String rev, ShareKey key, String text});
+typedef _Copy = ({
+  String id,
+  String rev,
+  ShareKey key,
+  String text,
+  ListShare share
+});
+
+/// Vermerk eines Besuchers auf dem Server, noch verschlüsselt.
+typedef _Check = ({int nr, String box, DateTime at});
 
 /// Hält die Kopien der Listen eines Bereichs auf dem Server aktuell.
 class _Copies {
   _Copies(this._shares, this._audience, this._sync) {
-    _sync.addListener(changed);
+    _sync
+      ..addListener(changed)
+      ..onShareChecked = () {
+        _stale = true;
+        changed();
+      };
   }
 
   final Shares _shares;
@@ -148,8 +185,18 @@ class _Copies {
   static const _orphanAfter = Duration(seconds: 10);
   static const _retryAfter = Duration(seconds: 60);
 
-  /// Stand des Servers, ID → Kennung; `null` = noch nicht gefragt.
-  Map<String, String>? _known;
+  /// Stand des Servers, nach ID; `null` = noch nicht gefragt.
+  Map<String, ({String rev, bool check})>? _known;
+
+  /// [_known] ist nicht mehr aktuell.
+  bool _stale = false;
+
+  /// Vermerke von Besuchern, die noch auf dem Server liegen, nach ID.
+  final _checks = <String, List<_Check>>{};
+
+  /// Nummern der Vermerke, die dieses Gerät schon übertragen hat. Hakt danach
+  /// jemand wieder auf, darf derselbe Vermerk nicht noch einmal wirken.
+  final _applied = <int>{};
 
   /// Verbindung, für die [_known] gilt.
   String? _token;
@@ -165,6 +212,7 @@ class _Copies {
   DateTime? _notBefore;
   Timer? _timer;
   bool _running = false;
+  Future<void>? _job;
   bool _again = false;
   bool _disposed = false;
 
@@ -174,14 +222,14 @@ class _Copies {
 
   /// [copy] liegt schon auf dem Server.
   void created(_Copy copy) {
-    _known?[copy.id] = copy.rev;
+    _known?[copy.id] = (rev: copy.rev, check: copy.share.check);
     _seen.add(copy.id);
   }
 
   void changed() {
     if (!_online) {
       // Bis zur nächsten Verbindung kann ein anderes Gerät etwas geändert haben.
-      if (_known?.isNotEmpty ?? false) _known = null;
+      if ((_known?.isNotEmpty ?? false) || _sharing) _known = null;
       _timer?.cancel();
       _notBefore = null;
       return;
@@ -190,13 +238,36 @@ class _Copies {
     _schedule(wait > _delay ? wait : _delay);
   }
 
+  bool get _sharing => _shares._state.data
+      .table(Kind.share)
+      .values
+      .any((s) => s.audience == _audience);
+
+  Future<void> settle() async {
+    await _job;
+    if (_disposed || _running || !_online || !_sharing) return;
+    _timer?.cancel();
+    _stale = true;
+    final before = _applied.length;
+    _start();
+    await _job;
+    if (_applied.length == before) return;
+    // Im Hintergrund kann die App gleich danach enden: Erst soll die Änderung
+    // auch bei den anderen Geräten sein.
+    do {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    } while (!_disposed && _online && await _sync.hasPending());
+  }
+
+  void _start() => _job = _run();
+
   void _schedule(Duration delay) {
     if (_running) {
       _again = true;
       return;
     }
     _timer?.cancel();
-    if (!_disposed) _timer = Timer(delay, _run);
+    if (!_disposed) _timer = Timer(delay, _start);
   }
 
   Future<void> _run() async {
@@ -229,17 +300,34 @@ class _Copies {
       _known = null;
       _seen.clear();
       _orphans.clear();
+      _checks.clear();
+      _applied.clear();
       _token = token;
     }
     var known = _known;
-    if (known == null) {
+    if (known == null || _stale) {
+      _stale = false;
       final r = await _shares._call(_sync, {'op': 'shares'});
+      final shares = (r['shares'] as List).cast<Map<String, dynamic>>();
       known = {
-        for (final s in (r['shares'] as List).cast<Map<String, dynamic>>())
-          s['id'] as String: s['rev'] as String,
+        for (final s in shares)
+          s['id'] as String: (rev: s['rev'] as String, check: s['check'] == true),
       };
       _known = known;
+      _checks.clear();
+      for (final s in shares) {
+        final checks = [
+          for (final c in (s['checks'] as List).cast<Map<String, dynamic>>())
+            (
+              nr: c['nr'] as int,
+              box: c['box'] as String,
+              at: DateTime.fromMillisecondsSinceEpoch(c['at'] as int),
+            ),
+        ];
+        if (checks.isNotEmpty) _checks[s['id'] as String] = checks;
+      }
     }
+    await _applyChecks();
     final data = _shares._state.data;
     final wanted = <_Copy>[
       for (final s
@@ -251,11 +339,22 @@ class _Copies {
     final ids = {for (final c in wanted) c.id};
     _seen.addAll(ids);
     for (final c in wanted) {
-      if (known[c.id] == c.rev || !_online) continue;
+      if (!_online) continue;
+      final old = known[c.id];
+      final checks = _checks[c.id] ?? const [];
+      // Ob Besucher abhaken dürfen, stellen nur Eltern um.
+      final check = _shares.allowed || old == null ? c.share.check : old.check;
+      final state = (rev: c.rev, check: check);
+      // Was erst nach dem Zusammenstellen der Kopie kam, steckt nicht darin.
+      final applied = [
+        for (final k in checks)
+          if (_applied.contains(k.nr)) k.nr,
+      ];
+      if (old == state && applied.isEmpty) continue;
       // Kinderkonten dürfen nur aktualisieren, was es schon gibt.
       if (!known.containsKey(c.id) && !_shares.allowed) continue;
       try {
-        await _shares._put(_sync, c);
+        await _shares._put(_sync, c, applied);
       } on AccountException catch (e) {
         // Zu groß oder voll: Die anderen Listen trotzdem abgleichen.
         if (e.code != SyncErrorCode.tooLarge &&
@@ -264,7 +363,8 @@ class _Copies {
         }
         debugPrint('Freigabe nicht aktualisiert: $e');
       }
-      known[c.id] = c.rev;
+      known[c.id] = state;
+      _checks.remove(c.id);
     }
     final now = DateTime.now();
     _orphans.removeWhere((id, _) => ids.contains(id) || !known!.containsKey(id));
@@ -283,9 +383,33 @@ class _Copies {
     return _orphanAfter;
   }
 
+  /// Überträgt die Vermerke der Besucher in die Listen.
+  Future<void> _applyChecks() async {
+    if (_checks.isEmpty) return;
+    final state = _shares._state;
+    final found = <({String listId, GuestCheck check, DateTime at})>[];
+    final numbers = <int>[];
+    for (final s in state.data.table(Kind.share).values.cast<ListShare>().toList()) {
+      if (s.audience != _audience) continue;
+      final key = await _shares._key(s.code);
+      for (final c in _checks[await key.listedId] ?? const <_Check>[]) {
+        if (_applied.contains(c.nr)) continue;
+        numbers.add(c.nr);
+        if (await openCheck(key, c.box) case final check?) {
+          found.add((listId: s.listId, check: check, at: c.at));
+        }
+      }
+    }
+    if (_disposed) return;
+    if (found.isNotEmpty) await state.applyGuestChecks(found);
+    _applied.addAll(numbers);
+  }
+
   void dispose() {
     _disposed = true;
-    _sync.removeListener(changed);
+    _sync
+      ..removeListener(changed)
+      ..onShareChecked = null;
     _timer?.cancel();
   }
 }

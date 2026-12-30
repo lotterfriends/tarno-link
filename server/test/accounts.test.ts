@@ -527,16 +527,17 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       assert.deepEqual(await call(put, a.token), {});
 
       const seen = await view();
-      assert.equal(await seen.text(), put.box);
+      assert.deepEqual(await seen.json(), { box: put.box, checks: [] });
       assert.equal((await view({ 'if-none-match': seen.headers.get('etag')! })).status, 304);
 
       // Auch ein Kinderkonto hält die Freigabe aktuell.
       const next = { ...put, rev: b64(16), box: b64(100) };
       assert.deepEqual(await call(next, kid.token), {});
-      assert.equal(await (await view({ 'if-none-match': seen.headers.get('etag')! })).text(), next.box);
+      const newer = await view({ 'if-none-match': seen.headers.get('etag')! });
+      assert.equal(((await newer.json()) as Reply)['box'], next.box);
       const list = { op: 'shares', vault: a.vault };
       const hash = createHash('sha256').update(id).digest('base64');
-      assert.deepEqual(await call(list, kid.token), { shares: [{ id: hash, rev: next.rev }] });
+      assert.deepEqual(await call(list, kid.token), { shares: [{ id: hash, rev: next.rev, check: false, checks: [] }] });
 
       // Andere Familien kommen nicht heran, auch nicht über ihren eigenen Vault.
       const other = await family();
@@ -559,6 +560,41 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       await call({ op: 'remove', id: kid.id }, a.token);
       await call({ op: 'remove', id: a.id }, a.token);
       assert.equal((await view()).status, 404);
+    });
+
+    test('Abhaken über den Link: nur wenn erlaubt, Geräte erfahren es sofort', async () => {
+      const a = await family();
+      const { conn } = await sync(a.vault, a.token);
+      const kid = await join(a, 'child');
+      const id = randomBytes(16);
+      const link = `http://localhost:${port}/share/${id.toString('hex')}`;
+      const check = async (body: string) => (await fetch(link, { method: 'POST', body })).status;
+      const put = { op: 'share-put', vault: a.vault, id: id.toString('base64'), rev: b64(16), box: b64(50) };
+      assert.equal(await check('QUFB'), 404);
+      await call(put, a.token);
+      assert.equal(await check('QUFB'), 403);
+      // Kinderkonten halten nur den Inhalt aktuell.
+      await call({ ...put, check: true }, kid.token);
+      assert.equal(await check('QUFB'), 403);
+      await call({ ...put, check: true }, a.token);
+      await call(put, kid.token);
+      const etag = (await fetch(link)).headers.get('etag')!;
+      assert.equal(await check('QUFB'), 200);
+      assert.equal(parse(await conn.next())['frame'], Op.shareChecked);
+      assert.equal(await check('QkJC'), 200);
+      assert.equal(await check('A'.repeat(1004)), 400);
+      assert.equal(await check('{}'), 400);
+      const seen = (await (await fetch(link, { headers: { 'if-none-match': etag } })).json()) as Reply;
+      assert.deepEqual(seen['checks'], ['QUFB', 'QkJC']);
+
+      const overview = async () => (await call({ op: 'shares', vault: a.vault }, kid.token))['shares'][0].checks;
+      const [first, second] = await overview();
+      assert.ok(Math.abs(Date.now() - first.at) < 5000);
+      // Mit der neuen Kopie verschwindet nur, was darin steckt.
+      await call({ ...put, rev: b64(16), applied: [first.nr] }, kid.token);
+      assert.deepEqual(await overview(), [second]);
+      assert.equal((await call({ ...put, applied: ['x'] }, a.token))['error'], ErrorCode.badRequest);
+      conn.ws.close();
     });
 
     test('Freigaben persönlicher Listen gehören nur dem eigenen Konto', async () => {

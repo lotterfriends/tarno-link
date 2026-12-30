@@ -26,14 +26,17 @@ String? shareCode(String link) {
 
 /// Was der Link von einer Liste zeigt.
 ///
-/// Nur, was für die Ansicht nötig ist: nicht, wer wann abgehakt hat, zu wem die
-/// Liste gehört und was früher darin stand. Neue Felder erscheinen erst, wenn sie
-/// hier stehen.
+/// Nur, was für die Ansicht nötig ist: nicht, wer aus der Familie wann abgehakt
+/// hat, zu wem die Liste gehört und was früher darin stand. Neue Felder
+/// erscheinen erst, wenn sie hier stehen.
 class SharedList {
-  SharedList(this.list, this.items);
+  SharedList(this.list, this.items, {this.check = false});
 
   final PlannerList list;
   final List<ListItem> items;
+
+  /// Dürfen Besucher abhaken?
+  final bool check;
 
   static const _itemFields = {
     'id', 'sort', 'text', 'done', 'due', //
@@ -41,15 +44,18 @@ class SharedList {
   };
 
   /// Inhalt der Freigabe von [list]; gleicher Stand ergibt gleichen Text.
-  static String encode(AppData data, PlannerList list) => jsonEncode({
+  static String encode(AppData data, PlannerList list, {bool check = false}) =>
+      jsonEncode({
         'name': list.name,
         'icon': list.icon,
         if (list.offers) 'offers': true,
+        if (check) 'check': true,
         'items': [
           for (final i in data.itemsOf(list.id))
             {
               for (final MapEntry(:key, :value) in i.toJson().entries)
-                if (_itemFields.contains(key)) key: value,
+                if (_itemFields.contains(key) || (check && key == 'guest'))
+                  key: value,
             },
         ],
       });
@@ -61,13 +67,38 @@ class SharedList {
         PlannerList.fromJson({...j, 'id': id}), [
       for (final i in (j['items'] as List).cast<Map<String, dynamic>>())
         ListItem.fromJson({...i, 'list': id}),
-    ]);
+    ], check: j['check'] == true);
   }
+
+  /// Mit [c], noch bevor ein Gerät der Familie es übernommen hat; dort gelten
+  /// dieselben Regeln, siehe [AppData.applyGuestCheck].
+  SharedList withCheck(GuestCheck c) => SharedList(list, [
+        for (final i in items)
+          i.id == c.itemId && i.done != c.done && (c.done || i.guest != null)
+              ? i.withDone(c.done, guest: c.name)
+              : i,
+      ], check: check);
 }
 
 /// Die Freigabe wurde zurückgezogen, oder der Link stimmt nicht.
 class ShareGone implements Exception {
   const ShareGone();
+}
+
+/// Abhaken ist in dieser Freigabe nicht (mehr) erlaubt.
+class CheckForbidden implements Exception {
+  const CheckForbidden();
+}
+
+/// Vermerk eines Besuchers; `null` = unbrauchbar. Jeder mit dem Link kann
+/// beliebigen Inhalt schicken.
+Future<GuestCheck?> openCheck(ShareKey key, String box) async {
+  try {
+    return GuestCheck.fromJson(
+        jsonDecode(await key.open(box)) as Map<String, dynamic>);
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Holt eine freigegebene Liste vom Server [url], ganz ohne Konto.
@@ -81,22 +112,48 @@ class SharedListClient {
   late final _key = ShareKey.fromCode(code);
   String? _etag;
 
+  static const _timeout = Duration(seconds: 15);
+
+  late final _uri = _key.then((key) {
+    final id = [
+      for (final b in key.id) b.toRadixString(16).padLeft(2, '0'),
+    ].join();
+    return Uri.parse(webLink(url, '')).resolve('share/$id');
+  });
+
+  /// Hakt einen Eintrag ab oder nimmt es zurück. Wirft [ShareGone] und
+  /// [CheckForbidden].
+  Future<void> check(GuestCheck check) async {
+    final box = await (await _key).seal(jsonEncode(check.toJson()));
+    final r = await _http.post(await _uri, body: box).timeout(_timeout);
+    switch (r.statusCode) {
+      case 200:
+        return;
+      case 403:
+        throw const CheckForbidden();
+      case 404:
+        throw const ShareGone();
+    }
+    throw http.ClientException('Fehler ${r.statusCode}');
+  }
+
   /// `null` = unverändert seit dem letzten Abruf. Wirft [ShareGone], wenn es die
   /// Freigabe nicht gibt.
   Future<SharedList?> fetch() async {
     final key = await _key;
-    final id = [
-      for (final b in key.id) b.toRadixString(16).padLeft(2, '0'),
-    ].join();
-    final r = await _http.get(Uri.parse(webLink(url, '')).resolve('share/$id'),
-        headers: {'if-none-match': ?_etag}).timeout(const Duration(seconds: 15));
+    final r = await _http.get(await _uri,
+        headers: {'if-none-match': ?_etag}).timeout(_timeout);
     switch (r.statusCode) {
       case 304:
         return null;
       case 404:
         throw const ShareGone();
       case 200:
-        final list = SharedList.decode(await key.open(r.body));
+        final j = jsonDecode(r.body) as Map<String, dynamic>;
+        var list = SharedList.decode(await key.open(j['box'] as String));
+        for (final box in (j['checks'] as List).cast<String>()) {
+          if (await openCheck(key, box) case final c?) list = list.withCheck(c);
+        }
         _etag = r.headers['etag'];
         return list;
     }

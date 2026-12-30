@@ -18,6 +18,7 @@ import {
   PONG,
   PROTOCOL_VERSION,
   ProtocolError,
+  SHARE_CHECKED,
   VAULT_DELETED,
   decodeClientMessage,
   encodeAccountOk,
@@ -29,7 +30,7 @@ import {
   encodeSynced,
 } from './protocol.ts';
 import type { ClientMessage, StoredRecord } from './protocol.ts';
-import { ShareCommands, shareHash } from './shares.ts';
+import { MAX_CHECK_BOX, ShareCommands, checkBox, shareHash } from './shares.ts';
 import { serverFull } from './store.ts';
 import type { Store } from './store.ts';
 import { serveWebApp } from './web-app.ts';
@@ -380,11 +381,12 @@ export class SyncServer {
   }
 
   /**
-   * `GET /share/<ID>`: die verschlüsselte Liste einer Freigabe, ohne Konto und
-   * ohne Server-Schlüssel. Wer die ID kennt, hat auch den Link.
+   * `GET /share/<ID>`: die verschlüsselte Liste einer Freigabe samt offenen
+   * Vermerken, `POST` darauf: etwas abhaken. Ohne Konto und ohne
+   * Server-Schlüssel. Wer die ID kennt, hat auch den Link.
    */
   private async sendShare(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method !== 'GET') return send(res, 405, { status: 'method not allowed' });
+    if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, { status: 'method not allowed' });
     const ip = clientIp(req, this.config.clientIpHeader, this.trustedProxies);
     if (ip !== undefined) {
       let reads = this.shareReads.get(ip);
@@ -394,8 +396,19 @@ export class SyncServer {
     const id = /^\/share\/([0-9a-f]{32})$/.exec(pathOf(req))?.[1];
     const share = id ? await this.store.shares.get(shareHash(Buffer.from(id, 'hex'))) : null;
     if (!share) return send(res, 404, { status: 'not found' });
+    if (req.method === 'POST') {
+      const box = checkBox(await readBody(req, MAX_CHECK_BOX));
+      if (!box) return send(res, 400, { status: 'bad request' });
+      if (!share.check) return send(res, 403, { status: 'forbidden' });
+      if (!(await this.store.shares.addCheck(share.id, box))) return send(res, 507, { status: 'full' });
+      for (const c of this.rooms.get(share.vault.toString('hex'))?.conns ?? []) {
+        if (c.live) this.sendWs(c.ws, SHARE_CHECKED);
+      }
+      return send(res, 200, { status: 'ok' });
+    }
+    const checks = await this.store.shares.checks(share.id);
     const headers = {
-      etag: `"${share.rev}"`,
+      etag: `"${share.rev}.${checks.length}.${checks.at(-1)?.nr ?? 0}"`,
       'cache-control': 'no-store',
       'x-robots-tag': 'noindex',
       'x-content-type-options': 'nosniff',
@@ -404,7 +417,9 @@ export class SyncServer {
       res.writeHead(304, headers).end();
       return;
     }
-    res.writeHead(200, { ...headers, 'content-type': 'text/plain; charset=utf-8' }).end(share.box);
+    res
+      .writeHead(200, { ...headers, 'content-type': 'application/json' })
+      .end(JSON.stringify({ box: share.box, checks: checks.map((c) => c.box) }));
   }
 
   /**
@@ -888,6 +903,16 @@ function reject(socket: Duplex, response: string): void {
 
 function pathOf(req: IncomingMessage): string {
   return new URL(req.url ?? '/', 'http://x').pathname;
+}
+
+/** Liest höchstens [max] Bytes, bei mehr kommt ein zu langer Text zurück. */
+async function readBody(req: IncomingMessage, max: number): Promise<string> {
+  let body = '';
+  for await (const chunk of req.setEncoding('latin1')) {
+    body += chunk;
+    if (body.length > max) break;
+  }
+  return body;
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
