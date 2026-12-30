@@ -375,8 +375,8 @@ class AppState extends ChangeNotifier {
   Future<void> delete(Entity e) => update((d) => d.delete(e));
 
   /// Hakt [item] ab (oder wieder auf) und merkt sich, wer das wann war.
-  Future<void> setDone(ListItem item, bool done) => put(
-      item.withDone(done, by: sync.account?.id, at: DateTime.now()));
+  Future<void> setDone(ListItem item, bool done) => update((d) =>
+      d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now()));
 
   /// Beendet den Sync und entfernt alle Daten von diesem Gerät.
   Future<void> clear() async {

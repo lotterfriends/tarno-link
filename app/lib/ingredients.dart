@@ -250,13 +250,16 @@ List<ShoppingLine> shoppingLines(Iterable<(Recipe, int servings)> dishes) {
 }
 
 /// Setzt [lines] auf die Liste [listId]. Steht dieselbe Zutat dort schon
-/// offen, wächst deren Menge, statt dass sie doppelt erscheint.
+/// offen, wächst deren Menge, statt dass sie doppelt erscheint. Nicht bei
+/// wiederholten Einträgen: Die größere Menge käme sonst jedes Mal wieder.
 void addToList(AppData d, String listId, Iterable<ShoppingLine> lines) {
   var sort = newSort();
   for (final line in lines) {
     ListItem? same;
     Ingredient? sum;
-    for (final i in d.itemsOf(listId).where((i) => !i.done)) {
+    for (final i in d
+        .itemsOf(listId)
+        .where((i) => !i.done && i.repeat == null)) {
       sum = Ingredient.parse(i.text).plus(line.ingredient);
       if (sum != null) {
         same = i;

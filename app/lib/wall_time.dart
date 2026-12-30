@@ -14,10 +14,17 @@ DateTime dayOf(DateTime t) => DateTime.utc(t.year, t.month, t.day);
 
 DateTime today() => dayOf(DateTime.now());
 
-
-
 DateTime addDays(DateTime t, int days) =>
     DateTime.utc(t.year, t.month, t.day + days, t.hour, t.minute);
+
+/// Der [day]. des Monats [month] im Jahr und zur Uhrzeit von [t]; [month] darf
+/// über 12 hinausgehen. Gibt es den Tag nicht (31., 29. Februar), gilt der
+/// letzte des Monats.
+DateTime inMonth(DateTime t, int month, int day) {
+  final last = DateTime.utc(t.year, month + 1, 0).day;
+  return DateTime.utc(
+      t.year, month, day < last ? day : last, t.hour, t.minute);
+}
 
 /// Montag der Woche von [day].
 DateTime mondayOf(DateTime day) => addDays(dayOf(day), 1 - day.weekday);
