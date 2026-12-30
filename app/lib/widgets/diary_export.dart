@@ -1,5 +1,3 @@
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +5,7 @@ import '../app_state.dart';
 import '../diary_pdf.dart';
 import '../models.dart';
 import '../wall_time.dart';
+import 'save_pdf.dart';
 
 /// Zeiträume für den Export, in Tagen einschließlich heute; `null` = alles.
 const _periods = <(int?, String)>[
@@ -53,15 +52,10 @@ class _DiaryExportDialogState extends State<DiaryExportDialog> {
           person: person,
           period: _periods.firstWhere((p) => p.$1 == _days).$2,
           today: today());
-      final name = [diary.name, ?person, formatDay(today())]
-          .join(' ')
-          // In Dateinamen nicht überall erlaubt.
-          .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '-');
-      final saved = await FilePicker.saveFile(
-          fileName: '$name.pdf', bytes: bytes, mimeType: 'application/pdf');
+      final saved =
+          await savePdf([diary.name, ?person, formatDay(today())], bytes);
       if (!mounted) return;
-      // Der Browser lädt es ohne Rückmeldung herunter.
-      if (saved == null && !kIsWeb) {
+      if (!saved) {
         // Speichern abgebrochen.
         setState(() => _busy = false);
         return;

@@ -643,6 +643,7 @@ class EditorFrame extends StatefulWidget {
     required this.onSave,
     this.saveLabel = 'Speichern',
     this.onDelete,
+    this.footer,
   });
 
   final String title;
@@ -654,6 +655,9 @@ class EditorFrame extends StatefulWidget {
 
   /// Löscht nach eigener Rückfrage; `false` = doch nicht.
   final Future<bool> Function()? onDelete;
+
+  /// Bleibt unter den Feldern stehen, auch über der Tastatur.
+  final Widget? footer;
 
   @override
   State<EditorFrame> createState() => _EditorFrameState();
@@ -707,11 +711,18 @@ class _EditorFrameState extends State<EditorFrame> {
             ),
           ],
         ),
-        body: ListView.separated(
-          padding: const EdgeInsets.all(20),
-          itemCount: widget.children.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 16),
-          itemBuilder: (_, i) => widget.children[i],
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.all(20),
+                itemCount: widget.children.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 16),
+                itemBuilder: (_, i) => widget.children[i],
+              ),
+            ),
+            ?widget.footer,
+          ],
         ),
       );
 }

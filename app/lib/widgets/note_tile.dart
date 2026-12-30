@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
-import '../screens/person_editors.dart';
+import '../note_format.dart';
+import '../screens/note_screen.dart';
 import '../theme.dart';
-import 'common.dart';
 
-/// Eine Notiz, zum Ändern antippen.
+/// Eine Notiz, zum Lesen antippen.
 class NoteTile extends StatelessWidget {
   const NoteTile(this.note, {super.key, this.personId, this.text, this.trailing});
 
@@ -18,7 +18,7 @@ class NoteTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = this.text ?? note.text;
+    final text = this.text ?? plainNote(note.text).trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
@@ -28,8 +28,7 @@ class NoteTile extends StatelessWidget {
               ? null
               : Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
           trailing: trailing,
-          onTap: () =>
-              showEditor(context, NoteEditor(note: note, personId: personId)),
+          onTap: () => openNote(context, note, personId: personId),
         ),
       ),
     );
