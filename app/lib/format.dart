@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 
 import 'activity.dart';
 import 'calendar.dart';
+import 'item_repeat.dart';
 import 'models.dart';
 import 'wall_time.dart';
 
@@ -35,6 +36,10 @@ String formatDayName(DateTime t) => switch (
 
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
+
+String formatPause(ItemPause pause) => pause.until == null
+    ? 'Pausiert'
+    : 'Pausiert bis ${formatDateShort(pause.until!)}';
 
 /// Wie lange [t] her ist: „vor 5 Min.“, „vor 3 Std.“, „gestern“,
 /// „vor 12 Tagen“. Ohne Uhrzeit zählen nur die Tage.

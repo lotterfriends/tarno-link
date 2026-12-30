@@ -755,3 +755,17 @@ Future<DateTime?> pickDay(BuildContext context, DateTime initial,
   );
   return d == null ? null : DateTime.utc(d.year, d.month, d.day);
 }
+
+/// Steht bei pausierten Einträgen anstelle des Hakens.
+class ResumeButton extends StatelessWidget {
+  const ResumeButton(this.item, {super.key});
+
+  final ListItem item;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: '${item.text} fortsetzen',
+        icon: const Icon(Icons.play_arrow),
+        onPressed: () => context.read<AppState>().resume(item),
+      );
+}

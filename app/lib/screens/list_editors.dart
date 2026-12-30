@@ -290,6 +290,8 @@ class _ItemEditorState extends State<ItemEditor> {
   late DateTime? _due = _old.due;
   late bool _dueHasTime = _old.dueHasTime;
   late ItemRepeat? _repeat = _old.repeat;
+  late ItemPause? _pause =
+      _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
   String? _textError;
   String? _priceError;
@@ -316,6 +318,9 @@ class _ItemEditorState extends State<ItemEditor> {
     await context.read<AppState>().update((d) {
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
+      final toggled = now != null && now.done != _old.done;
+      // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
+      final missed = toggled && _pause != null;
       d.put(ListItem(
         id: _old.id,
         sort: _old.sort,
@@ -324,16 +329,18 @@ class _ItemEditorState extends State<ItemEditor> {
         done: (now ?? _old).done,
         doneBy: (now ?? _old).doneBy,
         doneAt: (now ?? _old).doneAt,
-        due: _due,
-        dueHasTime: _due != null && _dueHasTime,
+        due: missed ? now.due : _due,
+        dueHasTime: missed ? now.dueHasTime : _due != null && _dueHasTime,
         // Wandert beim Abhaken zum nächsten Eintrag.
-        repeat: now != null && now.done != _old.done ? now.repeat : _repeat,
+        repeat: toggled ? now.repeat : _repeat,
+        pause: toggled ? now.pause : _pause,
         next: (now ?? _old).next,
         note: _note.text.trim(),
         store: store.isEmpty ? null : store,
         price: price,
         validUntil: _validUntil,
       ));
+      if (missed) d.pause(now.next, _pause!.until);
     });
     return true;
   }
@@ -351,18 +358,66 @@ class _ItemEditorState extends State<ItemEditor> {
           ? d.add(Duration(hours: _due!.hour, minutes: _due!.minute))
           : d;
       _repeat = _repeat?.startingAt(d);
+      // Der gewählte Termin gilt, nicht mehr die Pause.
+      _pause = null;
     });
   }
 
   Future<void> _pickRepeat(BuildContext field) async {
-    final start = _due ?? today();
+    final start = _pause?.from ?? _due ?? today();
     final r = await pickRepeat(field, current: _repeat, start: start);
     if (r == null) return;
     setState(() {
-      _due = r.firstFrom(start);
-      _repeat = r.startingAt(_due!, before: _repeat);
+      final first = r.firstFrom(start);
+      _repeat = r.startingAt(first, before: _repeat);
+      if (_pause == null) {
+        _due = first;
+      } else {
+        _pause = ItemPause(from: first, until: _pause!.until);
+        _due = _pause!.dueIn(_repeat!, _due!);
+      }
     });
   }
+
+  Future<void> _pickPause() async {
+    final withDate = await showDialog<bool>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: const Text('Wiederholung pausieren'),
+        children: [
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Bis zu einem Datum')),
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Bis ich sie fortsetze')),
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Abbrechen')),
+        ],
+      ),
+    );
+    if (withDate == null || !mounted) return;
+    DateTime? until;
+    if (withDate) {
+      final tomorrow = addDays(today(), 1);
+      until = await pickDay(context, _pause?.until ?? tomorrow,
+          first: tomorrow);
+      if (until == null) return;
+    }
+    setState(() {
+      _pause = ItemPause(from: _pause?.from ?? _due!, until: until);
+      _due = _pause!.dueIn(_repeat!, _due!);
+    });
+  }
+
+  void _resume() => setState(() {
+        // Eine Pause, die noch gar nicht galt, hat auch nichts verschoben.
+        _due = _old.pausedOn(today())
+            ? _pause!.dueAfter(_repeat!, _due!, today())
+            : _pause!.start(_due!);
+        _pause = null;
+      });
 
   Future<void> _pickTime() async {
     final t = await showTimePicker(
@@ -427,6 +482,7 @@ class _ItemEditorState extends State<ItemEditor> {
               _due = null;
               _dueHasTime = false;
               _repeat = null;
+              _pause = null;
             }),
           ),
           if (_due != null)
@@ -447,8 +503,23 @@ class _ItemEditorState extends State<ItemEditor> {
                 icon: Icons.repeat,
                 value: _repeat?.label,
                 onTap: () => _pickRepeat(field),
-                onClear: () => setState(() => _repeat = null),
+                onClear: () => setState(() {
+                  _repeat = null;
+                  _pause = null;
+                }),
               ),
+            ),
+          if (!_old.done && _repeat != null)
+            PickerField(
+              label: 'Pause',
+              icon: Icons.pause,
+              value: _pause == null
+                  ? null
+                  : _pause!.until == null
+                      ? 'Bis ich sie fortsetze'
+                      : 'Bis ${formatDateShort(_pause!.until!)}',
+              onTap: _pickPause,
+              onClear: _resume,
             ),
           TextField(
             controller: _note,

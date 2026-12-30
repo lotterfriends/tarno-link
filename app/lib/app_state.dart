@@ -12,6 +12,7 @@ import 'sync/account_client.dart';
 import 'sync/sync_protocol.dart';
 import 'sync/sync_records.dart';
 import 'sync/sync_service.dart';
+import 'wall_time.dart';
 import 'sync/tab_coordination.dart';
 
 /// Abgleich der Listen und Tagebücher, die nicht die ganze Familie sieht: ein eigener Vault mit
@@ -117,6 +118,15 @@ class AppState extends ChangeNotifier {
     for (final area in areas) {
       area.sync.pause();
     }
+  }
+
+  DateTime _day = today();
+
+  /// Baut die Ansichten neu auf, wenn ein neuer Tag begonnen hat.
+  void refreshDay() {
+    if (_day == today()) return;
+    _day = today();
+    notifyListeners();
   }
 
   void resumeSync() {
@@ -415,6 +425,9 @@ class AppState extends ChangeNotifier {
   /// Hakt [item] ab (oder wieder auf) und merkt sich, wer das wann war.
   Future<void> setDone(ListItem item, bool done) => update((d) =>
       d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now()));
+
+  Future<void> resume(ListItem item) =>
+      update((d) => d.resume(item.id, today()));
 
   /// Beendet den Sync und entfernt alle Daten von diesem Gerät.
   Future<void> clear() async {
