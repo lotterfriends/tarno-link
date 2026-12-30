@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.components.todo.intent import async_setup_intents
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
@@ -152,7 +153,7 @@ async def test_voice(hass: HomeAssistant, family: Family) -> None:
     family.put("i:a", list="haushalt", text="Filter", due="2020-01-01", repeat=repeat, note="oben")
     await connect(hass, await family.add_access())
     assert await async_setup_component(hass, "homeassistant", {})
-    assert await async_setup_component(hass, "intent", {})
+    await async_setup_intents(hass)
     async_expose_entity(hass, "conversation", TODO, True)
     slots = {"item": {"value": "Filter"}, "name": {"value": "Tarno Link Haushalt"}}
     await intent.async_handle(hass, "test", "HassListCompleteItem", slots, assistant="conversation")

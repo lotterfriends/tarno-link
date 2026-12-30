@@ -70,12 +70,12 @@ Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-
 
 Die Integration zeigt jede Liste außer Merklisten als To-do-Liste, dazu einen Kalender für die ganze Familie und einen je Person. Automationen können Einträge und Termine lesen, anlegen, ändern, abhaken und löschen. Änderungen kommen in beide Richtungen sofort an.
 
-**Installieren** (ab Home Assistant 2026.10, mit [HACS](https://hacs.xyz)):
+**Installieren** (ab Home Assistant 2026.10):
 
-1. In HACS oben rechts im Menü *Benutzerdefinierte Repositories* wählen, `https://github.com/lotterfriends/tarno-link` mit dem Typ *Integration* hinzufügen.
+1. Ab Home Assistant 2026.11 unter *Einstellungen → Marketplace*, davor in [HACS](https://hacs.xyz), `https://github.com/lotterfriends/tarno-link` als benutzerdefiniertes Repository vom Typ *Integration* hinzufügen.
 2. *Tarno Link* suchen, herunterladen und Home Assistant neu starten.
 
-Ohne HACS den Ordner `custom_components/tarno_link` nach `config/custom_components` kopieren.
+Ohne beides den Ordner `custom_components/tarno_link` nach `config/custom_components` kopieren.
 
 **Verbinden:**
 
@@ -130,7 +130,7 @@ Termine legt `calendar.create_event` an, im Familienkalender oder in dem einer P
 - Ist der Server nicht erreichbar, arbeitet Home Assistant mit dem letzten Stand weiter und schickt eigene Einträge später nach.
 - Home Assistant speichert die Daten und den Schlüssel der Familie unverschlüsselt in seinem Ordner `.storage`, sie stehen also auch in seinen Backups. Wer Home Assistant bedient, sieht die Listen. Das Zurückziehen des Zugangs sperrt den Weg zum Server, löscht aber nicht, was Home Assistant schon hat.
 - Wiederholte Termine kann es täglich, wöchentlich, alle zwei Wochen, monatlich und jährlich anlegen, jeweils am Tag des ersten Termins. Anderes lehnt es ab, weil Tarno Link es nicht kennt.
-- HACS richtet sich nach den Releases dieses Repositorys und meldet deshalb bei jeder neuen Version der App ein Update, auch wenn sich an der Integration nichts geändert hat.
+- Marketplace und HACS richten sich nach den Releases dieses Repositorys und melden deshalb bei jeder neuen Version der App ein Update, auch wenn sich an der Integration nichts geändert hat.
 
 ## Server starten
 
