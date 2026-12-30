@@ -34,6 +34,7 @@ class SettingsScreen extends StatelessWidget {
                     SwitchListTile(
                       secondary: Icon(switch (m) {
                         AppModule.cooking => Icons.restaurant_outlined,
+                        AppModule.chores => Icons.cleaning_services_outlined,
                       }),
                       title: Text(m.label),
                       subtitle: Text(state.sync.account == null

@@ -1,37 +1,59 @@
 import 'dart:math';
 
+import 'chores.dart';
 import 'models.dart';
 import 'wall_time.dart';
 
-/// Ein Vorkommen im Kalender: ein Termin (bzw. eine seiner Wiederholungen)
-/// oder ein Listeneintrag mit Termin.
+/// Ein Vorkommen im Kalender: ein Termin (bzw. eine seiner Wiederholungen),
+/// ein Listeneintrag mit Termin oder eine Haushaltsaufgabe.
 class CalendarEntry {
   const CalendarEntry.event(CalendarEvent this.event, this.start, this.end)
       : item = null,
-        list = null;
+        list = null,
+        chore = null;
 
   CalendarEntry.item(ListItem this.item, PlannerList this.list)
       : event = null,
+        chore = null,
         start = item.due!,
         end = item.due!;
+
+  CalendarEntry.chore(ChoreEntry this.chore)
+      : event = null,
+        item = null,
+        list = null,
+        start = chore.due,
+        end = chore.due;
 
   final CalendarEvent? event;
   final ListItem? item;
   final PlannerList? list;
+  final ChoreEntry? chore;
   final DateTime start;
   final DateTime end;
 
-  String get title => event?.title ?? item!.text;
-  bool get allDay => event?.allDay ?? !item!.dueHasTime;
-  bool get done => item?.done ?? false;
+  /// Gleich für alle Vorkommen eines Termins oder einer Aufgabe.
+  String get sourceId => event?.id ?? item?.id ?? chore!.chore.id;
+
+  String get title => event?.title ?? item?.text ?? chore!.title;
+  bool get allDay =>
+      event?.allDay ?? (item == null || !item!.dueHasTime);
+  bool get done => item?.done ?? chore?.done ?? false;
+
+  /// Offene Aufgabe, deren Tag vorbei ist. Termine sind nie überfällig.
+  bool overdueOn(DateTime today) =>
+      item?.overdueOn(today) ?? chore?.overdueOn(today) ?? false;
 
   /// Alle Beteiligten, auch wenn ihr Konto inzwischen entfernt ist; niemand =
   /// Familie.
   Set<Person> people(AppData data) => {
-        for (final id in event == null
-            ? [list!.personId]
-            : [...event!.parentIds, ...event!.childIds])
-          ?data.person(id),
+        if (chore != null)
+          ...chore!.people(data)
+        else
+          for (final id in event == null
+              ? [list!.personId]
+              : [...event!.parentIds, ...event!.childIds])
+            ?data.person(id),
       };
 
   DateTime get firstDay => dayOf(start);
@@ -151,11 +173,13 @@ List<CalendarEntry> entriesBetween(AppData data, DateTime from, DateTime to,
           !dayOf(i.due!).isAfter(to))
         if (data.list(i.listId) case final list? when !list.memo)
           CalendarEntry.item(i, list),
+    for (final c in [...data.openChores, ...data.doneChores])
+      if (!c.due.isBefore(from) && !c.due.isAfter(to)) CalendarEntry.chore(c),
   ].where((e) => filter.matches(e, data)).toList();
   return out..sort(compareEntries);
 }
 
-/// Offene Listeneinträge, deren Termin vor dem Tag [today] liegt, die ältesten
+/// Offene Listeneinträge und Haushaltsaufgaben, deren Termin vor dem Tag [today] liegt, die ältesten
 /// zuerst. Termine lassen sich nicht abhaken und sind daher nie überfällig.
 List<CalendarEntry> overdueEntries(AppData data, DateTime today,
         [CalendarFilter filter = const CalendarFilter.all()]) =>
@@ -164,6 +188,8 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
         if (i.overdueOn(today))
           if (data.list(i.listId) case final list? when !list.memo)
             CalendarEntry.item(i, list),
+      for (final c in data.openChores)
+        if (c.overdueOn(today)) CalendarEntry.chore(c),
     ].where((e) => filter.matches(e, data)).toList()
       ..sort(compareEntries);
 
@@ -191,12 +217,12 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
       if (series.add((i.listId, i.series)))
         if (data.list(i.listId) case final list? when !list.memo)
           CalendarEntry.item(i, list),
+    for (final c in [...data.openChores, ...data.doneChores])
+      CalendarEntry.chore(c),
   ]) {
     if (!filter.matches(e, data)) continue;
-    final over = switch (e.item) {
-      final item? => item.done,
-      null => e.lastDay.isBefore(today),
-    };
+    final over =
+        e.event == null ? e.done : e.lastDay.isBefore(today);
     (over ? past : upcoming).add(e);
   }
   return (

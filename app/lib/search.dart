@@ -1,4 +1,5 @@
 import 'calendar.dart';
+import 'chores.dart';
 import 'format.dart';
 import 'models.dart';
 import 'wall_time.dart';
@@ -105,6 +106,9 @@ class SearchResults {
 
   /// Je Termin das nächste Vorkommen, sonst das letzte. Kommende zuerst.
   List<CalendarEntry> events = const [];
+
+  /// Was gerade ansteht, das Älteste zuerst.
+  List<ChoreEntry> chores = const [];
   List<Note> notes = const [];
   List<Recipe> recipes = const [];
 
@@ -120,6 +124,7 @@ class SearchResults {
         lists,
         items,
         events,
+        chores,
         notes,
         recipes,
         meals,
@@ -179,6 +184,15 @@ SearchResults search(AppData data, String query,
   found.events = [
     ...events.where((e) => !e.lastDay.isBefore(day)),
     ...events.reversed.where((e) => e.lastDay.isBefore(day)),
+  ];
+
+  found.chores = [
+    for (final c in data.openChores)
+      if (c.people(data) case final people)
+        if (personId == null || people.any((p) => p.id == personId))
+          if (q.matches(
+              [c.chore.title, c.chore.note], people.map((p) => p.name)))
+            c,
   ];
 
   final diaries = data.diaries.where((d) => inScope(d.personId));

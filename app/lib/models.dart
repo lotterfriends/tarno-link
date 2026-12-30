@@ -23,7 +23,10 @@ enum Kind {
   image('b'),
   favorite('f'),
   tag('a'),
-  module('o');
+  module('o'),
+  chore('h'),
+  choreTurn('z'),
+  choreLevels('w');
 
   const Kind(this.prefix);
   final String prefix;
@@ -49,6 +52,9 @@ enum Kind {
         favorite => Favorite.fromJson(j),
         tag => ListTag.fromJson(j),
         module => ModuleSwitch.fromJson(j),
+        chore => Chore.fromJson(j),
+        choreTurn => ChoreTurn.fromJson(j),
+        choreLevels => ChoreLevels.fromJson(j),
       };
 }
 
@@ -845,7 +851,8 @@ class Favorite extends Entity {
 /// Ein neues Modul braucht seinen Reiter in main.dart, und was es zur Suche
 /// beiträgt, hängt dort an [AppData.isOn].
 enum AppModule {
-  cooking('Kochen', 'Rezepte und Kochplan');
+  cooking('Kochen', 'Rezepte und Kochplan'),
+  chores('Haushalt', 'Aufgaben verteilen, Punkte und Level sammeln');
 
   const AppModule(this.label, this.description);
   final String label;
@@ -870,6 +877,229 @@ class ModuleSwitch extends Entity {
 
   factory ModuleSwitch.fromJson(Map<String, dynamic> j) => ModuleSwitch._(
       id: j['id'] as String, sort: _sortOf(j), on: j['on'] as bool);
+}
+
+/// Aufgabe im Haushalt, z. B. „Haus EG saugen“.
+///
+/// Erledigen und Übernehmen ändern sie nicht, das steht je Mal in einem
+/// [ChoreTurn]: So überschreibt beides keine gleichzeitige Änderung an der
+/// Aufgabe. Was gerade ansteht, sagt `Chores.openChores` in chores.dart.
+class Chore extends Entity {
+  const Chore({
+    required super.id,
+    required super.sort,
+    required this.title,
+    required this.points,
+    required this.due,
+    this.turn = 0,
+    this.repeat,
+    this.fromDone = false,
+    this.personIds = const [],
+    this.note = '',
+  });
+
+  static const defaultPoints = 10;
+  static const maxPoints = 9999;
+
+  final String title;
+
+  /// Was es beim Erledigen gibt.
+  final int points;
+
+  /// Tag, an dem das Mal mit der Nummer [turn] fällig ist. Die danach ergeben
+  /// sich aus [ChoreTurn.next].
+  final DateTime due;
+  final int turn;
+
+  /// `null` = einmalig.
+  final ItemRepeat? repeat;
+
+  /// Zählt [repeat] ab dem Tag des Erledigens statt ab der Fälligkeit?
+  final bool fromDone;
+
+  /// Fest zugeordnete [Person]en; leer = im Pool, jeder kann sie übernehmen.
+  final List<String> personIds;
+  final String note;
+
+  /// Nächste Fälligkeit, wenn das am Tag [due] fällige Mal am Tag [doneOn]
+  /// erledigt wird. Immer nach [doneOn]: Dieselbe Aufgabe steht nicht zweimal
+  /// am Tag an.
+  DateTime? nextAfter(DateTime due, DateTime doneOn) {
+    final repeat = this.repeat;
+    if (repeat == null) return null;
+    return fromDone
+        ? ItemRepeat(repeat.unit, every: repeat.every).next(doneOn, doneOn)
+        : repeat.next(due, addDays(doneOn, 1));
+  }
+
+  @override
+  Kind get kind => Kind.chore;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'title': title,
+        'points': points,
+        'due': formatDay(due),
+        if (turn > 0) 'turn': turn,
+        if (repeat != null) 'repeat': repeat!.toJson(),
+        if (fromDone) 'fromDone': true,
+        if (personIds.isNotEmpty) 'people': personIds,
+        if (note.isNotEmpty) 'note': note,
+      };
+
+  factory Chore.fromJson(Map<String, dynamic> j) => Chore(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        title: j['title'] as String,
+        points: (j['points'] as num).toInt(),
+        due: dayOf(parseWall(j['due'] as String)),
+        turn: (j['turn'] as num?)?.toInt() ?? 0,
+        repeat: ItemRepeat.fromJson(j['repeat']),
+        fromDone: j['fromDone'] == true,
+        personIds: (j['people'] as List?)?.cast<String>().toList() ?? const [],
+        note: j['note'] as String? ?? '',
+      );
+}
+
+/// Das [number]-te Mal einer [Chore]: übernommen, erledigt oder beides.
+///
+/// Die ID ergibt sich aus beidem. Erledigen zwei Geräte ohne Netz dasselbe
+/// Mal, zählt es so nur einmal. Die Punkte bleiben auch dann, wenn die Aufgabe
+/// geändert oder gelöscht wird; Titel und Wert stehen deshalb hier noch einmal.
+class ChoreTurn extends Entity {
+  ChoreTurn({
+    required super.sort,
+    required this.choreId,
+    required this.number,
+    required this.title,
+    required this.points,
+    required this.due,
+    this.claimedBy,
+    this.doneBy,
+    this.doneAt,
+    this.next,
+  }) : super(id: idOf(choreId, number));
+
+  static String idOf(String choreId, int number) => '$choreId~$number';
+
+  final String choreId;
+  final int number;
+  final String title;
+  final int points;
+  final DateTime due;
+
+  /// Wer sie aus dem Pool übernommen hat.
+  final String? claimedBy;
+
+  /// Wer die Punkte bekommt; `null` = niemand.
+  final String? doneBy;
+
+  /// Wann erledigt, in ms seit 1970; `null` = noch offen.
+  final int? doneAt;
+
+  /// Nächste Fälligkeit nach dem Erledigen; `null` = keine.
+  final DateTime? next;
+
+  bool get done => doneAt != null;
+
+  /// Wieder offen, für den, der sie übernommen hatte.
+  ChoreTurn get reopened => ChoreTurn(
+      sort: sort,
+      choreId: choreId,
+      number: number,
+      title: title,
+      points: points,
+      due: due,
+      claimedBy: claimedBy);
+
+  @override
+  Kind get kind => Kind.choreTurn;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'chore': choreId,
+        'turn': number,
+        'title': title,
+        'points': points,
+        'due': formatDay(due),
+        if (claimedBy != null) 'claimedBy': claimedBy,
+        if (doneBy != null) 'doneBy': doneBy,
+        if (doneAt != null) 'doneAt': doneAt,
+        if (next != null) 'next': formatDay(next!),
+      };
+
+  factory ChoreTurn.fromJson(Map<String, dynamic> j) {
+    final next = j['next'] as String?;
+    return ChoreTurn(
+      sort: _sortOf(j),
+      choreId: j['chore'] as String,
+      number: (j['turn'] as num).toInt(),
+      title: j['title'] as String,
+      points: (j['points'] as num).toInt(),
+      due: dayOf(parseWall(j['due'] as String)),
+      claimedBy: j['claimedBy'] as String?,
+      doneBy: j['doneBy'] as String?,
+      doneAt: (j['doneAt'] as num?)?.toInt(),
+      next: next == null ? null : dayOf(parseWall(next)),
+    );
+  }
+}
+
+/// Stufe, die man mit [points] Punkten erreicht.
+class ChoreLevel {
+  const ChoreLevel(this.name, this.points);
+
+  final String name;
+  final int points;
+}
+
+/// Eigene Level der Familie; ohne diesen Datensatz gelten [standard].
+class ChoreLevels extends Entity {
+  const ChoreLevels({required super.sort, required this.levels})
+      : super(id: theId);
+
+  static const theId = 'levels';
+
+  static const standard = [
+    ChoreLevel('Anfänger', 0),
+    ChoreLevel('Helferlein', 50),
+    ChoreLevel('Staubjäger', 150),
+    ChoreLevel('Putzprofi', 300),
+    ChoreLevel('Ordnungsheld', 600),
+    ChoreLevel('Haushaltsmeister', 1000),
+    ChoreLevel('Legende', 2000),
+  ];
+
+  /// Aufsteigend, das erste ab 0 Punkten.
+  final List<ChoreLevel> levels;
+
+  @override
+  Kind get kind => Kind.choreLevels;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'levels': [
+          for (final l in levels) {'name': l.name, 'points': l.points},
+        ],
+      };
+
+  factory ChoreLevels.fromJson(Map<String, dynamic> j) {
+    final levels = [
+      for (final l in j['levels'] as List)
+        ChoreLevel((l as Map<String, dynamic>)['name'] as String,
+            (l['points'] as num).toInt()),
+    ]..sort((a, b) => a.points.compareTo(b.points));
+    if (levels.isEmpty || levels.first.points != 0) {
+      throw const FormatException('Level ohne Anfang');
+    }
+    return ChoreLevels(sort: _sortOf(j), levels: levels);
+  }
 }
 
 enum MealTime {
@@ -2004,6 +2234,10 @@ class AppData {
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Recipe():
         table(Kind.favorite).remove(e.id);
+      case Chore():
+        // Erledigtes bleibt, es zählt für die Punkte.
+        table(Kind.choreTurn).removeWhere((_, t) =>
+            (t as ChoreTurn).choreId == e.id && !t.done);
       case Diary():
         table(Kind.diaryEntry)
             .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
@@ -2021,7 +2255,9 @@ class AppData {
             ItemImagePart() ||
             Favorite() ||
             ListTag() ||
-            ModuleSwitch():
+            ModuleSwitch() ||
+            ChoreTurn() ||
+            ChoreLevels():
         break;
     }
     table(e.kind).remove(e.id);

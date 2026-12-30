@@ -9,10 +9,11 @@ import '../screens/event_editor.dart';
 import '../screens/list_editors.dart';
 import '../theme.dart';
 import '../wall_time.dart';
+import 'chore_tile.dart';
 import 'common.dart';
 
-/// Ein Kalendereintrag in der Tagesliste. Listeneinträge lassen sich hier
-/// auch abhaken.
+/// Ein Kalendereintrag in der Tagesliste. Listeneinträge und Haushaltsaufgaben
+/// lassen sich hier auch abhaken.
 class EntryTile extends StatelessWidget {
   const EntryTile(
       {super.key,
@@ -22,7 +23,7 @@ class EntryTile extends StatelessWidget {
       this.excerpt})
       : overdue = false;
 
-  /// Ein überfälliger Listeneintrag, mit dem Termin in Rot.
+  /// Etwas Überfälliges, mit dem Termin in Rot.
   EntryTile.overdue(this.entry, {super.key})
       : day = entry.firstDay,
         showDay = false,
@@ -41,6 +42,9 @@ class EntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (entry.chore case final chore?) {
+      return ChoreTile(chore, showDay: showDay || overdue, inCalendar: true);
+    }
     final state = context.watch<AppState>();
     final theme = Theme.of(context);
     final e = entry;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'models.dart';
 import 'repository.dart';
 import 'screens/account_screens.dart';
 import 'screens/calendar_screen.dart';
+import 'screens/chores_screen.dart';
 import 'screens/family_screen.dart';
 import 'screens/cooking_screen.dart';
 import 'screens/lists_screen.dart';
@@ -86,7 +88,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Timer? _midnight;
 
-  static const _settings = 4;
+  static const _settings = 5;
 
   /// Das Modul fehlt bei Seiten, die immer da sind.
   static const _pages = <(IconData, IconData, String, Widget, AppModule?)>[
@@ -95,6 +97,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen(), null),
     (Icons.restaurant_outlined, Icons.restaurant, 'Kochen', CookingScreen(),
       AppModule.cooking),
+    (Icons.cleaning_services_outlined, Icons.cleaning_services, 'Haushalt',
+      ChoresScreen(), AppModule.chores),
     (Icons.family_restroom_outlined, Icons.family_restroom, 'Familie',
       FamilyScreen(), null),
     (Icons.settings_outlined, Icons.settings, 'Einstellungen',
@@ -219,7 +223,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: wide
           ? null
           : ClickCursorArea(
-              // Fünf Beschriftungen nebeneinander: nur so groß, wie es passt.
+              // Bis zu sechs Beschriftungen nebeneinander: nur so groß, wie es
+              // passt. Die längste ist „Einstellungen“.
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor:
                     (MediaQuery.sizeOf(context).width / 360).clamp(1.0, 1.3),
@@ -227,7 +232,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   labelTextStyle: WidgetStatePropertyAll(Theme.of(context)
                       .textTheme
                       .labelSmall
-                      ?.copyWith(letterSpacing: 0)),
+                      ?.copyWith(
+                          letterSpacing: 0,
+                          fontSize: min(
+                              11,
+                              MediaQuery.sizeOf(context).width /
+                                  shown.length /
+                                  6.3))),
                   selectedIndex: selected,
                   onDestinationSelected: select,
                   destinations: [

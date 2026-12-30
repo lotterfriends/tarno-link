@@ -41,6 +41,8 @@ String formatDayName(DateTime t) => switch (
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
 
+String formatPoints(int n) => n == 1 ? '1 Punkt' : '${formatNumber(n)} Punkte';
+
 String formatPause(ItemPause pause) => pause.until == null
     ? 'Pausiert'
     : 'Pausiert bis ${formatDateShort(pause.until!)}';
