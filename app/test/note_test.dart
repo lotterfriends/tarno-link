@@ -7,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/note_format.dart';
 import 'package:tarno_link/note_pdf.dart';
+import 'package:tarno_link/pdf_text.dart';
 import 'package:tarno_link/wall_time.dart';
 
 /// Lesbare Kurzform: `[b:fett]`, `[link:…]`.
@@ -93,6 +94,20 @@ void main() {
       ('***|Wort|***', NoteStyle.bold, '*|Wort|*'),
       ('- |eins\n- zwei|', NoteStyle.bold, '- **|eins**\n- **zwei|**'),
       ('|a **b** c|', NoteStyle.bold, '**|a b c|**'),
+      // Auswahl ragt aus einem Paar heraus oder in eines hinein.
+      ('eins **zwei |drei** vier|', NoteStyle.bold,
+          'eins **zwei |drei vier|**'),
+      ('|~~a b~~ c|', NoteStyle.strike, '~~|a b c|~~'),
+      ('|eins **zwei| drei**', NoteStyle.bold, '**|eins zwei| drei**'),
+      // Satzzeichen am Rand eines Worts.
+      ('Wort|, und|', NoteStyle.bold, '**Wort|, und|**'),
+      ('|E-|Mail', NoteStyle.bold, '**|E-|Mail**'),
+      // Mitten im Formatzeichen.
+      ('eins *|*zwei drei** vier', NoteStyle.italic,
+          'eins ***|zwei* drei** vier'),
+      ('**zwei*|*', NoteStyle.bold, '**zwei**|'),
+      // Hier geht es nicht, der Text bleibt.
+      ('a *|b|', NoteStyle.italic, 'a *|b|'),
       ('|', NoteStyle.strike, '~~|~~'),
     ]) {
       final result = toggleStyle(val(before), style);
@@ -132,6 +147,24 @@ void main() {
     expect(enter('- a\n- |'), '- a\n|');
     expect(enter('a|'), 'a\n|');
     expect(enter('|'), '\n|');
+    // Vor einem vorhandenen Punkt entsteht ein neuer.
+    expect(enter('- |Milch'), '- \n- |Milch');
+    // Am Ende der Notiz geht nichts verloren, wenn es knapp wird.
+    const full = NoteListFormatter(maxLength: 9);
+    expect(
+        full
+            .formatEditUpdate(
+                val('- a|\nENDE'),
+                const TextEditingValue(
+                    text: '- a\n\nENDE',
+                    selection: TextSelection.collapsed(offset: 4)))
+            .text,
+        '- a\n\nENDE');
+  });
+
+  test('Links im PDF sind ASCII', () {
+    expect(pdfUrl('https://müller.de/Käse?q=日&x=%20'),
+        'https://xn--mller-kva.de/K%C3%A4se?q=%E6%97%A5&x=%20');
   });
 
   testWidgets('PDF mit Formatierung, Link und langem Text', (tester) async {

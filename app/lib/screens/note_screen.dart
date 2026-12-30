@@ -209,7 +209,9 @@ class _NoteEditorState extends State<NoteEditor> {
             child: TextField(
               controller: _text,
               focusNode: _textFocus,
-              inputFormatters: const [NoteListFormatter()],
+              inputFormatters: const [
+                NoteListFormatter(maxLength: _maxLength),
+              ],
               minLines: 8,
               maxLines: null,
               // Verschlüsselt muss die Notiz in einen Datensatz passen (48 KB).

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'recipe_import/recipe_page.dart';
+
 /// Text mit einheitlichem Aussehen.
 class PdfPart {
   const PdfPart(this.text,
@@ -21,6 +23,12 @@ class PdfPart {
   final bool strike;
   final PdfColor? color;
   final String? link;
+}
+
+/// Adresse, wie sie im PDF stehen muss: nur ASCII.
+String pdfUrl(String link) {
+  final url = Uri.parse(link);
+  return url.replace(host: asciiHost(url.host)).toString();
 }
 
 /// Setzt Text. Was in der Schrift des PDF fehlt, vor allem Emojis, zeichnet
@@ -88,7 +96,7 @@ class PdfText {
             if (part.strike) pw.TextDecoration.lineThrough,
             if (part.link != null) pw.TextDecoration.underline,
           ]));
-      final link = part.link == null ? null : pw.AnnotationUrl(part.link!);
+      final link = part.link == null ? null : pw.AnnotationUrl(pdfUrl(part.link!));
       final plain = StringBuffer();
       void flush() {
         if (plain.isEmpty) return;

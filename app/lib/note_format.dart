@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 /// Formatierung von Notizen. Sie steht als Zeichen im Text, wie in Markdown:
 /// `**fett**`, `*kursiv*`, `~~durchgestrichen~~`, `# Überschrift`,
@@ -259,10 +260,17 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
   final size = marker.length;
 
   if (selection.isCollapsed) {
-    final at = selection.start;
+    var at = selection.start;
     final (lineStart, lineEnd) = _lines(text, selection);
     final line = NoteLine.parse(text.substring(lineStart, lineEnd));
     final base = lineStart + line.prefix.length;
+    // Mitten in einem Formatzeichen: so tun, als stünde der Cursor im Text.
+    for (final p in line._pairs) {
+      final n = p.style.marker.length;
+      final (start, end) = (base + p.start, base + p.end);
+      if (at > start && at < start + n) at = start + n;
+      if (at > end - n && at < end) at = end - n;
+    }
     // Ein eben eingefügtes, noch leeres Paar wieder entfernen.
     if (at - size >= base &&
         at + size <= lineEnd &&
@@ -286,8 +294,16 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
           text: text.replaceRange(to, to, marker + marker),
           selection: TextSelection.collapsed(offset: to + size));
     }
+    value = value.copyWith(selection: TextSelection.collapsed(offset: at));
   }
 
+  return _toggleRange(value, style);
+}
+
+TextEditingValue _toggleRange(TextEditingValue value, NoteStyle style) {
+  final TextEditingValue(:text, :selection) = value;
+  final marker = style.marker;
+  final size = marker.length;
   final (from, to) = _lines(text, selection);
   final lines = <({NoteLine line, int start, int a, int b})>[];
   var offset = from;
@@ -309,15 +325,14 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
     if (a < b || selection.isCollapsed) {
       // Ganze Wörter, Links und Paare; teilweise lassen sie sich nicht
       // auszeichnen.
-      final cursor = selection.isCollapsed;
-      while (_isWord(s, a - 1) && (cursor || _isWord(s, a))) {
-        a--;
-      }
-      while (_isWord(s, b) && (cursor || _isWord(s, b - 1))) {
-        b++;
-      }
       for (var again = true; again;) {
         again = false;
+        while (_isWord(s, a - 1)) {
+          a--;
+        }
+        while (_isWord(s, b)) {
+          b++;
+        }
         for (final (start, end, size) in [
           for (final l in line._links) (l.start, l.end, 0),
           for (final p in line._pairs) (p.start, p.end, p.style.marker.length),
@@ -363,7 +378,10 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
         ..add((l.start + l.b, l.start + l.b, marker));
     }
   }
-  return _apply(value, edits);
+  final result = _apply(value, edits);
+  // Geht es an dieser Stelle nicht, etwa neben einem einzelnen `*`, stünden
+  // die Formatzeichen sonst sichtbar im Text.
+  return plainNote(result.text) == plainNote(text) ? result : value;
 }
 
 /// Führt [edits] (Anfang, Ende, Ersatz) aus und lässt die Auswahl auf
@@ -372,7 +390,10 @@ TextEditingValue _apply(
     TextEditingValue value, List<(int, int, String)> edits) {
   final order = [for (final (i, e) in edits.indexed) (i, e)]..sort((x, y) {
       final byStart = x.$2.$1.compareTo(y.$2.$1);
-      return byStart != 0 ? byStart : x.$1.compareTo(y.$1);
+      if (byStart != 0) return byStart;
+      // An derselben Stelle erst einfügen, dann entfernen.
+      final byEnd = x.$2.$2.compareTo(y.$2.$2);
+      return byEnd != 0 ? byEnd : x.$1.compareTo(y.$1);
     });
   final out = StringBuffer();
   final collapsed = value.selection.isCollapsed;
@@ -440,7 +461,10 @@ TextEditingValue toggleLines(TextEditingValue value, NoteLineType type) {
 /// Setzt Listen mit der Eingabetaste fort und beendet sie in einer leeren
 /// Zeile.
 class NoteListFormatter extends TextInputFormatter {
-  const NoteListFormatter();
+  const NoteListFormatter({this.maxLength});
+
+  /// Wie im Textfeld: Was darüber hinausgeht, schnitte es am Ende ab.
+  final int? maxLength;
 
   @override
   TextEditingValue formatEditUpdate(
@@ -457,7 +481,9 @@ class NoteListFormatter extends TextInputFormatter {
         at < 2 ? 0 : newValue.text.lastIndexOf('\n', at - 2) + 1;
     final line = NoteLine.parse(newValue.text.substring(start, at - 1));
     if (!line.isList) return newValue;
-    if (line.content.trim().isEmpty) {
+    final next = newValue.text.indexOf('\n', at);
+    final rest = newValue.text.substring(at, next < 0 ? null : next);
+    if (line.content.trim().isEmpty && rest.trim().isEmpty) {
       return TextEditingValue(
           text: newValue.text.replaceRange(start, at, ''),
           selection: TextSelection.collapsed(offset: start));
@@ -467,8 +493,12 @@ class NoteListFormatter extends TextInputFormatter {
       final digits = RegExp(r'\d+').firstMatch(prefix)![0]!;
       prefix = prefix.replaceFirst(digits, '${int.parse(digits) + 1}');
     }
+    final text = newValue.text.replaceRange(at, at, prefix);
+    if (maxLength case final max? when text.characters.length > max) {
+      return newValue;
+    }
     return TextEditingValue(
-        text: newValue.text.replaceRange(at, at, prefix),
+        text: text,
         selection: TextSelection.collapsed(offset: at + prefix.length));
   }
 }
