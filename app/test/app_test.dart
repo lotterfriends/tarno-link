@@ -98,6 +98,15 @@ void main() {
     await tester.enterText(field, '🦥');
     await tester.tap(find.text('Übernehmen'));
     await tester.pumpAndSettle();
+    // Im Namensfeld so groß wie ein Symbol, obwohl dort mehr Platz ist.
+    expect(
+        tester
+            .getSize(find
+                .ancestor(
+                    of: find.text('🦥').first, matching: find.byType(FittedBox))
+                .first)
+            .width,
+        24);
     expect(find.text('🦥'), findsWidgets);
     await open();
     await tester.tap(find.text('🍔'));
@@ -385,8 +394,10 @@ void main() {
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
       (tester) async {
     init();
-    await state.put(const PlannerList(
-        id: 's', sort: 1, name: 'Supermarkt', icon: 'basket'));
+    await state.put(const PlannerList(id: 'h', sort: 0, name: 'Haushalt'));
+    // Auch mit Emoji statt Einkaufssymbol die Vorgabe für Zutaten.
+    await state.put(
+        const PlannerList(id: 's', sort: 1, name: 'Supermarkt', icon: '🛒'));
     await start(tester);
     await tester.tap(find.text('Kochen').last);
     await tester.pumpAndSettle();
