@@ -15,15 +15,24 @@ import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/models.dart';
+import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
 import 'package:tarno_link/wall_time.dart';
+import 'package:tarno_link/widgets/account_tiles.dart';
 import 'package:tarno_link/widgets/common.dart';
 import 'package:tarno_link/widgets/entry_tile.dart';
 import 'package:tarno_link/widgets/item_images.dart';
 
 import 'memory_images.dart';
+
+class _Permission extends Notifier {
+  bool granted = false;
+
+  @override
+  Future<bool> request() async => granted;
+}
 
 void main() {
   late AppState state;
@@ -805,6 +814,59 @@ void main() {
     expect(entriesBetween(state.data, day, day), isEmpty);
     expect(entriesBetween(state.data, addDays(day, 1), addDays(day, 2)),
         hasLength(2));
+  });
+
+  testWidgets('Neue Termine melden: eigener Schalter, nur mit Erlaubnis',
+      (tester) async {
+    init();
+    final notifier = _Permission();
+    final state = AppState(Repository(images: MemoryImages()), AppData(),
+        notifier: notifier);
+    addTearDown(state.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: state,
+        child: const MaterialApp(home: Scaffold(body: NotifyTiles()))));
+    final events = find.text('Wenn jemand einen Termin einträgt');
+    await tester.tap(events);
+    await tester.pumpAndSettle();
+    expect(state.notifyEvents, isFalse);
+    expect(find.textContaining('nicht erlaubt'), findsOneWidget);
+    notifier.granted = true;
+    await tester.tap(events);
+    await tester.pumpAndSettle();
+    expect((state.notifyEvents, state.notify), (true, false));
+    // In einem anderen Tab eingeschaltet, bleibt das andere an.
+    final repo = Repository(images: MemoryImages());
+    await repo.saveFlag(Repository.kNotify, true);
+    await tester.tap(events);
+    await tester.pumpAndSettle();
+    expect(await repo.loadFlag(Repository.kNotify), isTrue);
+    await tester.tap(events);
+    await tester.pumpAndSettle();
+    expect(await Repository(images: MemoryImages())
+        .loadFlag(Repository.kNotifyEvents), isTrue);
+  });
+
+  testWidgets('Termin ändern: Wer ihn eingetragen hat, bleibt stehen',
+      (tester) async {
+    init();
+    final event = CalendarEvent(
+        id: 'e',
+        sort: 1,
+        title: 'Turnen',
+        start: today(),
+        end: today(),
+        allDay: true,
+        by: 'anna');
+    await state.put(event);
+    await start(tester);
+    showEditor(tester.element(find.text('Turnen')), EventEditor(event: event));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Schwimmen');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final saved = state.data.event('e')!;
+    expect((saved.title, saved.by), ('Schwimmen', 'anna'));
   });
 
   testWidgets('Termin für ein Elternteil anlegen und danach filtern',

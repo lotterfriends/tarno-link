@@ -254,6 +254,7 @@ async def test_calendar(hass: HomeAssistant, family: Family, hass_ws_client: Web
     )
     [event] = await eventually(hass, lambda: family.all("e"))
     assert event["children"] == ["mia"] and event["location"] == "Halle"
+    assert event["by"] == "home-assistant"
     assert event["start"] == start.strftime("%Y-%m-%dT%H:%M")
     assert hass.states.get("calendar.tarno_link_mia").state == "on"
     assert hass.states.get(CALENDAR).attributes["message"] == "Turnen"

@@ -126,6 +126,7 @@ class _EventEditorState extends State<EventEditor> {
       repeat: _repeat,
       repeatUntil: _repeat == Repeat.none ? null : _until,
       skip: sameSeries ? _old.skip : const [],
+      by: _old == null ? state.sync.account?.id : _old.by,
     ));
     return true;
   }

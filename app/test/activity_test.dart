@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:tarno_link/accounts.dart';
 import 'package:tarno_link/activity.dart';
+import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/screens/security_screen.dart';
+import 'package:tarno_link/wall_time.dart';
 
 ListItem item(String id, {String? by, int at = 0}) => ListItem(
     id: id,
@@ -23,6 +26,8 @@ AppData withItems(List<ListItem> items) {
 }
 
 void main() {
+  setUpAll(() => initializeDateFormatting('de_DE'));
+
   const hour = 60 * 60 * 1000;
 
   test('Über den Link abgehakt: Name des Besuchers', () {
@@ -71,6 +76,51 @@ void main() {
     expect(second.single.body, 'Brot, Milch');
     expect(first.single.id, second.single.id);
     expect(checkedNotices(d, d.items), hasLength(2));
+  });
+
+  test('Neue Termine: nur von anderen, nichts von früher, je Person gebündelt',
+      () {
+    CalendarEvent event(String id, String? by, int sort,
+            {String start = '2031-01-07T15:00',
+            String end = '2031-01-07T16:00',
+            Repeat repeat = Repeat.none,
+            List<String> people = const []}) =>
+        CalendarEvent(
+            id: id,
+            sort: sort,
+            title: id,
+            start: parseWall(start),
+            end: parseWall(end),
+            allDay: !start.contains('T'),
+            repeat: repeat,
+            parentIds: people,
+            by: by);
+    final before = withItems([])..put(event('Bekannt', 'anna', 1000));
+    final after = withItems([])
+      ..put(event('Bekannt', 'anna', 1000).copyWith(skip: ['2031-01-07']))
+      ..put(event('Turnen', 'anna', 1000,
+          repeat: Repeat.weekly, people: ['anna', 'ben']))
+      ..put(event('Urlaub', 'anna', 1001,
+          start: '2031-07-01', end: '2031-07-14'))
+      ..put(event('Müll', homeAssistantId, 1002,
+          start: '2031-01-08', end: '2031-01-08'))
+      ..put(event('Eigener', 'ben', 1000))
+      ..put(event('Unbekannt', null, 1000))
+      ..put(event('Alt', 'anna', 10));
+    final added = newEvents(before, after, me: 'ben', since: 500);
+    expect(eventNotices(after, added).map((n) => '${n.title} / ${n.body}'), [
+      'Anna hat 2 Termine eingetragen / '
+          'Turnen: Di. 7. Jan. 2031, 15:00 – 16:00, wöchentlich (Anna, Ben)\n'
+          'Urlaub: Di. 1. Juli 2031 – Mo. 14. Juli 2031',
+      'Home Assistant hat einen Termin eingetragen / Müll: Mi. 8. Jan. 2031',
+    ]);
+  });
+
+  test('Termin von morgen steht mit Datum in der Benachrichtigung', () {
+    final day = addDays(today(), 1);
+    final event = CalendarEvent(
+        id: 'e', sort: 1, title: 'Arzt', start: day, end: day, allDay: true);
+    expect(formatEvent(event, AppData()), 'Arzt: ${formatDateShort(day)}');
   });
 
   test('Von Home Assistant abgehakt', () {

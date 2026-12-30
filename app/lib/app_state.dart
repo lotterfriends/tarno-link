@@ -42,6 +42,7 @@ class AppState extends ChangeNotifier {
     this.themeMode = ThemeMode.system,
     this.localOnly = false,
     this.notify = false,
+    this.notifyEvents = false,
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
@@ -83,6 +84,9 @@ class AppState extends ChangeNotifier {
 
   /// Benachrichtigen, wenn andere etwas abhaken (nur dieses Gerät).
   bool notify;
+
+  /// Ebenso, wenn andere einen Termin eintragen.
+  bool notifyEvents;
 
   SyncAccount? _account;
   bool? _signedIn;
@@ -411,7 +415,7 @@ class AppState extends ChangeNotifier {
       });
 
   void _updateBackgroundSync() {
-    final active = sync.enabled && notify;
+    final active = sync.enabled && (notify || notifyEvents);
     if (active == _backgroundSync) return;
     _backgroundSync = active;
     unawaited(_notifier.setBackgroundSync(active));
@@ -425,18 +429,26 @@ class AppState extends ChangeNotifier {
   void _onRemoteData(Audience audience, AppData part) {
     final next = data.withPart(audience, part);
     final account = sync.account;
-    if (notify && account != null) {
-      final checked =
-          newlyChecked(data, next, me: account.id, since: account.since);
-      _showChecked(next, checked);
+    if (account != null) {
+      final SyncAccount(:id, :since) = account;
+      if (notify) {
+        _showChecked(next, newlyChecked(data, next, me: id, since: since));
+      }
+      if (notifyEvents) {
+        final added = newEvents(data, next, me: id, since: since);
+        _show(NoticeChannel.events, eventNotices(next, added));
+      }
     }
     shares.remoteChange(() => _replace(next));
     if (next.hasLateEntries) unawaited(update((d) => d.adoptLateEntries()));
   }
 
-  void _showChecked(AppData data, List<ListItem> checked) {
-    for (final n in checkedNotices(data, checked)) {
-      unawaited(_notifier.show(n.id, n.title, n.body));
+  void _showChecked(AppData data, List<ListItem> checked) =>
+      _show(NoticeChannel.checked, checkedNotices(data, checked));
+
+  void _show(NoticeChannel channel, List<Notice> notices) {
+    for (final n in notices) {
+      unawaited(_notifier.show(channel, n));
     }
   }
 
@@ -474,6 +486,9 @@ class AppState extends ChangeNotifier {
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
     localOnly = await _repo.loadFlag(Repository.kLocalOnly);
+    // Benachrichtigungen zeigt der Tab, der die Verbindung zum Server hält.
+    notify = await _repo.loadFlag(Repository.kNotify);
+    notifyEvents = await _repo.loadFlag(Repository.kNotifyEvents);
     _replace(await _repo.exclusive(_repo.load));
     _localChanged();
   }
@@ -530,13 +545,24 @@ class AppState extends ChangeNotifier {
     await _repo.saveFlag(Repository.kLocalOnly, true);
   }
 
-  /// Gibt `false` zurück, wenn das Gerät keine Benachrichtigungen erlaubt.
-  Future<bool> setNotify(bool on) async {
-    if (on && !await _notifier.request()) return false;
-    notify = on;
+  /// Schaltet Benachrichtigungen für Abgehaktes und neue Termine; `null` lässt
+  /// sie, wie sie sind. Gibt `false` zurück, wenn das Gerät keine erlaubt.
+  Future<bool> setNotify({bool? checked, bool? events}) async {
+    if ((checked == true || events == true) && !await _notifier.request()) {
+      return false;
+    }
+    // Nur das Geschaltete speichern: Das andere kann ein anderer Tab geändert
+    // haben.
+    if (checked != null) {
+      await _repo.saveFlag(Repository.kNotify, checked);
+      notify = checked;
+    }
+    if (events != null) {
+      await _repo.saveFlag(Repository.kNotifyEvents, events);
+      notifyEvents = events;
+    }
     notifyListeners();
     _updateBackgroundSync();
-    await _repo.saveFlag(Repository.kNotify, on);
     return true;
   }
 

@@ -117,6 +117,25 @@ String formatEntryTime(CalendarEntry e, DateTime day) {
   return 'Ganztägig';
 }
 
+/// Termin in einer Zeile: „Turnen: Di. 5. Jan., 15:00 – 16:00, wöchentlich
+/// (Mia)“. Immer mit Datum: Eine Benachrichtigung mit „Morgen“ stimmt am
+/// nächsten Tag nicht mehr.
+String formatEvent(CalendarEvent e, AppData data) {
+  final sameDay = dayOf(e.start) == dayOf(e.end);
+  String point(DateTime t) =>
+      '${formatDateShort(t)}${e.allDay ? '' : ', ${formatTime(t)}'}';
+  final when = sameDay
+      ? '${point(e.start)}'
+          '${e.allDay || e.end == e.start ? '' : ' – ${formatTime(e.end)}'}'
+      : '${point(e.start)} – ${point(e.end)}';
+  final people = {
+    for (final id in [...e.parentIds, ...e.childIds]) ?data.person(id)?.name,
+  };
+  return '${e.title}: $when'
+      '${e.repeat == Repeat.none ? '' : ', ${e.repeat.label.toLowerCase()}'}'
+      '${people.isEmpty ? '' : ' (${people.join(', ')})'}';
+}
+
 /// „28. Dez. – 3. Jan.“
 String formatWeek(DateTime monday) {
   final f = DateFormat('d. MMM', _de);

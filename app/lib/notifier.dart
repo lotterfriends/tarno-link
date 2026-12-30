@@ -2,6 +2,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'activity.dart';
+
+/// Kategorien, die sich in den Einstellungen von Android einzeln regeln lassen.
+/// Die Namen ([name]) kennt Android, nicht mehr ändern.
+enum NoticeChannel {
+  checked('Abgehakte Einträge', 'Wenn jemand aus der Familie etwas abhakt'),
+  events('Neue Termine', 'Wenn jemand aus der Familie einen Termin einträgt');
+
+  const NoticeChannel(this.label, this.description);
+  final String label;
+  final String description;
+}
+
 /// Benachrichtigungen auf Android und im Browser.
 class Notifier {
   final _plugin = FlutterLocalNotificationsPlugin();
@@ -44,21 +57,21 @@ class Notifier {
     }
   }
 
-  Future<void> show(int id, String title, String body) async {
+  Future<void> show(NoticeChannel channel, Notice notice) async {
     if (!await _init()) return;
     try {
       await _plugin.show(
-        id: id,
-        title: title,
-        body: body,
+        id: notice.id,
+        title: notice.title,
+        body: notice.body,
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            'checked',
-            'Abgehakte Einträge',
-            channelDescription: 'Wenn jemand aus der Familie etwas abhakt',
+            channel.name,
+            channel.label,
+            channelDescription: channel.description,
             // Kommt zur selben Liste etwas dazu, nicht noch einmal klingeln.
             onlyAlertOnce: true,
-            styleInformation: BigTextStyleInformation(body),
+            styleInformation: BigTextStyleInformation(notice.body),
           ),
         ),
       );
