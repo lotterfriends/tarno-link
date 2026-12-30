@@ -256,6 +256,15 @@ void main() {
     }
     expect(d.imagesOf(moved).skip(1).map((i) => i.id), more.map((i) => i.id));
 
+    // Bilder ohne Eintrag verschwinden, aber nicht sofort.
+    final orphaned = AppData()..put(parts.first);
+    final sort = DateTime.fromMillisecondsSinceEpoch(parts.first.sort);
+    expect(orphaned.dropOrphanImages(sort), isFalse);
+    expect(
+        orphaned.dropOrphanImages(sort.add(const Duration(days: 1))), isTrue);
+    expect(orphaned.imageParts, isEmpty);
+    expect(d.dropOrphanImages(sort.add(const Duration(days: 1))), isFalse);
+
     // Unvollständig empfangen: noch nicht zeigen.
     d.table(Kind.image).remove(parts.first.id);
     expect(d.imagesOf(moved), hasLength(3));

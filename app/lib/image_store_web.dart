@@ -21,10 +21,24 @@ class _IndexedDbStore implements ImageStore {
       return _result<web.IDBDatabase>(request);
     }();
     try {
-      return await opening;
+      final db = await opening;
+      // Der Browser kann die Verbindung schließen, etwa im Hintergrund.
+      db.onclose = ((web.Event _) => _db = null).toJS;
+      return db;
     } catch (_) {
       _db = null;
       rethrow;
+    }
+  }
+
+  Future<web.IDBTransaction> _begin(String mode) async {
+    final db = await _open();
+    try {
+      return db.transaction(_table.toJS, mode);
+    } catch (_) {
+      // Geschlossen, ohne dass es gemeldet wurde: einmal neu öffnen.
+      _db = null;
+      return (await _open()).transaction(_table.toJS, mode);
     }
   }
 
@@ -40,7 +54,7 @@ class _IndexedDbStore implements ImageStore {
   /// Führt [action] in einer Transaktion aus und wartet, bis sie gespeichert
   /// ist.
   Future<void> _change(void Function(web.IDBObjectStore table) action) async {
-    final tx = (await _open()).transaction(_table.toJS, 'readwrite');
+    final tx = await _begin('readwrite');
     final done = Completer<void>();
     tx.oncomplete = ((web.Event _) => done.complete()).toJS;
     tx.onabort = ((web.Event _) => done.completeError(
@@ -50,7 +64,7 @@ class _IndexedDbStore implements ImageStore {
   }
 
   Future<web.IDBObjectStore> _readable() async =>
-      (await _open()).transaction(_table.toJS, 'readonly').objectStore(_table);
+      (await _begin('readonly')).objectStore(_table);
 
   @override
   Future<String?> read(String file) async =>

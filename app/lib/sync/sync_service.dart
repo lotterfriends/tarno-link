@@ -351,6 +351,10 @@ class SyncService extends ChangeNotifier {
   int _reqId = 0;
   ({int reqId, List<(String, int)> sent})? _inflight;
 
+  /// Der Server hat für Bilder keinen Platz mehr. Sie warten dann, bis etwas
+  /// gelöscht wurde, damit alles andere weiter ankommt.
+  bool _imagesHeld = false;
+
   Future<void> _chain = Future.value();
   bool _localQueued = false;
   bool _disposed = false;
@@ -983,6 +987,14 @@ class SyncService extends ChangeNotifier {
         _generation++;
         _retryTimer?.cancel();
         _enqueue(_onVaultDeleted);
+      case ErrorMessage(:final code)
+          when code == SyncErrorCode.quotaExceeded &&
+              (_inflight?.sent.any((s) => SyncState.isImage(s.$1)) ?? false):
+        // Der Server trennt danach; ohne die Bilder geht es normal weiter.
+        _imagesHeld = true;
+        notice = 'Der Speicherplatz auf dem Server ist voll. Neue Bilder '
+            'bleiben nur auf diesem Gerät, bis andere gelöscht werden.';
+        _notify();
       case ErrorMessage(:final code, :final message):
         _serverErrorCode = code;
         // Beim Speicherplatz sagt der Server genauer, was voll ist.
@@ -1094,6 +1106,11 @@ class SyncService extends ChangeNotifier {
       final st = await _loadState();
       if (st == null || st.code != code) return;
       if (epoch != null) st.epoch = epoch;
+      // Erst nach einem Tag: Bis dahin kann der Eintrag noch zurückkommen.
+      if (data.dropOrphanImages(
+          DateTime.now().subtract(const Duration(days: 1)))) {
+        await _store.saveAll(data);
+      }
       st.diffLocal(recordsOf(data));
       await _saveState(st);
     });
@@ -1127,6 +1144,11 @@ class SyncService extends ChangeNotifier {
     final tooLarge = <String>[];
     var bytes = 0;
     for (final name in st.toPush) {
+      if (_imagesHeld &&
+          SyncState.isImage(name) &&
+          st.records[name]!.content != null) {
+        continue;
+      }
       if (wire.length >= _maxPerPush || bytes >= _maxPushBytes) break;
       final file = st.imageFile(name);
       final image = file == null ? null : await _store.images.read(file);
@@ -1169,6 +1191,9 @@ class SyncService extends ChangeNotifier {
     final more = await _store.exclusive(() async {
       final st = await _loadState();
       if (st == null || st.code != code) return false;
+      if (inflight.sent.any((s) => st.records[s.$1]?.content == null)) {
+        _imagesHeld = false;
+      }
       st.acked(inflight.sent);
       // Alle kleineren Sequenznummern hat der Server vor dem ACK zugestellt.
       st.seq = max(st.seq, firstSeq + inflight.sent.length - 1);

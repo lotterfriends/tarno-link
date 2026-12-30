@@ -75,16 +75,23 @@ class Repository {
     }
   }
 
-  /// Löscht Bilder, die zu keinem Eintrag mehr gehören, und lässt fehlende
-  /// beim nächsten Verbinden erneut vom Server holen. Nicht gleich nach dem
-  /// Löschen eines Eintrags aufrufen, das lässt sich noch zurücknehmen.
-  Future<void> tidyImages() => exclusive(() async {
+  /// Seit wann (ms) ein Bild zu keinem Eintrag mehr gehört, nach Datei.
+  static const _kUnusedImages = 'images.unused';
+
+  /// So lange lässt sich das Löschen eines Eintrags sicher zurücknehmen, auch
+  /// in einem anderen Tab.
+  static const _keepUnused = Duration(days: 1);
+
+  /// Löscht Bilder, die schon länger zu keinem Eintrag mehr gehören, und lässt
+  /// fehlende beim nächsten Verbinden erneut vom Server holen. Was in [atOnce]
+  /// steht, bleibt ungenutzt nicht noch eine Weile liegen.
+  Future<void> tidyImages(
+          {Set<String> atOnce = const {}, DateTime? now}) =>
+      exclusive(() async {
         final stored = await images.files();
         final used = <String>{};
         for (final part in parts.values) {
-          final files = {
-            for (final p in (await part.load()).imageParts) p.file,
-          };
+          final files = _filesOf(await part.load());
           used.addAll(files);
           if (stored.containsAll(files)) continue;
           final raw = await part.loadSyncState();
@@ -92,9 +99,28 @@ class Repository {
           final state = jsonDecode(raw) as Map<String, dynamic>;
           await part.saveSyncState(jsonEncode({...state, 'seq': 0}));
         }
-        final unused = stored.difference(used);
-        if (unused.isNotEmpty) await images.delete(unused);
+        final time = (now ?? DateTime.now()).millisecondsSinceEpoch;
+        final before = jsonDecode(
+            await _prefs.getString(_kUnusedImages) ?? '{}') as Map;
+        final unused = {
+          for (final f in stored.difference(used))
+            f: (before[f] as num?)?.toInt() ?? time,
+        };
+        final old = {
+          for (final MapEntry(:key, :value) in unused.entries)
+            if (atOnce.contains(key) ||
+                time - value >= _keepUnused.inMilliseconds)
+              key,
+        };
+        if (old.isNotEmpty) await images.delete(old);
+        old.forEach(unused.remove);
+        unused.isEmpty
+            ? await _prefs.remove(_kUnusedImages)
+            : await _prefs.setString(_kUnusedImages, jsonEncode(unused));
       });
+
+  static Set<String> _filesOf(AppData data) =>
+      {for (final p in data.imageParts) p.file};
 
   Future<String?> loadPersonalOwner() => _prefs.getString(_kPersonalOwner);
 

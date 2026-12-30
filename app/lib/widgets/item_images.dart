@@ -10,12 +10,17 @@ import '../models.dart';
 import '../photo.dart';
 
 /// Lässt Bilder auswählen und liefert sie als JPEG (base64).
-Future<List<String>> pickItemImages(BuildContext context) async {
+///
+/// [onLoading] kommt nach der Auswahl, bevor das Verkleinern beginnt.
+Future<List<String>> pickItemImages(
+    BuildContext context, VoidCallback onLoading) async {
   final messenger = ScaffoldMessenger.of(context);
   final images = <String>[];
   var failed = false;
   try {
-    for (final file in await FilePicker.pickFiles(type: FileType.image)) {
+    final files = await FilePicker.pickFiles(type: FileType.image);
+    if (files.isNotEmpty) onLoading();
+    for (final file in files) {
       final image = await preparePhoto(await file.readAsBytes(), itemPhoto);
       image == null ? failed = true : images.add(image);
     }
@@ -30,6 +35,11 @@ Future<List<String>> pickItemImages(BuildContext context) async {
   }
   return images;
 }
+
+/// Beim Speichern, solange gewählte Bilder noch verkleinert werden.
+void showImagesLoading(BuildContext context) =>
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Die Bilder werden noch geladen, bitte kurz warten.')));
 
 /// Quadratische Vorschau eines Bildes.
 class ImageThumb extends StatelessWidget {

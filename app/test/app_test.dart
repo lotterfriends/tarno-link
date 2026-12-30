@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:intl/date_symbol_data_local.dart';
@@ -426,6 +427,40 @@ void main() {
     expect(state.data.imagesOf(item), hasLength(1));
   });
 
+  testWidgets('Lässt sich ein Bild nicht speichern, bleibt die Eingabe',
+      (tester) async {
+    init();
+    state = AppState(Repository(images: BrokenImages()), AppData(),
+        localOnly: true);
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supermarkt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.pumpAndSettle();
+    FilePickerPlatform.instance = FakePicker(
+        img.encodePng(img.Image(width: 4, height: 4)));
+    await tester.ensureVisible(find.text('Bild'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bild'));
+    // Das Verkleinern läuft außerhalb der Zeit des Tests.
+    for (var i = 0; i < 50 && find.text('1 Bild').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    expect(find.text('1 Bild'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Milch');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(state.data.items, isEmpty);
+    expect(find.textContaining('Speicher voll'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Milch'), findsOneWidget);
+    expect(find.text('1 Bild'), findsOneWidget);
+  });
+
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
       (tester) async {
     init();
@@ -449,6 +484,51 @@ void main() {
     await tester.tap(find.text('Ohne Konto auf diesem Gerät nutzen'));
     await tester.pumpAndSettle();
     expect(find.text('Kalender'), findsOneWidget);
+  });
+
+  testWidgets('Kalender zeigt Überfälliges, bis es abgehakt ist',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll rausbringen',
+        due: addDays(today(), -40)));
+    await start(tester);
+    expect(find.text('Überfällig (1)'), findsOneWidget);
+    expect(find.text('Müll rausbringen'), findsOneWidget);
+    await tester.tap(find.text('Überfällig (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Müll rausbringen'), findsNothing);
+    await tester.tap(find.text('Überfällig (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.done, isTrue);
+    expect(find.textContaining('Überfällig'), findsNothing);
+  });
+
+  testWidgets('Von viel Überfälligem erst nur das Älteste', (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    for (var n = 1; n <= 5; n++) {
+      await state.put(ListItem(
+          id: 'i$n',
+          sort: n,
+          listId: 'l',
+          text: 'Alt $n',
+          due: addDays(today(), -40 - n)));
+    }
+    await start(tester);
+    expect(find.text('Alt 3'), findsOneWidget);
+    expect(find.text('Alt 2'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Alle 5 anzeigen'), 100,
+        scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Alle 5 anzeigen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alt 2'), findsOneWidget);
   });
 
   testWidgets('Einzelne Wiederholung löschen lässt die anderen stehen',

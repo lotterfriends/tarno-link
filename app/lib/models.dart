@@ -306,6 +306,13 @@ class ListItem extends Entity {
 
   bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
+  /// Offen, nicht pausiert, und der Tag des Termins ist vorbei.
+  bool overdueOn(DateTime today) =>
+      !done &&
+      !pausedOn(today) &&
+      due != null &&
+      dayOf(due!).isBefore(today);
+
   bool expiredOn(DateTime today) =>
       validUntil != null && validUntil!.isBefore(today);
 
@@ -1232,6 +1239,18 @@ class AppData {
   List<ItemImagePart> imagePartsOf(ListItem item) => imageParts
       .where((p) => p.series == item.series && p.listId == item.listId)
       .toList();
+
+  /// Entfernt Bilder von vor [before], deren Eintrag es nicht mehr gibt, etwa
+  /// weil ihn jemand löschte, während ein anderer ohne Netz ein Bild anhängte.
+  bool dropOrphanImages(DateTime before) {
+    final entries = {for (final i in items) (i.listId, i.series)};
+    final all = table(Kind.image);
+    final count = all.length;
+    all.removeWhere((_, e) =>
+        e.sort < before.millisecondsSinceEpoch &&
+        !entries.contains(((e as ItemImagePart).listId, e.series)));
+    return all.length < count;
+  }
 
   /// Bilder eines Eintrags, das älteste zuerst. Fehlen von einem noch Teile,
   /// weil der Abgleich läuft, ist es nicht dabei.

@@ -71,6 +71,9 @@ class _ListScreenState extends State<ListScreen> {
     final text = suggestion ?? _text.text.trim();
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
+    if (_loadingImages) return showImagesLoading(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final (due, repeat, jpegs) = (_due, _repeat, _images.jpegs);
     _text.clear();
     final item = ListItem(
       id: newId(),
@@ -87,25 +90,42 @@ class _ListScreenState extends State<ListScreen> {
       _images.clear();
     });
     final key = PastItem.keyOf(text);
-    await context.read<AppState>().update(images: {
-      for (final i in images) ...i.contents,
-    }, (d) {
-      // Doppelt getippt, bevor der Vorschlag verschwunden ist.
-      if (suggestion != null &&
-          d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
-        return;
-      }
-      d.put(item);
-      for (final i in images) {
-        i.addTo(d, item);
-      }
-    });
+    try {
+      await context.read<AppState>().update(images: {
+        for (final i in images) ...i.contents,
+      }, (d) {
+        // Doppelt getippt, bevor der Vorschlag verschwunden ist.
+        if (suggestion != null &&
+            d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+          return;
+        }
+        d.put(item);
+        for (final i in images) {
+          i.addTo(d, item);
+        }
+      });
+    } catch (e) {
+      debugPrint('Eintrag nicht gespeichert: $e');
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Das hat nicht geklappt. Ist der Speicher voll?')));
+      // Zurück in die Eingabe, außer dort steht schon etwas Neues.
+      if (!mounted || _text.text.isNotEmpty) return;
+      _text.text = text;
+      setState(() {
+        _due = due;
+        _repeat = repeat;
+        _images
+          ..clear()
+          ..add(jpegs);
+      });
+    }
   }
 
   Future<void> _pickImages() async {
     if (_loadingImages) return;
-    setState(() => _loadingImages = true);
-    final jpegs = await pickItemImages(context);
+    final jpegs = await pickItemImages(context, () {
+      if (mounted) setState(() => _loadingImages = true);
+    });
     if (!mounted) return;
     setState(() {
       _loadingImages = false;
@@ -217,9 +237,7 @@ class _ListScreenState extends State<ListScreen> {
     final expired = item.expiredOn(today());
     final paused = item.pausedOn(today());
     final images = state.data.imagesOf(item);
-    final overdue = !paused &&
-        !item.done &&
-        item.due != null && dayOf(item.due!).isBefore(today());
+    final overdue = item.overdueOn(today());
     final details = <(IconData?, String, bool)>[
       if (item.doneAt != null) (null, formatChecked(item, state.data), false),
       if (paused) (Icons.pause, formatPause(item.pause!), false),

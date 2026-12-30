@@ -267,11 +267,16 @@ class SyncState {
       records.entries.where((e) => e.value.pending).map((e) => e.key);
 
   /// Was der nächste PUSH enthält: Löschungen zuerst und für sich. Ein voller
-  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht.
+  /// Speicher lehnt sonst auch sie ab, wenn im selben PUSH Neues steht. Ebenso
+  /// Bilder zuletzt, damit sie nichts anderes aufhalten.
   Iterable<String> get toPush {
     final deleted = pending.where((n) => records[n]!.content == null);
-    return deleted.isEmpty ? pending : deleted;
+    if (deleted.isNotEmpty) return deleted;
+    final small = pending.where((n) => !isImage(n));
+    return small.isEmpty ? pending : small;
   }
+
+  static bool isImage(String name) => _split(name)?.$1 == Kind.image;
 
   /// Server hat [sent] (Name, Zeitstempel) gespeichert.
   void acked(Iterable<(String, int)> sent) {
@@ -292,7 +297,7 @@ class SyncState {
   /// Datei des Bildes, dessen Inhalt [payload] für [name] braucht.
   String? imageFile(String name) {
     final content = records[name]!.content;
-    if (content == null || _split(name)?.$1 != Kind.image) return null;
+    if (content == null || !isImage(name)) return null;
     return (jsonDecode(content) as Map<String, dynamic>)['file'] as String;
   }
 

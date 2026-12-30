@@ -173,11 +173,26 @@ class AppState extends ChangeNotifier {
               await _repo.loadPersonalOwner() != accountId)) ||
       (!keepsParents && await _areaPending(parents));
 
-  Future<void> _tidyImages() async {
+  Future<void> _tidyImages([Set<String> atOnce = const {}]) async {
     try {
-      await _repo.tidyImages();
+      await _repo.tidyImages(atOnce: atOnce);
     } catch (e) {
       debugPrint('Bilder nicht aufgeräumt: $e');
+    }
+  }
+
+  /// Sind die Inhalte aller Bilder von [list] auf diesem Gerät?
+  Future<bool> hasImages(PlannerList list) async {
+    final needed = {
+      for (final p in data.imageParts)
+        if (p.listId == list.id) p.file,
+    };
+    if (needed.isEmpty) return true;
+    try {
+      return (await _repo.images.files()).containsAll(needed);
+    } catch (e) {
+      debugPrint('Bilder nicht geprüft: $e');
+      return false;
     }
   }
 
@@ -200,9 +215,13 @@ class AppState extends ChangeNotifier {
   Future<void> _clearArea(PrivateArea area) async {
     area.error = null;
     await area.sync.disable();
-    await _repo
-        .exclusive(() => _repo.parts[area.audience]!.saveAll(AppData()));
-    await _tidyImages();
+    final files = <String>{};
+    await _repo.exclusive(() async {
+      final part = _repo.parts[area.audience]!;
+      files.addAll((await part.load()).imageParts.map((p) => p.file));
+      await part.saveAll(AppData());
+    });
+    await _tidyImages(files);
     if (area == personal) await _repo.savePersonalOwner(null);
     if (!_disposed) _replace(data.withPart(area.audience, AppData()));
   }
@@ -466,7 +485,11 @@ class AppState extends ChangeNotifier {
       await _clearArea(area);
     }
     await _repo.exclusive(() => _repo.saveAll(AppData()));
-    await _tidyImages();
+    try {
+      await _tidyImages(await _repo.images.files());
+    } catch (e) {
+      debugPrint('Bilder nicht gelöscht: $e');
+    }
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
     _replace(AppData());

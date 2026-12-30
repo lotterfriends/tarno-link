@@ -249,9 +249,14 @@ void main() {
     final kept = a.state.data.imagesOf(a.state.data.items.single).single;
     expect(await a.state.loadImage(kept), base64Decode(jpeg));
     await waitFor(() => b2.data.items.isEmpty, 'Eintrag bei B weg');
+    // Erst nach einem Tag weg: Das Löschen lässt sich noch zurücknehmen.
+    final later = DateTime.now().add(const Duration(days: 2));
     await b.repo.tidyImages();
+    expect(b.images.contents, isNotEmpty);
+    await b.repo.tidyImages(now: later);
     expect(b.images.contents, isEmpty);
     await a.repo.tidyImages();
+    await a.repo.tidyImages(now: later);
     expect(a.images.contents, hasLength(image.contents.length));
     // Auch im neuen Bereich ist alles beim Server angekommen.
     for (var i = 0; await a.state.hasPending(); i++) {

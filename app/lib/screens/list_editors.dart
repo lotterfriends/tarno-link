@@ -71,6 +71,17 @@ class _ListEditorState extends State<ListEditor> {
         from: _old?.audience, to: _audience, name: name)) {
       return false;
     }
+    if (_old != null &&
+        _old.audience != _audience &&
+        !await state.hasImages(_old)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Einige Bilder dieser Liste fehlen noch auf diesem '
+                'Gerät und gingen beim Umstellen verloren. Bitte starte die '
+                'App neu, wenn sie online ist, oder entferne die Bilder.')));
+      }
+      return false;
+    }
     final list = PlannerList(
       id: _old?.id ?? newListId(_audience),
       sort: _old?.sort ?? newSort(),
@@ -328,6 +339,10 @@ class _ItemEditorState extends State<ItemEditor> {
           : null;
     });
     if (_textError != null || _priceError != null) return false;
+    if (_loadingImages) {
+      showImagesLoading(context);
+      return false;
+    }
     final store = _store.text.trim();
     final images = NewItemImage.all(_added.jpegs);
     await context.read<AppState>().update(images: {
@@ -373,8 +388,9 @@ class _ItemEditorState extends State<ItemEditor> {
   }
 
   Future<void> _pickImages() async {
-    setState(() => _loadingImages = true);
-    final jpegs = await pickItemImages(context);
+    final jpegs = await pickItemImages(context, () {
+      if (mounted) setState(() => _loadingImages = true);
+    });
     if (!mounted) return;
     setState(() {
       _loadingImages = false;
