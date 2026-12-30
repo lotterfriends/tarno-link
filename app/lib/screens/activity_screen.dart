@@ -42,7 +42,8 @@ class ActivityScreen extends StatelessWidget {
                     onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute<void>(
-                            builder: (_) => ListScreen(listId: list.id))),
+                            builder: (_) => ListScreen(
+                                listId: list.id, showDone: true))),
                   ));
                 },
               ),

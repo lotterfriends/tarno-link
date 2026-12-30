@@ -206,6 +206,52 @@ void main() {
 
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
+  test('Module gelten für die ganze Familie', () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    bool cooking(FakePhone p) => p.state.data.isOn(AppModule.cooking);
+    final off = ModuleSwitch(AppModule.cooking, sort: 1, on: false);
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'modul$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    await a.state.put(const Recipe(id: 'r', sort: 1, name: 'Suppe', servings: 2));
+
+    // Wer dazukommt, bringt seine eigene Einstellung nicht mit.
+    final link = parseInvite(await a.state.accounts.invite(Role.child))!;
+    final b = await FakePhone.start();
+    await b.state.put(off);
+    await b.state.accounts.register(
+        server: server,
+        user: 'modulkind$suffix',
+        password: 'langes passwort',
+        name: 'Mia',
+        invite: link.code);
+    await waitFor(() => b.state.data.recipes.isNotEmpty, 'Rezept bei B');
+    expect(cooking(b), isTrue);
+    expect(b.state.can(Permission.manageModules), isFalse);
+
+    await a.state.put(off);
+    await waitFor(() => !cooking(b), 'bei B aus');
+    expect(b.state.data.recipes, hasLength(1));
+    await a.state.put(ModuleSwitch(AppModule.cooking, sort: 1, on: true));
+    await waitFor(() => cooking(b), 'bei B wieder an');
+
+    // Dieselbe Familie unter anderer Adresse: Noch nicht Übertragenes bleibt.
+    a.state.pauseSync();
+    await a.state.put(off);
+    await a.state.accounts.login(
+        server: (url: '$url/', key: null),
+        user: 'modul$suffix',
+        password: 'langes passwort');
+    expect(cooking(a), isFalse);
+    await waitFor(() => !cooking(b), 'bei B wieder aus');
+    a.stop();
+    b.stop();
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
   test('Bilder an Einträgen: abgleichen, umziehen, nachholen, aufräumen',
       () async {
     final server = (url: url!, key: null);

@@ -193,6 +193,7 @@ SearchResults search(AppData data, String query,
 
   if (personId != null) return found;
   found.people = data.people.where((p) => q.matches([p.name])).toList();
+  if (!data.isOn(AppModule.cooking)) return found;
   found.recipes = data.recipes
       .where((r) => q.matches([r.name, ...r.ingredients, r.steps, r.note, ...r.categories]))
       .toList();

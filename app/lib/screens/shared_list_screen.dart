@@ -32,6 +32,9 @@ class _SharedListScreenState extends State<SharedListScreen>
   DateTime? _asOf;
   bool _gone = false;
   bool _failed = false;
+
+  /// Erledigtes aufgeklappt.
+  bool _showDone = false;
   Future<void>? _loading;
   Timer? _timer;
 
@@ -289,11 +292,13 @@ class _SharedListScreenState extends State<SharedListScreen>
                   for (final i in paused) tile(i),
                 ],
                 if (done.isNotEmpty) ...[
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: SectionTitle('Erledigt'),
+                  DoneTitle(
+                    count: done.length,
+                    expanded: _showDone,
+                    onToggle: () => setState(() => _showDone = !_showDone),
                   ),
-                  for (final i in done) tile(i),
+                  if (_showDone)
+                    for (final i in done) tile(i),
                 ],
               ],
             ),

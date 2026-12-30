@@ -75,6 +75,12 @@ void main() {
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
     expect(state.data.items.single.done, isTrue);
+    // Erledigtes ist eingeklappt, bis man es antippt.
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('Alle löschen'), findsNothing);
+    await tester.tap(find.text('Erledigt'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Checkbox), findsOneWidget);
     await tester.tap(find.text('Alle löschen'));
     await tester.pumpAndSettle();
     expect(state.data.items, isEmpty);
@@ -230,9 +236,15 @@ void main() {
 
     await tester.tap(find.byType(Checkbox));
     await tester.pumpAndSettle();
+    expect(find.text('Müll'), findsOneWidget);
+    await tester.tap(find.text('Erledigt'));
+    await tester.pumpAndSettle();
     expect(find.text('Müll'), findsNWidgets(2));
     expect(state.data.items.where((i) => !i.done).single.due!.isAfter(today()),
         isTrue);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.done, isFalse);
   });
 
   testWidgets('Pause im Editor: verworfen oder inzwischen abgehakt',
@@ -349,6 +361,8 @@ void main() {
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
     await tester.tap(find.text('Geschenke'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Erledigt'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Alle löschen'));
     await tester.pumpAndSettle();
     expect(find.text('Rückgängig'), findsOneWidget);
@@ -373,6 +387,53 @@ void main() {
     expect(find.byIcon(Icons.lock_outline), findsNothing);
   });
 
+  testWidgets('„Zuletzt abgehakt“ und Suche öffnen die Liste aufgeklappt',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Einkauf'));
+    await state.put(const ListItem(
+        id: 'i', sort: 1, listId: 'l', text: 'Milch', done: true, doneAt: 1));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Zuletzt abgehakt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Milch'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DoneCheckbox), findsOneWidget);
+    expect(find.text('Alle löschen'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Alles durchsuchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'milch');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Liste „Einkauf“ öffnen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle löschen'), findsOneWidget);
+  });
+
+  testWidgets('Die Suche in der Liste zeigt auch eingeklapptes Erledigtes',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Einkauf'));
+    await state.put(const ListItem(
+        id: 'i', sort: 1, listId: 'l', text: 'Milch', done: true));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Milch'), findsNothing);
+    await tester.tap(find.byTooltip('Liste durchsuchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'mil');
+    await tester.pumpAndSettle();
+    expect(find.text('Milch'), findsOneWidget);
+  });
+
   testWidgets('Der Hinweis nach dem Löschen verschwindet von selbst',
       (tester) async {
     init();
@@ -383,6 +444,8 @@ void main() {
     await tester.tap(find.text('Listen').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Einkauf'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Erledigt'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Alle löschen'));
     await tester.pumpAndSettle();
@@ -552,8 +615,10 @@ void main() {
     await state.put(const ListItem(
         id: 'x', sort: 9, listId: 'm', text: 'Alt', done: true));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Erledigt'));
+    await tester.pumpAndSettle();
     expect(find.byType(DoneCheckbox), findsNothing);
-    expect(find.bySemanticsLabel('Erledigt'), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp('Erledigt\nAlt')), findsOneWidget);
     expect(
         await state.loadImage(state.data.imagesOf(first).single), isNotNull);
   });
@@ -1566,6 +1631,49 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Pfannkuchen'), 100,
         scrollable: find.byType(Scrollable).last);
+  });
+
+  testWidgets('Kochen als Modul aus- und wieder einschalten', (tester) async {
+    init();
+    await state.put(
+        const Recipe(id: 'r', sort: 1, name: 'Pfannkuchen', servings: 4));
+    await start(tester);
+    Future<void> toggle() async {
+      await tester.tap(find.text('Einstellungen').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Kochen'));
+      await tester.pumpAndSettle();
+    }
+
+    final tab = find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Kochen'));
+    await toggle();
+    expect(tab, findsNothing);
+    // Der Reiter „Einstellungen“ bleibt offen, die Reiter danach stimmen.
+    expect(find.text('Module'), findsOneWidget);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Familie'), findsOneWidget);
+    // Übersteht einen Neustart, mit den Daten.
+    final saved = await Repository().load();
+    expect(saved.isOn(AppModule.cooking), isFalse);
+    expect(saved.recipes.single.name, 'Pfannkuchen');
+
+    await toggle();
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pfannkuchen'));
+    await tester.pumpAndSettle();
+    // Ein anderes Gerät schaltet aus, während das Rezept offen ist.
+    await state.put(ModuleSwitch(AppModule.cooking, sort: 1, on: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Pfannkuchen'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(tab, findsNothing);
+    expect(find.byTooltip('Neuer Termin'), findsOneWidget);
   });
 
   testWidgets('Große Schrift läuft auf schmalen Bildschirmen nicht über',

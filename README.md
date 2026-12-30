@@ -27,6 +27,7 @@ Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 - **Links an Einträgen:** mehrere je Eintrag, aus der Liste heraus zu öffnen. Auf Wunsch sucht die App auf der Seite nach Bildern; ausgewählte hängen danach wie eigene am Eintrag. Per Link freigegebene Listen zeigen Links von Einträgen nicht. Seiten, die automatische Abrufe sperren oder ihre Bilder erst per JavaScript laden, geben dabei keine her.
 - **Rezepte** mit Bild, Zutaten, Zubereitung und eigenen Notizen, umrechenbar auf andere Portionen und durchsuchbar nach Name oder Zutat. Lieblingsrezepte bekommen ein Herz, dazu kommen eigene Kategorien wie „Suppen“, auch mehrere je Rezept. Nach beidem lässt sich filtern. Per Link lassen sie sich von Webseiten übernehmen, die ihre Rezepte maschinenlesbar anbieten (schema.org, das tun die meisten).
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Gerichte, für die alles da ist, sammeln sich auf der Seite „Ohne Tag“ und lassen sich von dort auf einen Tag legen. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
+- **Module:** „Kochen“ (Rezepte und Kochplan) lässt sich unter *Einstellungen → Module* für die ganze Familie ausschalten. Es verschwindet dann aus der Navigation und der Suche; die Daten bleiben erhalten und sind nach dem Einschalten wieder da.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
 - **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen, Notizen und Tagebücher. Dazu gibt es Notizen für die ganze Familie. Notizen öffnen sich zum Lesen, Links darin lassen sich antippen; sichtbar sind sie für die Familie, nur für Eltern oder nur für das eigene Konto, auch nachträglich umstellbar; bearbeitet wird über den Stift, mit fett, kursiv, durchgestrichen, Überschriften und Listen. Jede Notiz lässt sich als PDF exportieren. Die Seite einer Person zeigt die nächsten Termine, von dort geht es zu allen, auch den vergangenen. Wer ein Konto hat, erscheint von selbst. Gibt es das Kind schon als Eintrag, verknüpft man das Konto beim Bearbeiten des Kindes, dann bleibt es bei einem Eintrag.
@@ -48,6 +49,7 @@ Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 | Eigene persönliche Listen, Tagebücher und Notizen, für alle anderen unsichtbar | ja | ja |
 | Listen, Tagebücher und Notizen nur für Eltern sehen, anlegen, ändern | ja | nein |
 | Kinder anlegen und löschen, Name, Bild und Farbe aller ändern | ja | nein |
+| Module ein- und ausschalten | ja | nein |
 | Listen per Link freigeben, Freigaben zurückziehen | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 | Zugänge für Home Assistant einrichten und zurückziehen | ja | nein |

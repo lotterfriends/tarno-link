@@ -87,6 +87,16 @@ void main() {
     expect(hits('gibtesnicht').isEmpty, isTrue);
   });
 
+  test('Ausgeschaltetes Kochen wird nicht gefunden', () {
+    final d = _data()
+      ..put(ModuleSwitch(AppModule.cooking, sort: 1, on: false));
+    expect(hits('pfann', data: d).isEmpty, isTrue);
+    expect(hits('vorrat', data: d).isEmpty, isTrue);
+    expect(_ids(hits('milch', data: d).items), ['a', 'b']);
+    d.put(ModuleSwitch(AppModule.cooking, sort: 2, on: true));
+    expect(_ids(hits('pfann', data: d).recipes), ['r']);
+  });
+
   test('Liste und Person grenzen ein, treffen aber nicht allein', () {
     expect(_ids(hits('supermarkt milch').items), ['a', 'b']);
     expect(hits('supermarkt').items, isEmpty);
