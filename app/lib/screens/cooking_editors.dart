@@ -116,6 +116,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
   late final _ingredients =
       TextEditingController(text: _from?.ingredients.join('\n'));
   late final _steps = TextEditingController(text: _from?.steps);
+  late final _note = TextEditingController(text: _from?.note);
   late int _servings = _from?.servings ?? Recipe.defaultServings;
   late String? _photo = _from?.photo;
   bool _loading = false;
@@ -126,7 +127,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
 
   @override
   void dispose() {
-    for (final c in [_name, _minutes, _ingredients, _steps]) {
+    for (final c in [_name, _minutes, _ingredients, _steps, _note]) {
       c.dispose();
     }
     super.dispose();
@@ -170,6 +171,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
           if (line.trim().isNotEmpty) line.trim(),
       ],
       steps: _steps.text.trim(),
+      note: _note.text.trim(),
       source: _from?.source,
       photo: _photo,
     );
@@ -183,8 +185,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
           ? 'z. B. 45'
           : null;
       _sizeError = tooLong
-          ? 'Das Rezept ist zu lang. Bitte die Zubereitung kürzen oder das '
-              'Bild entfernen.'
+          ? 'Das Rezept ist zu lang. Bitte Zubereitung oder Notizen kürzen '
+              'oder das Bild entfernen.'
           : null;
     });
     if (_nameError != null || _minutesError != null || tooLong) return false;
@@ -279,6 +281,17 @@ class _RecipeEditorState extends State<RecipeEditor> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
               labelText: 'Zubereitung, ein Schritt je Zeile',
+              alignLabelWithHint: true),
+        ),
+        TextField(
+          controller: _note,
+          minLines: 2,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+              labelText: 'Notizen',
+              hintText: 'z. B. weniger Salz nehmen',
               alignLabelWithHint: true),
         ),
       ],
