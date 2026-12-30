@@ -13,6 +13,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 
 - **Familienkalender:** Termine der Familie, einzelner Elternteile und der Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
+- **Listen nur für Eltern:** Alle Elternteile sehen sie, Kinderkonten nicht.
 - **Persönliche Listen**, zum Beispiel für Geschenkideen: Nur das eigene Konto sieht sie, auf allen seinen Geräten. Auch bestehende Listen lassen sich umstellen, in beide Richtungen.
 - **Vorschläge:** Beim Hinzufügen schlägt eine Liste vor, was früher schon einmal darin stand, Häufiges und Neueres zuerst. Antippen genügt, lange drücken blendet einen Vorschlag aus.
 - **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
@@ -34,14 +35,17 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 | --- | --- | --- |
 | Termine, Listen, Rezepte, Kochplan und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
 | Eigene persönliche Listen, für alle anderen unsichtbar | ja | ja |
+| Listen nur für Eltern sehen, anlegen, ändern | ja | nein |
 | Kinder anlegen, bearbeiten, löschen | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 
-Die Rechte an Konten setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
+Die Rechte an Konten und an Listen nur für Eltern setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
 
 **Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
 
 **Persönliche Listen** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar. Wer auf einem Gerät ein anderes Konto anmeldet, entfernt dort die persönlichen Listen des vorigen, nach einer Rückfrage.
+
+**Listen nur für Eltern** liegen ebenso in einem eigenen Bereich, den der Server nur Konten mit der Rolle Elternteil öffnet. Wird ein Konto zum Kinderkonto, verschwinden sie von seinen Geräten, sobald diese verbunden sind. Wird es wieder Elternteil, sind sie nach dem nächsten Verbinden zurück. Für den Schlüssel gilt dasselbe wie bei persönlichen Listen.
 
 **Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
 

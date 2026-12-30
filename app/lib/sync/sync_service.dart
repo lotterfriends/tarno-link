@@ -252,6 +252,9 @@ class SyncService extends ChangeNotifier {
       ? SyncProblem.ofCode(_serverErrorCode)
       : null;
 
+  /// Der Server verweigert diesem Konto den Bereich.
+  bool get forbidden => _serverErrorCode == SyncErrorCode.forbidden;
+
   /// Einmaliger Hinweis, z. B. wenn die Familie gelöscht wurde.
   String? notice;
 
@@ -428,6 +431,10 @@ class SyncService extends ChangeNotifier {
     // die Änderung über den gemeinsamen Speicher.
     if (_releaseLeader != null) _reconnectNow();
   }
+
+  /// Übernimmt eine neue Rolle des Kontos, die anderswo aufgefallen ist.
+  Future<void> setRole(Role role) =>
+      _enqueue(() => _onRole(_generation, role));
 
   /// Gibt es Änderungen, die der Server noch nicht hat?
   Future<bool> hasPending() => _store.exclusive(() async {
@@ -644,6 +651,7 @@ class SyncService extends ChangeNotifier {
     account = null;
     _crypto = null;
     error = null;
+    _serverErrorCode = null;
     status = SyncStatus.off;
     _graceTimer?.cancel();
     _netSub?.cancel();
@@ -885,6 +893,7 @@ class SyncService extends ChangeNotifier {
             SyncErrorCode.serverFull ||
             SyncErrorCode.keyUnused ||
             SyncErrorCode.sessionInvalid ||
+            SyncErrorCode.forbidden ||
             SyncErrorCode.serverUnverified:
         return _permanentRetry;
       case SyncErrorCode.badRequest ||

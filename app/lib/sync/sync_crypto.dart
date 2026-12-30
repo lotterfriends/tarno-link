@@ -143,12 +143,13 @@ class SecretBoxKey {
   static Future<SecretBoxKey> ofPasskey(List<int> secret) =>
       _derive(SecretKey(secret), 'tarno-link-passkey-v1', 'unused', 16);
 
-  /// Für den Code des persönlichen Bereichs, aus dem Sync-Code der Familie:
-  /// Den kennt jedes angemeldete Gerät, und er übersteht ein neues Passwort.
-  /// Dass andere aus der Familie die `box` nicht bekommen, stellt der Server
-  /// sicher. [public] wird hier nicht gebraucht.
-  static Future<SecretBoxKey> ofFamily(String code) => _derive(
-      SecretKey(utf8.encode(code)), 'tarno-link-personal-v1', 'unused', 16);
+  /// Für den Code des Bereichs [area] („personal“, „parents“), aus dem
+  /// Sync-Code der Familie: Den kennt jedes angemeldete Gerät, und er
+  /// übersteht ein neues Passwort. Dass Unbefugte aus der Familie die `box`
+  /// nicht bekommen, stellt der Server sicher. [public] wird hier nicht
+  /// gebraucht.
+  static Future<SecretBoxKey> ofFamily(String code, String area) => _derive(
+      SecretKey(utf8.encode(code)), 'tarno-link-$area-v1', 'unused', 16);
 
   Future<String> seal(String text) async => base64Encode(
       (await _aes.encrypt(utf8.encode(text), secretKey: _key)).concatenation());

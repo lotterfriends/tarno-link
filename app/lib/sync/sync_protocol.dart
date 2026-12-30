@@ -45,6 +45,9 @@ class SyncErrorCode {
   /// Keine gültige Anmeldung: abgemeldet, Passwort geändert, Konto entfernt.
   static const sessionInvalid = 11;
 
+  /// Das darf dieses Konto nicht.
+  static const forbidden = 15;
+
   /// Das Passwort stimmt, es fehlt der Code des zweiten Faktors.
   static const totpRequired = 16;
 

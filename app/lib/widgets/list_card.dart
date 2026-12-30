@@ -50,7 +50,7 @@ class ListGrid extends StatelessWidget {
         title: Text(list.name),
         subtitle: Text(open == 0 ? 'Nichts offen' : '$open offen'),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (list.personal) const PersonalIcon(),
+          if (list.audience != Audience.family) AudienceIcon(list.audience),
           const Icon(Icons.chevron_right),
         ]),
         onTap: () => Navigator.push(

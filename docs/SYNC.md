@@ -13,17 +13,20 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 | `{"op":"login","user","auth","code"?}` | `id`, `role`, `token`, `box`. Fehler 16: `code` (TOTP) fehlt |
 | `{"op":"session","token"}` | `id`, `role`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
 | `{"op":"personal","vault","box"}` | `box`. Liefert den persönlichen Bereich des Kontos; gibt es noch keinen, wird er mit den mitgeschickten Werten angelegt |
+| `{"op":"parents","vault","box"}` | `box`. Ebenso für den Bereich der Eltern. Fehler 15: kein Elternteil |
 | `{"op":"logout","token"}` | – |
 
 `auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
 
 Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (hex) `3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536`.
 
-## Persönlicher Bereich
+## Bereiche für Eltern und einzelne Konten
 
 Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgeglichen über eine zweite Verbindung wie der der Familie. Der Server lässt nur das Konto hinein, dem er gehört. `box` enthält den Sync-Code, verschlüsselt wie oben; der Schlüssel entsteht per HKDF-SHA256 aus dem Sync-Code der Familie mit dem Salt `tarno-link-personal-v1` und der Info `box`.
 
-Darin gibt es nur die Arten `l`, `i` und `p`. Die IDs persönlicher Listen beginnen mit `p-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
+
+In beiden gibt es nur die Arten `l`, `i` und `p`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
 
 ## Schlüssel
 

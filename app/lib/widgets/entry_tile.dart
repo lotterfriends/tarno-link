@@ -77,10 +77,11 @@ class EntryTile extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (e.list?.personal ?? false)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: PersonalIcon(),
+                if (e.list?.audience case final audience?
+                    when audience != Audience.family)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: AudienceIcon(audience),
                   ),
                 for (final (name, avatar) in [
                   for (final m in e.parents(data))

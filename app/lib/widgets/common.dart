@@ -316,16 +316,45 @@ Future<bool> confirmDelete(BuildContext context,
         {required String title, String? text, String action = 'Löschen'}) =>
     confirm(context, title: title, text: text, action: action);
 
-/// Schloss an persönlichen Listen.
-class PersonalIcon extends StatelessWidget {
-  const PersonalIcon({super.key, this.size = 20});
+/// Wie [Audience] in der Oberfläche heißt.
+extension AudienceText on Audience {
+  String get label => switch (this) {
+        Audience.family => 'Familie',
+        Audience.parents => 'Nur Eltern',
+        Audience.personal => 'Nur ich',
+      };
 
+  String get lists => switch (this) {
+        Audience.family => 'Gemeinsame Listen',
+        Audience.parents => 'Listen nur für Eltern',
+        Audience.personal => 'Persönliche Listen',
+      };
+
+  String get description => switch (this) {
+        Audience.family => 'Die ganze Familie sieht diese Liste.',
+        Audience.parents =>
+          'Nur Elternteile sehen diese Liste, Kinderkonten nicht.',
+        Audience.personal => 'Nur du siehst diese Liste.',
+      };
+
+  IconData get icon => switch (this) {
+        Audience.family => Icons.groups_outlined,
+        Audience.parents => Icons.supervisor_account_outlined,
+        Audience.personal => Icons.lock_outline,
+      };
+}
+
+/// Zeichen an Listen, die nicht die ganze Familie sieht.
+class AudienceIcon extends StatelessWidget {
+  const AudienceIcon(this.audience, {super.key, this.size = 20});
+
+  final Audience audience;
   final double size;
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: 'Persönlich: nur du siehst diese Liste',
-        child: Icon(Icons.lock_outline,
+        message: audience.description,
+        child: Icon(audience.icon,
             size: size,
             color: Theme.of(context).colorScheme.onSurfaceVariant),
       );

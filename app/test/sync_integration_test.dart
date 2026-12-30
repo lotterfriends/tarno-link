@@ -317,8 +317,8 @@ void main() {
 
     // Persönlich machen: Bei Ben verschwindet sie samt Eintrag.
     late String id;
-    await a.state.update((d) => id = d.setPersonal(d.list('l')!, true));
-    expect(a.state.data.lists.single.personal, isTrue);
+    await a.state.update((d) => id = d.setAudience(d.list('l')!, Audience.personal));
+    expect(a.state.data.lists.single.audience, Audience.personal);
     expect(a.state.data.items.single.text, 'Fahrrad');
     await waitFor(() => b.state.data.lists.isEmpty && b.state.data.items.isEmpty,
         'bei Ben verschwunden');
@@ -372,8 +372,8 @@ void main() {
         password: 'neues passwort');
     await waitFor(
         () =>
-            a2.state.personalSync.url == other &&
-            a2.state.personalSync.status == SyncStatus.online,
+            a2.state.personal.sync.url == other &&
+            a2.state.personal.sync.status == SyncStatus.online,
         'andere Adresse');
     expect(a2.state.data.items, hasLength(3));
 
@@ -388,15 +388,15 @@ void main() {
     await asBen(true);
     expect(a2.state.data.lists.map((l) => l.name), ['Einkauf']);
     expect(await a2.stored(), isNot(contains('Halskette')));
-    await waitFor(() => a2.state.personalSync.status == SyncStatus.online,
+    await waitFor(() => a2.state.personal.sync.status == SyncStatus.online,
         'Bens eigener Bereich');
     expect(a2.state.data.items, isEmpty);
 
     // Wieder für alle sichtbar.
     await a.state
-        .update((d) => id = d.setPersonal(d.list(id)!, false));
+        .update((d) => id = d.setAudience(d.list(id)!, Audience.family));
     await waitFor(() => b.state.data.items.length == 3, 'Ben sieht alles');
-    expect(b.state.data.list(id)!.personal, isFalse);
+    expect(b.state.data.list(id)!.audience, Audience.family);
     // Längst Abgehaktes meldet sich dabei nicht.
     expect(b.shown, isEmpty);
 
@@ -409,7 +409,7 @@ void main() {
         name: 'Cora',
         invite: parseInvite(await a.state.accounts.invite(Role.parent))!.code);
     await a2.state
-        .put(PlannerList(id: newPersonalListId(), sort: 1, name: 'Cora'));
+        .put(PlannerList(id: newListId(Audience.personal), sort: 1, name: 'Cora'));
     final c = await FakePhone.start();
     await c.state.accounts.register(
         server: server,
@@ -420,11 +420,85 @@ void main() {
         server: server, user: 'dora$suffix', password: 'langes passwort');
     expect(a2.state.data.lists, isEmpty);
     await a2.state
-        .put(PlannerList(id: newPersonalListId(), sort: 1, name: 'Dora'));
+        .put(PlannerList(id: newListId(Audience.personal), sort: 1, name: 'Dora'));
     expect(await a2.repo.loadPersonalOwner(), a2.state.sync.account!.id);
 
     await a.state.accounts.logout();
-    expect(a.state.personalSync.enabled, isFalse);
+    expect(a.state.personal.sync.enabled, isFalse);
     expect(a.state.data.lists, isEmpty);
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Listen nur für Eltern: für alle Elternteile, nie auf Geräten von Kindern',
+      () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'anna$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    Future<FakePhone> join(String name, Role role) async {
+      final phone = await FakePhone.start();
+      await phone.state.accounts.register(
+          server: server,
+          user: '${name.toLowerCase()}$suffix',
+          password: 'langes passwort',
+          name: name,
+          invite: parseInvite(await a.state.accounts.invite(role))!.code);
+      return phone;
+    }
+
+    final b = await join('Bernd', Role.parent);
+    final kid = await join('Kim', Role.child);
+    expect(kid.state.canUse(Audience.parents), isFalse);
+    expect(kid.state.canUse(Audience.personal), isTrue);
+
+    // Eine gemeinsame Liste wird zur Elternliste: beim Kind verschwindet sie.
+    await a.state.put(const PlannerList(id: 'l', sort: 1, name: 'Ideen'));
+    await a.state.put(item('Fahrrad'));
+    await waitFor(() => kid.state.data.items.length == 1, 'Kind sieht sie');
+    late String id;
+    await a.state.update(
+        (d) => id = d.setAudience(d.list('l')!, Audience.parents));
+    await waitFor(() => b.state.data.list(id) != null, 'Bernd sieht sie');
+    await waitFor(() => kid.state.data.lists.isEmpty, 'beim Kind weg');
+
+    // Eltern bekommen Benachrichtigungen, das Kind nichts.
+    final gift = ListItem(id: newId(), sort: 2, listId: id, text: 'Halskette');
+    await a.state.put(gift);
+    await waitFor(() => b.state.data.items.length == 2, 'Halskette');
+    await b.state.setDone(gift, true);
+    await waitFor(() => a.shown.isNotEmpty, 'Benachrichtigung');
+    expect(a.shown.single, contains('Halskette'));
+    await a.state.put(const PlannerList(id: 'm', sort: 1, name: 'Einkauf'));
+    await waitFor(() => kid.state.data.list('m') != null, 'Einkauf');
+    expect(kid.shown, isEmpty);
+    expect(kid.state.parents.sync.enabled, isFalse);
+    expect(await kid.stored(), isNot(contains('Halskette')));
+    expect(await kid.stored(), isNot(contains(id)));
+
+    // Wird Bernd zum Kinderkonto, verschwinden sie sofort von seinem Gerät.
+    final berndId = b.state.sync.account!.id;
+    await a.state.accounts.setRole(berndId, Role.child);
+    await waitFor(() => b.state.data.list(id) == null, 'bei Bernd weg');
+    await waitFor(() => !b.state.parents.sync.enabled, 'Abgleich aus');
+    expect(b.state.sync.account!.role, Role.child);
+    expect(b.state.data.list('m'), isNotNull);
+    expect(await b.stored(), isNot(contains('Halskette')));
+
+    // Und wieder zurück, nach dem nächsten Verbinden.
+    await a.state.accounts.setRole(berndId, Role.parent);
+    await b.state.sync.syncNow(const Duration(seconds: 10));
+    await waitFor(() => b.state.data.itemsOf(id).length == 2, 'wieder da');
+
+    // Meldet sich das Kind auf Annas Gerät an, bleibt dort nichts davon.
+    await a.state.accounts.login(
+        server: server, user: 'kim$suffix', password: 'langes passwort');
+    await waitFor(() => a.state.data.list(id) == null, 'Annas Gerät');
+    expect(a.state.data.list('m'), isNotNull);
+    await waitFor(() => !a.state.parents.sync.enabled, 'Abgleich aus');
+    expect(await a.stored(), isNot(contains('Halskette')));
+    expect(b.state.data.itemsOf(id), hasLength(2));
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 }

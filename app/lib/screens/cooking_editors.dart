@@ -465,10 +465,10 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   bool _missing = false;
   late final _on = {...widget.lines};
 
-  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol. Nie
-  /// eine persönliche, dort sähen die anderen die Zutaten nicht.
+  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol. Nur
+  /// gemeinsame, sonst sähen nicht alle die Zutaten.
   static PlannerList? _default(List<PlannerList> all) {
-    final lists = all.where((l) => !l.personal).toList();
+    final lists = all.where((l) => l.audience == Audience.family).toList();
     bool shopping(PlannerList l) =>
         const {'basket', 'cart', 'bag', 'store'}.contains(l.icon);
     return lists.where((l) => l.id == _lastList).firstOrNull ??
@@ -503,7 +503,9 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
       addToList(d, list.id, lines);
       // Der Kochplan ist gemeinsam: Was nur auf einer persönlichen Liste
       // steht, gilt für die anderen nicht als eingekauft.
-      for (final m in list.personal ? const <Meal>[] : widget.meals) {
+      for (final m in list.audience == Audience.personal
+          ? const <Meal>[]
+          : widget.meals) {
         // Womöglich gerade woanders geändert oder gelöscht: Für ein anderes
         // Gericht ist noch nichts eingekauft.
         if (d.meal(m.id) case final now?
@@ -541,11 +543,11 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
               ChoiceChip(
                 avatar: Icon(listIcon(l.icon)),
                 showCheckmark: false,
-                label: l.personal
+                label: l.audience != Audience.family
                     ? Row(mainAxisSize: MainAxisSize.min, children: [
                         Flexible(child: Text(l.name)),
                         const SizedBox(width: 4),
-                        const PersonalIcon(size: 16),
+                        AudienceIcon(l.audience, size: 16),
                       ])
                     : Text(l.name),
                 selected: l.id == target?.id,

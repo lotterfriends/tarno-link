@@ -10,15 +10,16 @@ import 'sync/sync_service.dart';
 /// Persistenz über SharedPreferences (Android nativ, im Browser
 /// localStorage): je Art von Eintrag eine JSON-Liste.
 ///
-/// Persönliches liegt unter eigenen Schlüsseln. Der Abgleich der Familie
-/// bekommt es so nie zu sehen, auch nicht in einem Tab, in dem noch eine
+/// Was nicht alle sehen, liegt unter eigenen Schlüsseln. Der Abgleich der
+/// Familie bekommt es so nie zu sehen, auch nicht in einem Tab, in dem noch eine
 /// ältere Version der Webapp läuft.
 class Repository {
   final _prefs = SharedPreferencesAsync();
 
-  /// Speicher für den Abgleich der Familie und den des eigenen Kontos.
-  late final SyncStore family = _Part(this, personal: false);
-  late final SyncStore personal = _Part(this, personal: true);
+  /// Je Bereich ein eigener Speicher für dessen Abgleich.
+  late final Map<Audience, SyncStore> parts = {
+    for (final a in Audience.values) a: _Part(this, a),
+  };
 
   /// Hell/dunkel (nur dieses Gerät); fehlt = wie das System.
   static const _kThemeMode = 'themeMode';
@@ -41,16 +42,26 @@ class Repository {
     return result;
   }
 
-  /// Alle Daten, auch die persönlichen.
-  Future<AppData> load() async => AppData.join(
-      family: await family.load(), personal: await personal.load());
+  /// Alle Daten aus allen Bereichen.
+  Future<AppData> load() async => AppData.join({
+        for (final MapEntry(:key, :value) in parts.entries)
+          key: await value.load(),
+      });
 
   Future<void> saveAll(AppData data) async {
-    // Zuerst der Teil, in den eine Liste umzieht: Bricht es dazwischen ab, ist
-    // sie doppelt da statt verloren.
-    final before = await personal.load();
-    final leaves = before.lists.any((l) => data.list(l.id) == null);
-    for (final part in leaves ? [family, personal] : [personal, family]) {
+    // Zuletzt der Teil, aus dem eine Liste wegzieht: Bricht es dazwischen ab,
+    // ist sie doppelt da statt verloren.
+    final last = <SyncStore>[parts[Audience.family]!];
+    for (final a in [Audience.parents, Audience.personal]) {
+      final part = parts[a]!;
+      final before = await part.load();
+      if (before.lists.any((l) => data.list(l.id) == null)) {
+        last.add(part);
+      } else {
+        await part.saveAll(data);
+      }
+    }
+    for (final part in last) {
       await part.saveAll(data);
     }
   }
@@ -74,23 +85,25 @@ class Repository {
       _prefs.setString(_kThemeMode, mode.name);
 }
 
-/// Der gemeinsame oder der persönliche Teil der Daten.
+/// Der Teil der Daten, den [_audience] sieht.
 class _Part implements SyncStore {
-  _Part(this._repo, {required this._personal});
+  _Part(this._repo, this._audience);
 
   final Repository _repo;
-  final bool _personal;
+  final Audience _audience;
+
+  bool get _family => _audience == Audience.family;
 
   SharedPreferencesAsync get _prefs => _repo._prefs;
 
   /// Sync-Zustand (Code, Server, Snapshot), siehe lib/sync/.
-  String get _kSync => _personal ? 'personal.sync' : 'sync';
+  String get _kSync => _family ? 'sync' : '${_audience.name}.sync';
 
   String _key(Kind kind) =>
-      '${_personal ? 'personal' : 'data'}.${kind.prefix}';
+      '${_family ? 'data' : _audience.name}.${kind.prefix}';
 
   Iterable<Kind> get _kinds =>
-      _personal ? const [Kind.list, Kind.item, Kind.past] : Kind.values;
+      _family ? Kind.values : const [Kind.list, Kind.item, Kind.past];
 
   @override
   Future<T> exclusive<T>(Future<T> Function() action) =>
@@ -112,7 +125,7 @@ class _Part implements SyncStore {
   /// Speichert von [data] nur, was in diesen Teil gehört.
   @override
   Future<void> saveAll(AppData data) async {
-    final part = data.part(personal: _personal);
+    final part = data.part(_audience);
     for (final kind in _kinds) {
       final raw = jsonEncode(
           [for (final e in part.table(kind).values) e.toJson()]);

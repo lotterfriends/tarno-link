@@ -55,9 +55,11 @@ function schema(d: Dialect): string[] {
   });
 }
 
-/** Persönliche Bereiche gehören zu einem Konto, nicht zu den Familien. */
-const NOT_PERSONAL = 'NOT EXISTS (SELECT 1 FROM personal_vaults p WHERE p.vault = vaults.id)';
-const COUNT_VAULTS = `SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE AND ${NOT_PERSONAL}`;
+/** Bereiche von Konten und Eltern sind keine eigenen Familien. */
+const NO_AREA =
+  'NOT EXISTS (SELECT 1 FROM personal_vaults p WHERE p.vault = vaults.id) ' +
+  'AND NOT EXISTS (SELECT 1 FROM parent_vaults p WHERE p.vault = vaults.id)';
+const COUNT_VAULTS = `SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE AND ${NO_AREA}`;
 
 /** So lange gilt die zwischengespeicherte Gesamtbelegung des Servers. */
 const TOTAL_TTL_MS = 10_000;
@@ -274,7 +276,7 @@ export class Database implements Store {
     let removed = 0;
     for (;;) {
       const { rows } = await this.sql.query(
-        `SELECT id FROM vaults WHERE active_at < ${ago} AND ${NOT_PERSONAL} LIMIT ${EXPIRE_BATCH}`,
+        `SELECT id FROM vaults WHERE active_at < ${ago} AND ${NO_AREA} LIMIT ${EXPIRE_BATCH}`,
         [age],
       );
       let hits = 0;
