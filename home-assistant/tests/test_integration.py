@@ -1,24 +1,27 @@
 """Home Assistant, der echte Server und ein weiteres Gerät der Familie."""
 
+import asyncio
 import re
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, intent
 from homeassistant.helpers.script import Script, async_validate_actions_config
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import parse_yaml
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import WebSocketGenerator
 
-from custom_components.tarno_link.const import CONF_LINK, DOMAIN
+from custom_components.tarno_link.client import Record
+from custom_components.tarno_link.const import CONF_CODES, CONF_LINK, DOMAIN
 
-from .conftest import ROOT, Family, Server, connect, eventually
+from .conftest import FAMILY, PARENTS, ROOT, Family, Server, connect, eventually
 
 TODO = "todo.tarno_link_haushalt"
 CALENDAR = "calendar.tarno_link_family_calendar"
@@ -132,6 +135,74 @@ async def test_repeated_and_paused(hass: HomeAssistant, family: Family) -> None:
     assert following["due"] == dt_util.now().date().isoformat()
     assert family.family.records["i:a~1"].modified == 0
     assert hass.states.get(TODO).state == "1"
+    # Der offene ist gemeint, nicht der gleichnamige erledigte.
+    await call(hass, "todo.update_item", TODO, item="Spülmaschine", status="completed")
+    await eventually(hass, lambda: family.get("i:a~2"))
+
+
+async def test_voice(hass: HomeAssistant, family: Family) -> None:
+    """Abhaken per Sprache lässt Notiz und Wiederholung heil."""
+    repeat = {"unit": "day", "every": 1}
+    family.put("i:a", list="haushalt", text="Filter", due="2020-01-01", repeat=repeat, note="oben")
+    await connect(hass, await family.add_access())
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "intent", {})
+    async_expose_entity(hass, "conversation", TODO, True)
+    slots = {"item": {"value": "Filter"}, "name": {"value": "Tarno Link Haushalt"}}
+    await intent.async_handle(hass, "test", "HassListCompleteItem", slots, assistant="conversation")
+    assert (await eventually(hass, lambda: family.get("i:a~1")))["note"] == "oben"
+
+
+async def test_older_change_loses_everywhere(hass: HomeAssistant, family: Family) -> None:
+    """Kommt ein älterer Stand nach, schickt Home Assistant den neueren sofort noch einmal."""
+    family.put("i:a", list="haushalt", text="Alt")
+    entry = await connect(hass, await family.add_access())
+    await call(hass, "todo.update_item", TODO, item="Alt", rename="Neu")
+    await eventually(hass, lambda: family.get("i:a")["text"] == "Neu")
+    newest = family.family.records["i:a"].modified
+    vault = entry.runtime_data._vaults["family"]
+    await eventually(hass, lambda: not vault.records["i:a"].pending)
+    family.family.records["i:a"] = Record(newest - 1, {"id": "a", "sort": 1, "list": "haushalt", "text": "Alt"}, True)
+    family.family._changed.set()
+    await eventually(hass, lambda: family.get("i:a")["text"] == "Neu")
+
+
+async def test_failed_start_leaves_nothing(
+    hass: HomeAssistant, family: Family, hass_storage: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bricht der erste Abgleich ab, bleiben keine Daten zurück."""
+    monkeypatch.setattr("custom_components.tarno_link.hub.FIRST_SYNC_TIMEOUT", 0.3)
+    monkeypatch.setattr("custom_components.tarno_link.hub.SAVE_LATER", 0)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="x",
+        # Den Bereich der Eltern gibt der Server diesem Zugang nicht.
+        data={CONF_LINK: await family.add_access(), CONF_CODES: {"family": FAMILY, "parents": PARENTS}},
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await asyncio.sleep(0.3)
+    await hass.async_block_till_done()
+    assert f"{DOMAIN}.{entry.entry_id}" not in hass_storage
+
+
+async def test_unexpected_error_is_retried(
+    hass: HomeAssistant, family: Family, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Ein Fehler, mit dem niemand rechnet, beendet den Abgleich nicht."""
+    entry = await connect(hass, await family.add_access())
+    vault = entry.runtime_data._vaults["family"]
+    receive = vault._receive
+
+    async def broken(_: bytes) -> None:
+        monkeypatch.setattr(vault, "_receive", receive)
+        raise RuntimeError("kaputt")
+
+    monkeypatch.setattr(vault, "_receive", broken)
+    family.put("i:a", list="haushalt", text="Trotzdem")
+    await eventually(hass, lambda: hass.states.get(TODO).state == "1")
+    assert "kaputt" in caplog.text
+    caplog.clear()
 
 
 async def test_offline(hass: HomeAssistant, family: Family, server: Server) -> None:
@@ -214,6 +285,16 @@ async def test_calendar(hass: HomeAssistant, family: Family, hass_ws_client: Web
     assert (await send("delete", uid="w", recurrence_id="20270125", recurrence_range="THISANDFUTURE"))["success"]
     assert [first for first, _ in await days()] == ["2027-01-04", "2027-01-19"]
     await eventually(hass, lambda: (family.get("e:w") or {}).get("until") == "2027-01-24")
+
+    # Gelöschte Tage bleiben auch nach dem Aufteilen der Reihe gelöscht.
+    family.put("e:t", title="Sport", start="2027-01-05", end="2027-01-05", repeat="weekly", skip=["2027-01-26"])
+    await eventually(hass, lambda: hass.states.get(CALENDAR).attributes["message"] == "Müll" and family.get("e:t"))
+    await asyncio.sleep(0.2)
+    later = {"summary": "Turnen", "dtstart": "2027-01-12", "dtend": "2027-01-13", "rrule": "FREQ=WEEKLY"}
+    assert (await send("update", uid="t", recurrence_id="20270112", recurrence_range="THISANDFUTURE", event=later))[
+        "success"
+    ]
+    assert "2027-01-26" not in [first for first, _ in await days()]
 
     rule = {**moved, "rrule": "FREQ=WEEKLY;BYDAY=MO,TH"}
     assert not (await send("create", event=rule))["success"]

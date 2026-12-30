@@ -5,11 +5,14 @@ import '../app_state.dart';
 import '../format.dart';
 import '../ingredients.dart';
 import '../models.dart';
+import '../search.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/search_field.dart';
 import 'cooking_editors.dart';
 import 'recipe_screen.dart';
+import 'search_screen.dart';
 
 /// Kochplan der Woche und Rezeptsammlung.
 class CookingScreen extends StatefulWidget {
@@ -67,6 +70,7 @@ class _CookingScreenState extends State<CookingScreen> {
       appBar: AppBar(
         title: const Text('Kochen'),
         actions: [
+          const SearchButton(),
           if (_recipes)
             IconButton(
               tooltip: 'Rezept von einer Webseite übernehmen',
@@ -221,19 +225,10 @@ class _CookingScreenState extends State<CookingScreen> {
     }
     final found = searchRecipes(recipes, _search.text);
     return [
-      TextField(
+      SearchField(
         controller: _search,
-        decoration: InputDecoration(
-          hintText: 'Name oder Zutat suchen',
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: _search.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Suche leeren',
-                  icon: const Icon(Icons.clear),
-                  onPressed: () => setState(_search.clear)),
-        ),
-        onChanged: (_) => setState(() {}),
+        hint: 'Name oder Zutat suchen',
+        onChanged: () => setState(() {}),
       ),
       const SizedBox(height: 8),
       if (found.isEmpty)
@@ -256,13 +251,4 @@ class _CookingScreenState extends State<CookingScreen> {
         ),
     ];
   }
-}
-
-/// Rezepte, in denen jedes Wort von [query] vorkommt.
-List<Recipe> searchRecipes(List<Recipe> recipes, String query) {
-  final words = query.toLowerCase().split(RegExp(r'\s+'));
-  return recipes.where((r) {
-    final text = [r.name, ...r.ingredients].join('\n').toLowerCase();
-    return words.every(text.contains);
-  }).toList();
 }

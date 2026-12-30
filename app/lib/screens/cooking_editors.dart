@@ -9,12 +9,12 @@ import '../format.dart';
 import '../icons.dart';
 import '../ingredients.dart';
 import '../models.dart';
+import '../search.dart';
 import '../photo.dart';
 import '../recipe_import/recipe_import.dart';
 import '../recipe_import/recipe_page.dart';
 import '../sync/sync_service.dart';
 import '../widgets/common.dart';
-import 'cooking_screen.dart';
 import 'list_editors.dart';
 
 /// Fragt nach einem Link und öffnet das Rezept daraus zum Prüfen.

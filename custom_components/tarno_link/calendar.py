@@ -28,8 +28,9 @@ from .planner import Planner, UnsupportedRule, Value, day_of, format_wall, from_
 from .wall_time import to_aware, to_wall
 
 THIS_AND_FUTURE = "THISANDFUTURE"
-# Weiter voraus sucht der Zustand der Entität nicht; jährliche Termine sind so immer dabei.
-LOOKAHEAD = timedelta(days=366)
+# So weit voraus sucht der Zustand der Entität, das Nahe zuerst: Alle Wiederholungen eines Jahres zu berechnen dauert
+# zu lange. Jährliche Termine sind so immer dabei.
+LOOKAHEAD = (timedelta(days=1), timedelta(days=31), timedelta(days=366))
 
 
 async def async_setup_entry(
@@ -73,7 +74,7 @@ def _to_content(event: dict[str, Any]) -> Value:
         content["note"] = note
     if rule := event.get(EVENT_RRULE):
         try:
-            content |= from_rule(rule, start)
+            content |= from_rule(rule, start, dt_util.get_default_time_zone())
         except UnsupportedRule as err:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="unsupported_rule") from err
     return content
@@ -113,7 +114,10 @@ class TarnoLinkCalendar(TarnoLinkEntity, CalendarEntity):
     def event(self) -> CalendarEvent | None:
         """Der laufende oder nächste Termin."""
         now = dt_util.now()
-        return next(iter(self._between(now, now + LOOKAHEAD)), None)
+        for lookahead in LOOKAHEAD:
+            if found := self._between(now, now + lookahead):
+                return found[0]
+        return None
 
     @override
     async def async_get_events(
@@ -166,6 +170,8 @@ class TarnoLinkCalendar(TarnoLinkEntity, CalendarEntity):
             if recurrence_range != THIS_AND_FUTURE:
                 content = {field: value for field, value in content.items() if field not in ("repeat", "until")}
             self._delete(planner, old, recurrence_id, recurrence_range)
+            if "repeat" in content and (skip := [day for day in old.get("skip", ()) if day >= content["start"][:10]]):
+                content["skip"] = skip
             planner.add_event(content, like=old)
         self._hub.apply(planner)
 

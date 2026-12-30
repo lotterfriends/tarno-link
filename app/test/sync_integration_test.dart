@@ -715,6 +715,7 @@ void main() {
     await accounts.addAccess(parents: false);
     final accesses = await accounts.accesses();
     expect(accesses.map((e) => e.parents), [true, false]);
+    expect(accesses.map((e) => e.creator).toSet(), {a.state.sync.account!.id});
     await accounts.removeAccess(accesses.first.id);
     expect((await accounts.accesses()).single.id, accesses.last.id);
 

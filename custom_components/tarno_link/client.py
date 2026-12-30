@@ -42,6 +42,10 @@ MAX_RECORD = 48 * 1024 - 28
 WRITTEN = ("i", "e", "p")
 
 
+# Erhöhen, wenn die Integration Datensätze versteht, die sie bisher übergangen hat: Dann lädt sie alles neu.
+FORMAT = 1
+
+
 class TarnoLinkError(Exception):
     """Der Server ist nicht erreichbar oder antwortet mit einem Fehler."""
 
@@ -197,7 +201,7 @@ class Vault:
         state = state or {}
         self._keys = VaultKeys(code)
         self._on_change = on_change
-        self._seq: int = state.get("seq", 0)
+        self._seq: int = state.get("seq", 0) if state.get("format") == FORMAT else 0
         self._epoch: int | None = state.get("epoch")
         self._clock: int = state.get("clock", 0)
         self.records = {name: Record(*record) for name, record in state.get("records", {}).items()}
@@ -207,6 +211,7 @@ class Vault:
     def state(self) -> dict[str, Any]:
         """Was über einen Neustart hinweg bleiben muss."""
         return {
+            "format": FORMAT,
             "seq": self._seq,
             "epoch": self._epoch,
             "clock": self._clock,
@@ -235,7 +240,10 @@ class Vault:
                 continue
             except AccessRefused:
                 raise
-            except TarnoLinkError as err:
+            # Auch Unerwartetes darf den Abgleich nicht für immer beenden.
+            except Exception as err:
+                if not isinstance(err, TarnoLinkError):
+                    _LOGGER.exception("Unerwarteter Fehler beim Abgleich")
                 if time.monotonic() - started > STABLE:
                     failures = 0
                 delay = RETRY_DELAYS[min(failures, len(RETRY_DELAYS) - 1)]
@@ -336,7 +344,7 @@ class Vault:
                     raise ValueError("name")
                 if value is None or readable(name, value):
                     records.append((name, modified, slim(name, value)))
-            except (DecryptionError, ValueError, KeyError, TypeError, AttributeError) as err:
+            except (DecryptionError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as err:
                 _LOGGER.warning("Ein Datensatz ist unlesbar und wird übergangen: %r", err)
         return seq, records
 
@@ -351,7 +359,9 @@ class Vault:
                     return False
                 older = _text(value) < _text(local.value)
             if older:
-                local.pending = name.startswith(WRITTEN)
+                if name.startswith(WRITTEN):
+                    local.pending = True
+                    self._changed.set()
                 return False
         self.records[name] = Record(modified, value)
         return True

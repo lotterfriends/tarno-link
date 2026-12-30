@@ -88,6 +88,8 @@ export interface Access {
   parents: boolean;
   /** Die Sync-Codes, verschlüsselt mit dem Code des Zugangs. */
   box: string;
+  /** Konto, das ihn eingerichtet hat. Verliert es die Rolle Elternteil, verfällt der Zugang. */
+  creator: string;
   createdAt: number;
 }
 
@@ -398,6 +400,7 @@ export const accountTables = (d: Dialect): Table[] => [
       `vault ${d.bytes(32)} NOT NULL`,
       'parents BOOLEAN NOT NULL',
       `box ${d.ascii(512)} NOT NULL`,
+      `creator ${d.ascii(16)} NOT NULL`,
       `created_at ${d.big} NOT NULL`,
       'FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE',
     ],
@@ -462,6 +465,7 @@ function accessOf(r: Row): Access {
     vault: r['vault'],
     parents: Boolean(r['parents']),
     box: r['box'],
+    creator: r['creator'],
     createdAt: Number(r['created_at']),
   };
 }
@@ -697,11 +701,12 @@ export class SqlAccounts implements AccountStore {
   }
 
   async addAccess(a: Access) {
-    await this.sql.query('INSERT INTO accesses (id, vault, parents, box, created_at) VALUES (?, ?, ?, ?, ?)', [
+    await this.sql.query('INSERT INTO accesses (id, vault, parents, box, creator, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
       a.id,
       a.vault,
       a.parents,
       a.box,
+      a.creator,
       a.createdAt,
     ]);
   }
@@ -870,6 +875,7 @@ export class Accounts {
         if (!(await this.store.setRole(target, role))) throw lastParent();
         const parents = role === 'child' ? await this.store.area('parents', target) : null;
         if (parents) this.hooks.leaveArea(target, parents.vault);
+        if (role === 'child') await this.revokeAccessesOf(target);
         return {};
       }
       case 'remove': {
@@ -881,7 +887,10 @@ export class Accounts {
         const rest = await this.store.remove(target);
         if (rest === null) throw lastParent();
         if (rest === 0) await this.hooks.deleteVault(me.vault);
-        else this.hooks.disconnect(target);
+        else {
+          this.hooks.disconnect(target);
+          await this.revokeAccessesOf(target);
+        }
         if (personal) await this.hooks.deleteVault(personal.vault);
         if (parents && rest === 0) await this.hooks.deleteVault(parents.vault);
         return {};
@@ -904,14 +913,14 @@ export class Accounts {
         return { box: area.box };
       }
       case 'access-add': {
-        const { vault } = await this.requireParent(ctx);
+        const { id: creator, vault } = await this.requireParent(ctx);
         if (typeof req['parents'] !== 'boolean') throw fail(ErrorCode.badRequest, 'Feld parents ist ungültig');
         const id = sha256(bytes(req, 'access', 16));
         if (await this.store.access(id)) throw fail(ErrorCode.forbidden, 'Diesen Zugang gibt es schon');
         if ((await this.store.accesses(vault)).length >= MAX_ACCESSES) {
           throw fail(ErrorCode.quotaExceeded, 'Zu viele Zugänge. Bitte zieh erst einen alten zurück.');
         }
-        const access = { id, vault, parents: req['parents'], box: boxOf(req), createdAt: Date.now() };
+        const access = { id, vault, parents: req['parents'], box: boxOf(req), creator, createdAt: Date.now() };
         await this.store.addAccess(access);
         return {};
       }
@@ -919,7 +928,12 @@ export class Accounts {
         const { vault } = await this.requireParent(ctx);
         const accesses = await this.store.accesses(vault);
         return {
-          accesses: accesses.map(({ id, parents, createdAt }) => ({ id: id.toString('base64'), parents, createdAt })),
+          accesses: accesses.map(({ id, parents, creator, createdAt }) => ({
+            id: id.toString('base64'),
+            parents,
+            creator,
+            createdAt,
+          })),
         };
       }
       case 'access-remove': {
@@ -929,8 +943,7 @@ export class Accounts {
             ? ctx.access
             : await this.accessOf(await this.requireParent(ctx), bytes(req, 'id', 32));
         if (!access) return {};
-        await this.store.removeAccess(access.id);
-        this.hooks.disconnectAccess(access);
+        await this.revokeAccess(access);
         return {};
       }
       case 'access': {
@@ -1026,6 +1039,18 @@ export class Accounts {
 
   private async memberOf(me: Account, req: Record<string, unknown>): Promise<Account | undefined> {
     return (await this.store.members(me.vault)).find((m) => m.id === req['id']);
+  }
+
+  private async revokeAccess(access: Access) {
+    await this.store.removeAccess(access.id);
+    this.hooks.disconnectAccess(access);
+  }
+
+  /** Sonst käme, wer die Familie verlassen muss, mit einem alten Link weiter hinein. */
+  private async revokeAccessesOf(account: Account) {
+    for (const access of await this.store.accesses(account.vault)) {
+      if (access.creator === account.id) await this.revokeAccess(access);
+    }
   }
 
   private async accessOf(me: Account, id: Buffer): Promise<Access | null> {

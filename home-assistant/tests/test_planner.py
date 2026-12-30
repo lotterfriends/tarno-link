@@ -127,12 +127,16 @@ def test_rules() -> None:
     """RRULE hin und zurück."""
     start = datetime(2026, 12, 30, 15)
     for rule in ("FREQ=DAILY", "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270131T235959", "FREQ=YEARLY"):
-        content = from_rule(rule, start)
+        content = from_rule(rule, start, NOW.tzinfo)
         assert to_rule({"start": "2026-12-30T15:00"} | content) == rule
-    assert from_rule("FREQ=WEEKLY;BYDAY=WE;COUNT=3", start) == {"repeat": "weekly", "until": "2027-01-13"}
+    assert from_rule("FREQ=WEEKLY;BYDAY=WE;COUNT=3", start, NOW.tzinfo) == {"repeat": "weekly", "until": "2027-01-13"}
+    # Ende in UTC: 00:30 Uhr am 31. gehört noch dazu, eine Stunde vorher nicht mehr.
+    for hour, last in (("23", "2026-12-31"), ("22", "2026-12-30")):
+        rule = f"FREQ=DAILY;UNTIL=20261230T{hour}3000Z"
+        assert from_rule(rule, datetime(2026, 12, 1, 0, 30), NOW.tzinfo)["until"] == last
     for rule in ("FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=DAILY;INTERVAL=2", "FREQ=MONTHLY;BYDAY=1MO"):
         with pytest.raises(UnsupportedRule):
-            from_rule(rule, start)
+            from_rule(rule, start, NOW.tzinfo)
 
 
 def test_unreadable() -> None:
@@ -140,6 +144,14 @@ def test_unreadable() -> None:
     assert not readable("r:x", {"id": "x"})
     item = {"id": "x", "list": "l", "text": "a", "due": "2026-12-30"}
     assert readable("i:x", item | {"repeat": {"unit": "day", "every": 1}})
+    # Wie in der App gilt eine unbekannte Wiederholung als keine.
+    unknown = item | {"repeat": {"unit": "moon"}}
+    assert readable("i:x", unknown)
+    planner = Planner({"i:x": unknown})
+    planner.set_done(unknown, True, NOW)
+    assert list(planner.changes) == ["i:x"]
+    with pytest.raises(OverflowError):
+        readable("i:x", item | {"due": "9999-12-31", "repeat": {"unit": "day", "every": 1}})
     for bad in ({"due": "morgen"}, {"id": "y"}, {"text": None}):
         with pytest.raises((ValueError, KeyError, TypeError)):
             readable("i:x", item | bad)

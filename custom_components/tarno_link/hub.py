@@ -22,8 +22,6 @@ from .link import parse_link
 from .planner import Planner, Value
 
 FIRST_SYNC_TIMEOUT = 60
-# Eigene Änderungen, die noch nicht beim Server sind, sollen einen Absturz überstehen.
-SAVE_SOON = 1
 SAVE_LATER = 30
 
 type TarnoLinkConfigEntry = ConfigEntry[Hub]
@@ -46,6 +44,8 @@ class Hub:
         self._records: dict[str, Value] = {}
         self._tasks: list[asyncio.Task[None]] = []
         self._listeners: list[CALLBACK_TYPE] = []
+        # Vorher wird nichts gespeichert: Halb Geladenes soll keinen Fehlstart überdauern.
+        self._complete = False
         assert entry.unique_id
         self.family_id = entry.unique_id
         self.device_info = DeviceInfo(
@@ -59,6 +59,7 @@ class Hub:
         link = parse_link(self._entry.data[CONF_LINK])
         session = async_get_clientsession(self._hass)
         self._vaults = {area: Vault(code, self._on_change, saved.get(area)) for area, code in codes.items()}
+        self._complete = all(area in saved for area in codes)
         self._collect()
         for area, vault in self._vaults.items():
             self._tasks.append(
@@ -66,8 +67,10 @@ class Hub:
                     self._hass, vault.run(session, link), f"{DOMAIN} {area}", eager_start=False
                 )
             )
-        if not all(area in saved for area in codes):
+        if not self._complete:
             await self._first_sync()
+            self._complete = True
+            await self._store.async_save(self._state())
         for task in self._tasks:
             task.add_done_callback(self._on_stopped)
         self._entry.async_on_unload(async_track_time_change(self._hass, self._on_midnight, 0, 0, 0))
@@ -118,7 +121,8 @@ class Hub:
 
     @callback
     def _on_change(self, remote: bool) -> None:
-        self._store.async_delay_save(self._state, SAVE_LATER)
+        if self._complete:
+            self._store.async_delay_save(self._state, SAVE_LATER)
         if remote:
             self._collect()
             self._notify()
@@ -158,7 +162,9 @@ class Hub:
             mine = {name: value for name, value in planner.changes.items() if self._vault_of(planner, name) is vault}
             if mine:
                 vault.change(mine)
-        self._store.async_delay_save(self._state, SAVE_SOON)
+        # Eigene Änderungen, die noch nicht beim Server sind, sollen einen Absturz überstehen. `async_delay_save` kann
+        # hinter einem früher geplanten Speichern zurückstehen.
+        self._entry.async_create_task(self._hass, self._store.async_save(self._state()), f"{DOMAIN} save")
         self._collect()
         self._notify()
 

@@ -19,8 +19,14 @@ typedef ServerAccess = ({String url, String? key});
 /// Mitglied, wie es der Server kennt.
 typedef ServerMember = ({String id, String user, Role role});
 
-/// Zugang für Home Assistant. [parents]: auch Listen nur für Eltern.
-typedef DeviceAccess = ({String id, bool parents, DateTime createdAt});
+/// Zugang für Home Assistant. [parents]: auch Listen nur für Eltern, [creator]:
+/// Konto, das ihn eingerichtet hat.
+typedef DeviceAccess = ({
+  String id,
+  bool parents,
+  String creator,
+  DateTime createdAt
+});
 
 /// Zweiter Faktor und Passkeys des eigenen Kontos.
 typedef Security = ({
@@ -391,6 +397,7 @@ class Accounts {
         (
           id: a['id'] as String,
           parents: a['parents'] as bool,
+          creator: a['creator'] as String,
           createdAt: DateTime.fromMillisecondsSinceEpoch(a['createdAt'] as int),
         ),
     ];

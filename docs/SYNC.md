@@ -26,7 +26,7 @@ Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (he
 
 ## Zugänge für Geräte
 
-Ein Zugang ist für etwas gedacht, das kein Mitglied ist, etwa Home Assistant. Ein Elternteil richtet ihn ein und zieht ihn zurück. Er öffnet den Vault der Familie und auf Wunsch den der Eltern, nie persönliche, und kann keine Konten verwalten.
+Ein Zugang ist für etwas gedacht, das kein Mitglied ist, etwa Home Assistant. Ein Elternteil richtet ihn ein und zieht ihn zurück. Er öffnet den Vault der Familie und auf Wunsch den der Eltern, nie persönliche, und kann keine Konten verwalten. Wird das Konto, das ihn eingerichtet hat, entfernt oder zum Kinderkonto, verfällt er.
 
 Er besteht aus einem Code im Format des Sync-Codes. Daraus entstehen per HKDF-SHA256 mit dem Salt `tarno-link-access-v1` die ID (Info `id`, 16 Byte) und der Schlüssel der `box` (Info `box`, 32 Byte). `box` ist wie bei den Konten verschlüsselt und enthält JSON mit `code` (Sync-Code der Familie) und, wenn `parents` gesetzt ist, `parents` (Sync-Code des Bereichs der Eltern).
 
@@ -35,7 +35,7 @@ Weitergegeben wird er als Link: `<Adresse der Webapp>#zugang=<Code>`, mit Server
 | Befehl | Antwort |
 | --- | --- |
 | `{"op":"access-add","access","parents","box"}` | – Nur Elternteile, sonst Fehler 15. `access` ist die ID, `parents` ein Wahrheitswert. Fehler 7: Es gibt schon 20 Zugänge |
-| `{"op":"accesses"}` | `accesses`: Liste aus `id`, `parents` und `createdAt` (ms). Nur Elternteile |
+| `{"op":"accesses"}` | `accesses`: Liste aus `id`, `parents`, `creator` (ID des Kontos) und `createdAt` (ms). Nur Elternteile |
 | `{"op":"access-remove","id"}` | – `id` wie in der Antwort auf `accesses`; trennt auch bestehende Verbindungen. Ohne `id` gibt sich der angemeldete Zugang selbst zurück |
 | `{"op":"access","access"}` | `parents`, `box`. Meldet den Zugang an, statt `session` vor jedem `HELLO`. Fehler 11: zurückgezogen |
 

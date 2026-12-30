@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../accounts.dart';
+import '../activity.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../sync/account_client.dart';
@@ -100,7 +101,9 @@ class _AccessScreenState extends State<AccessScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final data = context.select((AppState s) => s.data);
+    return Scaffold(
         appBar: AppBar(title: const Text('Home Assistant')),
         floatingActionButton: AddButton(
           tooltip: 'Zugang einrichten',
@@ -148,7 +151,8 @@ class _AccessScreenState extends State<AccessScreen> {
                           title: const Text('Home Assistant'),
                           subtitle: Text([
                             'Eingerichtet: '
-                                '${formatDue(toWall(a.createdAt), true)}',
+                                '${formatDue(toWall(a.createdAt), true)}, '
+                                '${memberName(data, a.creator)}',
                             a.parents
                                 ? 'mit Listen nur für Eltern'
                                 : 'ohne Listen nur für Eltern',
@@ -167,6 +171,7 @@ class _AccessScreenState extends State<AccessScreen> {
           ),
         ),
       );
+  }
 }
 
 /// Liefert, ob der Zugang auch für Listen nur für Eltern gilt.

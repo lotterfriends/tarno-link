@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/list_card.dart';
 import 'activity_screen.dart';
 import 'list_editors.dart';
+import 'search_screen.dart';
 
 /// Alle Listen: die der Familie nach Kategorie, danach die der Personen.
 class ListsScreen extends StatelessWidget {
@@ -45,6 +46,7 @@ class ListsScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Listen'),
         actions: [
+          const SearchButton(),
           IconButton(
             tooltip: 'Zuletzt abgehakt',
             icon: const Icon(Icons.history),

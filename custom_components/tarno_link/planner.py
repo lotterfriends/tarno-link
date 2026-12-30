@@ -9,7 +9,7 @@ import re
 import secrets
 import time
 from collections.abc import Iterator, Mapping
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any
 
 type Value = dict[str, Any]
@@ -53,7 +53,7 @@ def readable(name: str, value: Any) -> bool:
         raise ValueError(name)
     if kind == "i" and "due" in value:
         parse_wall(value["due"])
-        if "repeat" in value:
+        if _repeats(value):
             next_due(value["repeat"], parse_wall(value["due"]), date.min)
         if "pause" in value:
             is_paused(value, date.min)
@@ -105,6 +105,14 @@ def _in_month[T: Wall](value: T, months: int, day: int) -> T:
 
 # ---------------------------------------------------------------------------
 # Wiederholte Listeneinträge (app/lib/item_repeat.dart)
+
+
+UNITS = ("day", "week", "month", "year")
+
+
+def _repeats(item: Value) -> bool:
+    """Wiederholt sich der Eintrag? Eine Einheit aus einer neueren App-Version zählt wie dort nicht."""
+    return "repeat" in item and item["repeat"].get("unit") in UNITS
 
 
 def _after[T: Wall](repeat: Value, due: T) -> T:
@@ -238,7 +246,7 @@ class Planner:
             changed = _without(changed, "due", "repeat", "pause")
         elif format_wall(due) != item.get("due"):
             changed = _without(changed, "pause") | {"due": format_wall(due)}
-            if "repeat" in item:
+            if _repeats(item):
                 changed["repeat"] = _starting_at(item["repeat"], due)
         if changed != item:
             self._put("i", _ordered(changed))
@@ -256,7 +264,8 @@ class Planner:
                 changed["repeat"] = following["repeat"]
             self._put("i", _ordered(changed))
             return
-        repeat = changed.pop("repeat", None)
+        repeat = _repeats(changed)
+        changed.pop("repeat", None)
         changed |= {"done": True, "doneBy": DONE_BY, "doneAt": int(now.timestamp() * 1000)}
         if repeat and "due" in item:
             series, _, number = item["id"].partition("~")
@@ -275,7 +284,7 @@ class Planner:
 
     def _untouched(self, item: Value, following: Value, now: datetime) -> bool:
         """Ist der nächste Eintrag noch so, wie er beim Abhaken entstanden ist?"""
-        if following.get("done") or "repeat" not in following or "due" not in item or "doneAt" not in item:
+        if following.get("done") or not _repeats(following) or "due" not in item or "doneAt" not in item:
             return False
         before = _without(item, "done", "doneBy", "guest", "doneAt", "pause", "next") | {"repeat": following["repeat"]}
         checked = datetime.fromtimestamp(item["doneAt"] / 1000, now.tzinfo).date()
@@ -413,8 +422,21 @@ def to_rule(event: Value) -> str | None:
     return rule
 
 
-def from_rule(rule: str, start: Wall) -> Value:
-    """Felder `repeat` und `until` zu einer RRULE. UnsupportedRule, wenn Tarno Link sie nicht abbilden kann."""
+def _last_day(until: str, start: Wall, zone: tzinfo) -> date:
+    """Letzter Tag, an dem eine Wiederholung beginnen darf."""
+    if "T" not in until or not isinstance(start, datetime):
+        return datetime.strptime(until[:8], "%Y%m%d").date()
+    end = datetime.strptime(until.removesuffix("Z"), "%Y%m%dT%H%M%S")
+    if until.endswith("Z"):
+        end = end.replace(tzinfo=UTC).astimezone(zone).replace(tzinfo=None)
+    return end.date() - timedelta(days=end.time() < start.time())
+
+
+def from_rule(rule: str, start: Wall, zone: tzinfo) -> Value:
+    """Felder `repeat` und `until` zu einer RRULE. UnsupportedRule, wenn Tarno Link sie nicht abbilden kann.
+
+    `zone` ist die Zeitzone von `start`.
+    """
     parts = dict(part.split("=", 1) for part in rule.upper().removeprefix("RRULE:").split(";") if part)
     parts.pop("WKST", None)
     frequency = parts.pop("FREQ")
@@ -431,7 +453,7 @@ def from_rule(rule: str, start: Wall) -> Value:
         raise UnsupportedRule(rule)
     content: Value = {"repeat": repeat}
     if until:
-        content["until"] = datetime.strptime(until[:8], "%Y%m%d").date().isoformat()
+        content["until"] = _last_day(until, start, zone).isoformat()
     elif count:
         content["until"] = day_of(_nth(start, repeat, int(count) - 1)).isoformat()
     return content

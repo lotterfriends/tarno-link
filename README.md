@@ -28,6 +28,7 @@ Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
 - **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen, Notizen und Tagebücher. Dazu gibt es Notizen für die ganze Familie. Wer ein Konto hat, erscheint von selbst. Gibt es das Kind schon als Eintrag, verknüpft man das Konto beim Bearbeiten des Kindes, dann bleibt es bei einem Eintrag.
 - **Tagebücher** je Person, zum Beispiel für Bauchschmerzen, mit eigenem Icon. Ein Eintrag hat ein Datum, auf Wunsch Uhrzeit und Notiz, dazu frei angelegte Felder (Text, Zahl, Ja/Nein, Auswahl). Die Übersicht zeigt, wie lange der letzte Eintrag her ist. Als PDF exportierbar, zum Beispiel für den Arztbesuch. Sichtbar für die Familie, nur für Eltern oder nur für das eigene Konto.
+- **Suche:** Die Lupe in Kalender, Listen, Kochen und Familie durchsucht alles, was das Konto sehen darf. Innerhalb einer Liste, eines Tagebuchs, der Familiennotizen und bei einer Person sucht sie nur dort. Gesucht wird auf dem Gerät, auch ohne Netz; der Server erfährt nichts davon.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Home Assistant:** sieht Listen und Kalender und kann selbst etwas eintragen, zum Beispiel wenn die Waschmaschine fertig ist. Siehe [unten](#home-assistant).
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
@@ -80,7 +81,7 @@ Ohne HACS den Ordner `custom_components/tarno_link` nach `config/custom_componen
 1. In Tarno Link unter *Einstellungen → Home Assistant* einen Zugang einrichten und den Link kopieren. Das können nur Elternteile. Dabei legst du fest, ob Home Assistant auch Listen nur für Eltern sieht.
 2. In Home Assistant unter *Einstellungen → Geräte & Dienste → Integration hinzufügen* Tarno Link wählen und den Link einfügen.
 
-Zurückziehen lässt sich der Zugang jederzeit an derselben Stelle in Tarno Link. Wer die Integration in Home Assistant löscht, gibt ihn damit zurück. Ein anderer Zugang, etwa mit Listen nur für Eltern, lässt sich über *Neu konfigurieren* an der Integration eintragen.
+Zurückziehen lässt sich der Zugang jederzeit an derselben Stelle in Tarno Link. Er verfällt auch, wenn das Konto, das ihn eingerichtet hat, entfernt oder zum Kinderkonto wird; dann fragt Home Assistant nach einem neuen. Wer die Integration in Home Assistant löscht, gibt ihn damit zurück. Ein anderer Zugang, etwa mit Listen nur für Eltern, lässt sich über *Neu konfigurieren* an der Integration eintragen.
 
 **Beispiel Waschmaschine**, erkannt an einer Steckdose mit Leistungsmessung:
 

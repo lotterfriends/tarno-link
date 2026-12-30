@@ -77,7 +77,9 @@ class TarnoLinkList(TarnoLinkEntity, TodoListEntity):
         self._attr_name = f"{found['name']} ({person['name']})" if person else found["name"]
         today = dt_util.now().date()
         # Was ruht, ist in der App auch nicht offen.
-        self._attr_todo_items = [_to_item(i) for i in planner.items(self._list_id) if not is_paused(i, today)]
+        items = [i for i in planner.items(self._list_id) if not is_paused(i, today)]
+        # Offenes zuerst: Automationen nennen Einträge beim Namen, und Home Assistant nimmt den ersten, der so heißt.
+        self._attr_todo_items = [_to_item(i) for i in sorted(items, key=lambda i: bool(i.get("done")))]
 
     @override
     async def async_create_todo_item(self, item: TodoItem) -> None:
@@ -91,9 +93,12 @@ class TarnoLinkList(TarnoLinkEntity, TodoListEntity):
         # Inzwischen auf einem anderen Gerät gelöscht.
         if not (old := planner.get("i", item.uid)):
             return
-        changed = planner.edit_item(old, item.summary or old["text"], _due(item), item.description)
+        done = item.status == TodoItemStatus.COMPLETED
+        # Beim Abhaken per Sprache liefert Home Assistant weder Termin noch Notiz. Das heißt nicht, dass sie weg sollen.
+        by_voice = done and not old.get("done") and item.due is None and item.description is None
+        changed = old if by_voice else planner.edit_item(old, item.summary or old["text"], _due(item), item.description)
         now: datetime = dt_util.now()
-        planner.set_done(changed, item.status == TodoItemStatus.COMPLETED, now)
+        planner.set_done(changed, done, now)
         self._hub.apply(planner)
 
     @override

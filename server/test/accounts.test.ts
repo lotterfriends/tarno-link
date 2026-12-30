@@ -375,6 +375,22 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       assert.deepEqual(await own.account({ op: 'access-remove' }), {});
       assert.deepEqual(await call({ op: 'accesses' }, a.token), { accesses: [] });
 
+      // Wer kein Elternteil mehr ist, verliert die selbst eingerichteten.
+      for (const change of [{ op: 'role', role: 'child' }, { op: 'remove' }]) {
+        const b = await join(a, 'parent');
+        const mine = { ...all, access: b64(16) };
+        const theirs = { ...all, access: b64(16) };
+        await call(mine, a.token);
+        await call(theirs, b.token);
+        const { conn: open2 } = await open(theirs.access, parents);
+        await call({ ...change, id: b.id }, a.token);
+        assert.equal(parse(await open2.next())['error'], ErrorCode.sessionInvalid);
+        assert.equal((await call({ op: 'access', access: theirs.access }))['error'], ErrorCode.sessionInvalid);
+        const left = (await call({ op: 'accesses' }, a.token))['accesses'];
+        assert.deepEqual(left.map((x: Reply) => x['creator']), [a.id]);
+        await call({ op: 'access-remove', id: left[0]['id'] }, a.token);
+      }
+
       // Mit der Familie verschwinden ihre Zugänge.
       const last = { ...all, access: b64(16) };
       await call(last, other.token);
