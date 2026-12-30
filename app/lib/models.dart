@@ -57,13 +57,14 @@ enum Kind {
 
 final _rnd = Random.secure();
 
-/// Wer eine Liste, ein Tagebuch oder eine Notiz sieht, vom weitesten zum engsten Kreis.
+/// Wer eine Liste, ein Tagebuch oder eine Notiz sieht, vom weitesten zum
+/// engsten Kreis.
 ///
 /// Es steht in der ID der Liste, nicht in einem Feld: So ist es bei jedem
 /// Eintrag für sich allein klar, auch wenn seine Liste noch fehlt, und eine
 /// Liste kann nicht zugleich in zwei Bereichen sein. Für Tagebücher
-/// und Notizen gilt dasselbe. [newId] enthält nie einen Bindestrich. Die Namen und [prefix] stehen auch im Speicher und im
-/// Protokoll, nicht mehr ändern.
+/// und Notizen gilt dasselbe. [newId] enthält nie einen Bindestrich. Die Namen
+/// und [prefix] stehen auch im Speicher und im Protokoll, nicht mehr ändern.
 enum Audience {
   family(''),
 
