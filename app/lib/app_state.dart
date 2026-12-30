@@ -81,6 +81,7 @@ class AppState extends ChangeNotifier {
   SyncAccount? _account;
   bool? _signedIn;
   bool? _backgroundSync;
+  bool _addingMember = false;
   bool _rolesChecked = false;
   bool _checkingRole = false;
   bool _droppingParents = false;
@@ -295,10 +296,35 @@ class AppState extends ChangeNotifier {
       _account = sync.account;
       notifyListeners();
     }
+    _addMember();
     _checkRoles();
     unawaited(_dropParents());
     areas.forEach(_open);
     _updateBackgroundSync();
+  }
+
+  /// Trägt das eigene Konto in die Familie ein, falls es dort fehlt: Beim
+  /// Registrieren kann die App vor dem letzten Schritt beendet worden sein.
+  /// Erst nach dem Abgleich, dann ist sicher, dass es fehlt.
+  void _addMember() {
+    final account = sync.account;
+    if (_addingMember ||
+        account == null ||
+        sync.status != SyncStatus.online ||
+        data.member(account.id) != null) {
+      return;
+    }
+    _addingMember = true;
+    unawaited(update((d) {
+      if (d.member(account.id) != null || sync.account?.id != account.id) {
+        return;
+      }
+      d.put(Member(
+          id: account.id,
+          sort: newSort(),
+          name: account.user,
+          childRole: account.role == Role.child));
+    }).whenComplete(() => _addingMember = false));
   }
 
   /// Gleicht einmal je Start die Rollen der Mitglieder mit dem Server ab:
@@ -352,6 +378,7 @@ class AppState extends ChangeNotifier {
       }
     }
     _replace(next);
+    if (next.hasLateEntries) unawaited(update((d) => d.adoptLateEntries()));
   }
 
   void _localChanged() {

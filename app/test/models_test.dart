@@ -94,10 +94,33 @@ void main() {
     expect(entriesBetween(d, day, day).single.people(d).map((p) => p.id),
         ['k']);
 
-    // Ohne das Kind steht das Konto wieder für sich.
+    // Mit dem Kind verschwindet, was bei ihm stand; das Konto bleibt.
     d.delete(kid);
     expect(d.people.map((p) => p.id), ['o']);
-    expect(d.listsOf('o').single.id, 'l');
+    expect(d.lists, isEmpty);
+    expect(d.notes, isEmpty);
+    expect(d.events, isEmpty);
+  });
+
+  test('Verknüpfen lässt in Ruhe, was sich inzwischen geändert hat', () {
+    Member account(String id, {String? child, bool role = true}) => Member(
+        id: id, sort: 1, name: id, childId: child, childRole: role);
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'k2', sort: 2, name: 'Ben'))
+      ..put(account('a', child: 'k'))
+      ..put(account('b', child: 'k'))
+      ..put(account('elternteil', role: false))
+      ..put(account('bens', child: 'k2'))
+      ..put(account('frei'));
+    d.relink('k', from: 'a', to: 'elternteil');
+    d.relink('k', to: 'bens');
+    expect(d.member('a')!.childId, isNull);
+    expect(d.member('b')!.childId, 'k');
+    expect(d.member('elternteil')!.childId, isNull);
+    expect(d.member('bens')!.childId, 'k2');
+    d.relink('k', to: 'frei');
+    expect(d.member('frei')!.childId, 'k');
   });
 
   test('Kategorie löschen behält die Listen', () {
@@ -205,6 +228,30 @@ void main() {
     expect(d.table(Kind.diaryEntry), isEmpty);
   });
 
+  test('Späte Einträge finden in das umgezogene Tagebuch', () {
+    DiaryEntry entry(String id, String note) => DiaryEntry(
+        id: id,
+        sort: 1,
+        diaryId: 'd',
+        at: parseWall('2027-01-05'),
+        note: note);
+    final d = AppData()
+      ..put(const Diary(id: 'd', sort: 1, personId: 'k', name: 'Bauch'))
+      ..put(entry('a', 'alt'));
+    final parents = d.setDiaryAudience(d.diary('d')!, Audience.parents);
+    final id = d.setDiaryAudience(d.diary(parents)!, Audience.personal);
+    expect(d.hasLateEntries, isFalse);
+    // Ohne Netz geschrieben bzw. geändert.
+    d
+      ..put(entry('a', 'geändert'))
+      ..put(entry('b', 'neu'));
+    expect(d.hasLateEntries, isTrue);
+    d.adoptLateEntries();
+    expect(d.diaryEntriesOf(id).map((e) => e.note).toSet(), {'geändert', 'neu'});
+    expect(d.table(Kind.diaryEntry), hasLength(2));
+    expect(d.hasLateEntries, isFalse);
+  });
+
   test('Ganze Zahlen im Tagebuch sehen auf jedem Gerät gleich aus', () {
     final e = DiaryEntry(
         id: 't',
@@ -216,6 +263,9 @@ void main() {
     expect(parseNumber('38,2'), 38.2);
     expect(parseNumber('-4'), -4);
     expect(parseNumber('viel'), isNull);
+    expect(parseNumber('1.200'), 1200);
+    expect(parseNumber('1.200,5'), 1200.5);
+    expect(parseNumber('0.125'), 0.125);
     expect(formatFieldValue(1234.5), '1.234,5');
   });
 
@@ -228,11 +278,13 @@ void main() {
     expect(ago('2027-01-04T08:00'), 'gestern');
     expect(ago('2027-01-02T23:00'), 'vor 3 Tagen');
     expect(ago('2027-01-05'), 'heute');
+    expect(ago('2027-01-05T09:03'), 'gerade eben');
+    expect(ago('2027-01-05T20:00'), 'in der Zukunft');
     expect(ago('2027-01-04'), 'gestern');
     expect(ago('2026-12-26'), 'vor 10 Tagen');
   });
 
-  test('Tagebuch eines Kontos wandert beim Verknüpfen zum Kind und zurück', () {
+  test('Tagebuch eines Kontos wandert beim Verknüpfen zum Kind', () {
     const kid = Child(id: 'k', sort: 1, name: 'Mia');
     final d = AppData()
       ..put(kid)
@@ -240,9 +292,8 @@ void main() {
           id: 'm', sort: 1, name: 'Mia', childRole: true, childId: 'k'))
       ..put(const Diary(id: 'd', sort: 1, personId: 'm', name: 'Bauch'));
     expect(d.diariesOf('k'), hasLength(1));
-    // Es gehört dem Konto, nicht dem Kind.
+    expect(d.diariesOf('m'), isEmpty);
     d.delete(kid);
-    expect(d.diariesOf('m'), hasLength(1));
-    expect(d.orphanDiaries, isEmpty);
+    expect(d.diaries, isEmpty);
   });
 }

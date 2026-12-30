@@ -147,14 +147,25 @@ class _DiaryEditorState extends State<DiaryEditor> {
       name: name,
       icon: _icon,
       fields: [for (final f in _fields) f.field],
+      former: _old?.former ?? const [],
     );
-    late String id;
+    String? id;
     // In einem Schritt, siehe ListEditor.
     await state.update((d) {
+      if (_old != null && d.diary(_old.id) == null) return;
       d.put(diary);
       id = d.setDiaryAudience(diary, _audience);
     });
-    widget.onSaved?.call(id);
+    if (id == null) {
+      // Auf einem anderen Gerät gelöscht, oder andere sehen es jetzt.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Dieses Tagebuch gibt es so nicht mehr, die '
+                'Änderung wurde nicht gespeichert.')));
+      }
+      return false;
+    }
+    widget.onSaved?.call(id!);
     return true;
   }
 
@@ -322,6 +333,7 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
         }),
   };
   final _errors = <String, String>{};
+  bool _future = false;
 
   @override
   void dispose() {
@@ -370,8 +382,9 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
         _errors[f.id] = 'Bitte eine Zahl eingeben, z. B. 7,5';
       }
     }
-    setState(() {});
-    if (_errors.isNotEmpty) return false;
+    setState(() => _future =
+        (_hasTime ? _at : dayOf(_at)).isAfter(wallNow()));
+    if (_errors.isNotEmpty || _future) return false;
     final entry = DiaryEntry(
       id: _old?.id ?? newId(),
       sort: _old?.sort ?? newSort(),
@@ -471,6 +484,9 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
             onTap: _pickTime,
             onClear: () => setState(() => _hasTime = false),
           ),
+          if (_future)
+            Text('Der Eintrag liegt in der Zukunft.',
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
           for (final f in widget.diary.fields) _field(f),
           TextField(
             controller: _note,

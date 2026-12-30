@@ -10,6 +10,7 @@ import '../models.dart';
 import '../screens/diary_editors.dart';
 import '../screens/diary_screen.dart';
 import '../theme.dart';
+import '../wall_time.dart';
 import 'common.dart';
 
 /// Wie lange der letzte Eintrag her ist. Zählt von selbst weiter, solange die
@@ -39,6 +40,9 @@ class _LastEntryTextState extends State<LastEntryText> {
     _timer;
   }
 
+  /// Ein paar Minuten gehen die Uhren zweier Geräte auseinander.
+  static DateTime _soon() => wallNow().add(const Duration(minutes: 5));
+
   @override
   void dispose() {
     _timer.cancel();
@@ -50,8 +54,7 @@ class _LastEntryTextState extends State<LastEntryText> {
     final last = context
         .watch<AppState>()
         .data
-        .diaryEntriesOf(widget.diary.id)
-        .firstOrNull;
+        .lastDiaryEntry(widget.diary.id, _soon());
     return Text(
         last == null
             ? widget.none ?? 'Noch keine Einträge'

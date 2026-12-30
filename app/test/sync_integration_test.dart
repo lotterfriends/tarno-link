@@ -234,6 +234,20 @@ void main() {
     expect(a.state.data.member(mia.id)!.childId, 'k');
     expect(a.state.data.parents.map((m) => m.name), ['Anna']);
     expect(b.state.can(Permission.manageFamily), isFalse);
+
+    // Fehlt das eigene Konto in den Daten, trägt es sich selbst ein.
+    await b.state.accounts.logout();
+    await a.state.delete(a.state.data.member(mia.id)!);
+    await b.state.accounts.login(
+        server: server, user: 'mia$suffix', password: 'noch ein passwort');
+    await waitFor(() => b.state.data.member(mia.id)?.name == 'mia$suffix',
+        'Mia trägt sich ein');
+    expect(b.state.data.member(mia.id)!.childRole, isTrue);
+    await waitFor(() => a.state.data.member(mia.id) != null, 'Anna sieht das');
+    await a.state.put(
+        Member(id: mia.id, sort: 1, name: 'Mia', childId: 'k', childRole: true));
+    await waitFor(
+        () => b.state.data.member(mia.id)?.name == 'Mia', 'wieder verknüpft');
     expect(() => b.state.accounts.invite(Role.parent),
         throwsA(isA<AccountException>()));
 
@@ -487,6 +501,13 @@ void main() {
     await waitFor(() => b.state.data.diaryEntriesOf(diaryId).length == 1,
         'Bernd sieht das Tagebuch');
     await waitFor(() => kid.state.data.diaries.isEmpty, 'beim Kind weg');
+    // Was das Kind ohne Netz noch hineinschrieb, geht nicht verloren.
+    await kid.state.put(DiaryEntry(
+        id: 't2', sort: 2, diaryId: 'd', at: DateTime.utc(2027), note: 'Zwieback'));
+    await waitFor(() => b.state.data.diaryEntriesOf(diaryId).length == 2,
+        'später Eintrag');
+    await waitFor(() => kid.state.data.table(Kind.diaryEntry).isEmpty,
+        'beim Kind weg');
 
     // Eltern bekommen Benachrichtigungen, das Kind nichts.
     final gift = ListItem(id: newId(), sort: 2, listId: id, text: 'Halskette');

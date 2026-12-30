@@ -41,6 +41,8 @@ String formatDue(DateTime t, bool hasTime) =>
 String formatAgo(DateTime t, bool hasTime, {DateTime? now}) {
   final n = now ?? wallNow();
   final passed = n.difference(t);
+  // Ein paar Minuten gehen die Uhren zweier Geräte auseinander.
+  if (passed.inMinutes < -5) return 'in der Zukunft';
   if (hasTime && passed.inHours < 24) {
     return passed.inMinutes < 1
         ? 'gerade eben'
@@ -66,9 +68,14 @@ String formatFieldValue(Object value) => switch (value) {
 String formatNumber(num n) =>
     (NumberFormat.decimalPattern(_de)..maximumFractionDigits = 6).format(n);
 
-/// Liest „7“, „-1,5“ oder „38.2“; `null` = keine Zahl.
+/// Liest „7“, „-1,5“, „38.2“ und „1.200,5“; `null` = keine Zahl. Punkte vor
+/// Dreiergruppen trennen Tausender wie in der Anzeige: „1.200“ ist 1200.
 num? parseNumber(String s) {
-  final t = s.trim().replaceAll(',', '.');
+  var t = s.trim();
+  if (RegExp(r'^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$').hasMatch(t)) {
+    t = t.replaceAll('.', '');
+  }
+  t = t.replaceAll(',', '.');
   if (!RegExp(r'^-?\d{1,9}(\.\d{1,6})?$').hasMatch(t)) return null;
   return num.parse(t);
 }

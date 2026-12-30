@@ -63,7 +63,8 @@ AppData fullData() => AppData()
             name: 'Stärke',
             type: FieldType.choice,
             options: ['leicht', 'stark']),
-      ]))
+      ],
+      former: ['e-d0']))
   ..put(DiaryEntry(
       id: 't',
       sort: 12,

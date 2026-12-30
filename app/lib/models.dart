@@ -455,7 +455,10 @@ class CalendarEvent extends Entity {
   /// Einzeln gelöschte Wiederholungen (Tag des Beginns, `yyyy-MM-dd`).
   final List<String> skip;
 
-  CalendarEvent copyWith({List<String>? childIds, List<String>? skip}) =>
+  CalendarEvent copyWith(
+          {List<String>? childIds,
+          List<String>? parentIds,
+          List<String>? skip}) =>
       CalendarEvent(
         id: id,
         sort: sort,
@@ -464,7 +467,7 @@ class CalendarEvent extends Entity {
         end: end,
         allDay: allDay,
         childIds: childIds ?? this.childIds,
-        parentIds: parentIds,
+        parentIds: parentIds ?? this.parentIds,
         location: location,
         note: note,
         repeat: repeat,
@@ -868,6 +871,7 @@ class Diary extends Entity {
     required this.name,
     this.icon = defaultIcon,
     this.fields = const [],
+    this.former = const [],
   });
 
   static const defaultIcon = 'diary';
@@ -877,6 +881,11 @@ class Diary extends Entity {
   final String name;
   final String icon;
   final List<DiaryField> fields;
+
+  /// Frühere IDs aus der Zeit, als es andere sahen. Einträge, die ein Gerät
+  /// ohne Netz noch dort geschrieben hat, finden so hierher, siehe
+  /// [AppData.adoptLateEntries].
+  final List<String> former;
 
   /// Wie bei [PlannerList.audience]. Ändern mit [AppData.setDiaryAudience].
   @override
@@ -893,6 +902,7 @@ class Diary extends Entity {
         'name': name,
         'icon': icon,
         if (fields.isNotEmpty) 'fields': [for (final f in fields) f.toJson()],
+        if (former.isNotEmpty) 'former': former,
       };
 
   factory Diary.fromJson(Map<String, dynamic> j) => Diary(
@@ -905,6 +915,7 @@ class Diary extends Entity {
           for (final f in j['fields'] as List? ?? const [])
             DiaryField.fromJson(f as Map<String, dynamic>),
         ],
+        former: (j['former'] as List?)?.cast<String>().toList() ?? const [],
       );
 }
 
@@ -929,6 +940,18 @@ class DiaryEntry extends Entity {
   /// Werte der Felder nach deren ID, je nach [FieldType] Text, Zahl oder
   /// Wahrheitswert. Werte gelöschter Felder bleiben stehen.
   final Map<String, Object> values;
+
+  /// Kopie für ein umgezogenes Tagebuch. Die ID ergibt sich aus beiden: So
+  /// legen zwei Geräte dieselbe an, und eine Änderung, die ohne Netz noch am
+  /// alten Eintrag geschah, trifft auch die Kopie.
+  DiaryEntry movedTo(String diaryId) => DiaryEntry(
+      id: '$diaryId~${id.split('~').last}',
+      sort: sort,
+      diaryId: diaryId,
+      at: at,
+      hasTime: hasTime,
+      note: note,
+      values: values);
 
   /// Ganze Zahlen immer als `int`: Sonst schreibt Android „3.0“ und der
   /// Browser „3“, und der Abgleich hielte das für verschieden.
@@ -1069,6 +1092,26 @@ class AppData {
   List<Member> accountsOf(String childId) =>
       members.where((m) => !m.removed && m.childId == childId).toList();
 
+  /// Darf das Konto [m] zum Kind [childId] gehören? Nur Kinderkonten, die es
+  /// noch gibt und die zu keinem anderen Kind gehören.
+  bool canLink(Member m, String? childId) =>
+      m.childRole &&
+      !m.removed &&
+      (m.childId == childId || child(m.childId) == null);
+
+  /// Verknüpft das Kind [childId] mit dem Konto [to] statt [from]. Was sich
+  /// inzwischen anderswo geändert hat, bleibt unberührt.
+  void relink(String childId, {String? from, String? to}) {
+    final old = member(from);
+    if (old != null && old.childId == childId) {
+      put(old.copyWith(childId: () => null));
+    }
+    final next = member(to);
+    if (next != null && canLink(next, childId)) {
+      put(next.copyWith(childId: () => childId));
+    }
+  }
+
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
       table(Kind.category)[id] as ListCategory?;
@@ -1095,6 +1138,10 @@ class AppData {
 
   List<Diary> diariesOf(String personId) =>
       diaries.where((d) => person(d.personId)?.id == personId).toList();
+
+  /// Letzter Eintrag, der nicht in der Zukunft liegt.
+  DiaryEntry? lastDiaryEntry(String diaryId, DateTime now) =>
+      diaryEntriesOf(diaryId).where((e) => !e.at.isAfter(now)).firstOrNull;
 
   /// Tagebücher von Personen, die es nicht mehr gibt: Wer ein Kind löscht,
   /// kennt die persönlichen Tagebücher der anderen nicht.
@@ -1245,36 +1292,68 @@ class AppData {
         personId: old.personId,
         name: old.name,
         icon: old.icon,
-        fields: old.fields));
+        fields: old.fields,
+        former: [...old.former, old.id]));
     for (final e in diaryEntriesOf(old.id)) {
-      put(DiaryEntry(
-          id: newId(),
-          sort: e.sort,
-          diaryId: id,
-          at: e.at,
-          hasTime: e.hasTime,
-          note: e.note,
-          values: e.values));
+      put(e.movedTo(id));
     }
     delete(old);
     return id;
+  }
+
+  Iterable<(DiaryEntry, Diary)> get _lateEntries {
+    final now = {
+      for (final d in diaries)
+        for (final id in d.former) id: d,
+    };
+    if (now.isEmpty) return const [];
+    return [
+      for (final e in table(Kind.diaryEntry).values.cast<DiaryEntry>())
+        if (now[e.diaryId] case final d? when diary(e.diaryId) == null) (e, d),
+    ];
+  }
+
+  /// Gibt es Einträge in einem Tagebuch, das inzwischen andere sehen und
+  /// deshalb umgezogen ist?
+  bool get hasLateEntries => _lateEntries.isNotEmpty;
+
+  /// Holt sie in das Tagebuch, wie es jetzt heißt.
+  void adoptLateEntries() {
+    for (final (e, d) in _lateEntries) {
+      put(e.movedTo(d.id));
+      table(Kind.diaryEntry).remove(e.id);
+    }
   }
 
   /// Löscht [e] samt allem, was nur dazu gehört.
   void delete(Entity e) {
     switch (e) {
       case Child():
-        for (final l in lists.where((l) => l.personId == e.id)) {
+        // Auch, was über ein verknüpftes Konto bei diesem Kind steht.
+        final ids = {
+          e.id,
+          for (final m in members)
+            if (m.childId == e.id) m.id,
+        };
+        for (final l in lists.where((l) => ids.contains(l.personId))) {
           delete(l);
         }
-        table(Kind.note).removeWhere((_, n) => (n as Note).personId == e.id);
-        diaries.where((d) => d.personId == e.id).forEach(delete);
-        for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
-          final rest = ev.childIds.where((c) => c != e.id).toList();
+        table(Kind.note)
+            .removeWhere((_, n) => ids.contains((n as Note).personId));
+        diaries.where((d) => ids.contains(d.personId)).forEach(delete);
+        List<String> without(List<String> all) =>
+            all.where((id) => !ids.contains(id)).toList();
+        for (final ev in events) {
+          final kids = without(ev.childIds);
+          final parents = without(ev.parentIds);
+          if (kids.length == ev.childIds.length &&
+              parents.length == ev.parentIds.length) {
+            continue;
+          }
           // Nicht zum Familientermin machen, was nur dieses Kind betraf.
-          rest.isEmpty && ev.parentIds.isEmpty
+          kids.isEmpty && parents.isEmpty
               ? delete(ev)
-              : put(ev.copyWith(childIds: rest));
+              : put(ev.copyWith(childIds: kids, parentIds: parents));
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
