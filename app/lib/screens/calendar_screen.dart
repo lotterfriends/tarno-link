@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
-import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
@@ -38,17 +37,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
       });
 
   void _add() => showEditor(
-      context, EventEditor(
-          day: _day, childId: _filter.childId, parentId: _filter.parentId));
+      context, EventEditor(day: _day, personId: _filter.personId));
 
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
-    final parents = data.parents;
+    final people = data.people;
     // Wer gefiltert ist, kann inzwischen gelöscht sein.
-    if (_filter.childId != null && data.child(_filter.childId) == null ||
-        _filter.parentId != null &&
-            !parents.any((m) => m.id == _filter.parentId)) {
+    if (_filter.personId != null &&
+        !people.any((p) => p.id == _filter.personId)) {
       _filter = const CalendarFilter.all();
     }
     final days = monthDays(_month);
@@ -79,7 +76,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
 
     void filter(CalendarFilter f) => setState(() => _filter = f);
-    final filters = data.children.isEmpty && parents.isEmpty
+    final filters = people.isEmpty
         ? null
         : SizedBox(
             height: 48,
@@ -90,15 +87,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   ('Alle', const CalendarFilter.all(), null),
                   ('Familie', const CalendarFilter.family(),
                     const Icon(Icons.family_restroom)),
-                  for (final m in parents)
-                    (m.name, CalendarFilter.parent(m.id),
-                      MemberAvatar(
-                          name: m.name,
-                          color: memberColor(context, data, m.id),
-                          radius: 12)),
-                  for (final c in data.children)
-                    (c.name, CalendarFilter.child(c.id),
-                      ChildAvatar(c, radius: 12)),
+                  for (final p in people)
+                    (p.name, CalendarFilter.person(p.id),
+                      PersonAvatar(p, radius: 12)),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),

@@ -9,7 +9,7 @@ import 'package:image/image.dart' as img;
 /// Datensatzgröße des Servers (48 KB).
 typedef PhotoFormat = ({int width, int height, int maxBytes});
 
-const childPhoto = (width: 256, height: 256, maxBytes: 30 * 1024);
+const personPhoto = (width: 256, height: 256, maxBytes: 30 * 1024);
 
 /// Klein, weil es viele Rezepte geben kann: Der Browser speichert höchstens
 /// etwa 5 MB, und jedes Bild liegt dort zweimal (Daten und Stand des Syncs).
@@ -22,7 +22,7 @@ const recipePhoto = (width: 480, height: 320, maxBytes: 12 * 1024);
 /// Lesen und verkleinern übernimmt das System: Das geht auch im Browser
 /// schnell, dreht Handyfotos richtig und kennt dessen Bildformate.
 Future<String?> preparePhoto(Uint8List file,
-    [PhotoFormat format = childPhoto]) async {
+    [PhotoFormat format = personPhoto]) async {
   final (:width, :height, :maxBytes) = format;
   final ui.Image source;
   try {

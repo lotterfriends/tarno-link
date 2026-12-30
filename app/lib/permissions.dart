@@ -8,8 +8,8 @@ enum Permission {
   /// Konten einladen, entfernen, Rollen ändern.
   manageFamily,
 
-  /// Kinder anlegen, bearbeiten, löschen.
-  manageChildren,
+  /// Kinder anlegen und löschen, Name, Bild und Farbe aller ändern.
+  managePeople,
 
   /// Listen nur für Eltern sehen und anlegen.
   parentLists,

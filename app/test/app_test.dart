@@ -325,7 +325,9 @@ void main() {
     await tester.tap(find.byTooltip('Neuer Termin'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(FilterChip, 'Ben'), findsOneWidget);
-    for (final other in ['Mias Konto', 'Oskar', 'Weg']) {
+    // Konten ohne Kind stehen von selbst zur Wahl, auch Kinderkonten.
+    expect(find.widgetWithText(FilterChip, 'Oskar'), findsOneWidget);
+    for (final other in ['Mias Konto', 'Weg']) {
       expect(find.text(other), findsNothing);
     }
     await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Zahnarzt');
@@ -336,13 +338,57 @@ void main() {
     expect(state.data.events.single.parentIds, ['a']);
     expect(state.data.events.single.childIds, ['k']);
     expect(find.byTooltip('Anna'), findsOneWidget);
-    for (final (chip, shown) in [('Ben', 0), ('Mia', 1), ('Familie', 0)]) {
+    for (final (chip, shown) in [('Familie', 0), ('Ben', 0), ('Mia', 1)]) {
       await tester.ensureVisible(find.widgetWithText(ChoiceChip, chip));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ChoiceChip, chip));
       await tester.pumpAndSettle();
       expect(find.text('Zahnarzt'), findsNWidgets(shown), reason: chip);
     }
+  });
+
+  testWidgets('Elternteile haben im Reiter Familie dasselbe wie Kinder',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna'))
+      ..put(const Member(id: 'm', sort: 2, name: 'Mias Konto', childId: 'k')));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Eltern'), findsOneWidget);
+    expect(find.text('Mia'), findsOneWidget);
+    expect(find.text('Mias Konto'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Anna'));
+    await tester.pumpAndSettle();
+    for (final (add, field, text) in [
+      ('Termin anlegen', 'Titel', 'Zahnarzt'),
+      ('Liste anlegen', 'Name', 'Bücher'),
+      ('Notiz anlegen', 'Titel', 'Schuhgröße'),
+    ]) {
+      await tester.tap(find.byTooltip(add));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, field), text);
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(text), findsOneWidget);
+    }
+    expect(state.data.events.single.parentIds, ['a']);
+    expect(state.data.lists.single.personId, 'a');
+    expect(state.data.notes.single.personId, 'a');
+
+    await tester.tap(find.byTooltip('Anna bearbeiten'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Löschen'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Mama');
+    await tester.tap(find.text('Grün'));
+    // Inzwischen ändert sich die Rolle: Das darf Speichern nicht zurücknehmen.
+    await state.put(state.data.member('a')!.copyWith(childRole: true));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final a = state.data.member('a')!;
+    expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
@@ -452,7 +498,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await start(tester);
-    for (final tab in ['Listen', 'Kochen', 'Kinder', 'Einstellungen']) {
+    for (final tab in ['Listen', 'Kochen', 'Familie', 'Einstellungen']) {
       await tester.tap(find.text(tab).last);
       await tester.pumpAndSettle();
     }

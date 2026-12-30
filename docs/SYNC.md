@@ -58,11 +58,11 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
-| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?`, `offers?` (Angebotsliste) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
-| `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
-| `n` | Notiz | `child`, `title`, `text` |
-| `m` | Familienmitglied | `name`, `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos |
+| `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
+| `n` | Notiz | `child` (ID eines Kindes oder Mitglieds), `title`, `text` |
+| `m` | Familienmitglied | `name`, `color?` (Platz in der Palette; fehlt = ergibt sich aus der Reihenfolge), `photo?` (JPEG, base64), `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos. Zeigt `child` auf ein vorhandenes Kind, gilt alles, was dem Mitglied zugeordnet ist, als dem Kind zugeordnet |
 | `r` | Rezept | `name`, `servings` (Portionen, für die die Mengen gelten), `minutes?`, `ingredients?` (Liste von Texten wie „500 g Mehl“; endet einer mit `:`, ist er eine Überschrift), `steps?` (ein Schritt je Zeile), `source?` (Webseite), `photo?` (JPEG, base64) |
 | `c` | Mahlzeit im Kochplan | `day` (`yyyy-MM-dd`), `name`, `recipe?` (ID des Rezepts), `time?` (`breakfast`, `lunch`, `dinner`), `servings?` (fehlt = wie im Rezept), `shopped?` (Zutaten stehen auf einer Liste) |
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |

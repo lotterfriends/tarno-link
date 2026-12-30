@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/photo.dart';
@@ -23,11 +24,11 @@ void main() {
     final d = AppData()
       ..put(mia)
       ..put(const Child(id: 'ben', sort: 2, name: 'Ben'))
-      ..put(const PlannerList(id: 'l1', sort: 1, name: 'A', childId: 'mia'))
+      ..put(const PlannerList(id: 'l1', sort: 1, name: 'A', personId: 'mia'))
       ..put(const PlannerList(id: 'l2', sort: 2, name: 'B'))
       ..put(const ListItem(id: 'i1', sort: 1, listId: 'l1', text: 'x'))
       ..put(const ListItem(id: 'i2', sort: 1, listId: 'l2', text: 'y'))
-      ..put(const Note(id: 'n1', sort: 1, childId: 'mia'))
+      ..put(const Note(id: 'n1', sort: 1, personId: 'mia'))
       ..put(event('nurMia', ['mia']))
       ..put(event('beide', ['mia', 'ben']))
       ..put(event('mitAnna', ['mia'], ['anna']))
@@ -40,6 +41,86 @@ void main() {
     expect(d.event('beide')!.childIds, ['ben']);
     expect(d.event('mitAnna')!.childIds, isEmpty);
     expect(d.event('mitAnna')!.parentIds, ['anna']);
+  });
+
+  test('Listen und Notizen gehören auch zu Eltern und gehen nicht verloren', () {
+    const anna = Member(id: 'anna', sort: 1, name: 'Anna');
+    final d = AppData()
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(anna)
+      ..put(const Member(id: 'ben', sort: 2, name: 'Ben'))
+      ..put(const Member(id: 'm', sort: 3, name: 'Mia', childId: 'mia'))
+      ..put(const PlannerList(id: 'l1', sort: 1, name: 'A', personId: 'anna'))
+      ..put(const PlannerList(id: 'l2', sort: 2, name: 'B', personId: 'weg'))
+      ..put(const Note(id: 'n', sort: 1, personId: 'anna'));
+    expect(d.people.map((p) => p.id), ['anna', 'ben', 'mia']);
+    expect(d.listsOf('anna').single.id, 'l1');
+    expect(d.listsOf(null).single.id, 'l2');
+    expect(d.notesOf('anna').single.id, 'n');
+
+    // Wer kein Elternteil mehr ist, bleibt, solange noch etwas da ist.
+    d
+      ..put(anna.copyWith(removed: true))
+      ..put(d.member('ben')!.copyWith(removed: true));
+    expect(d.people.map((p) => p.id), ['mia', 'anna']);
+    expect(d.listsOf('anna'), hasLength(1));
+  });
+
+  test('Kinderkonten erscheinen von selbst und gehen im verknüpften Kind auf',
+      () {
+    const oskar = Member(id: 'o', sort: 1, name: 'Oskar', childRole: true);
+    const kid = Child(id: 'k', sort: 1, name: 'Oskar');
+    final d = AppData()
+      ..put(oskar)
+      ..put(kid)
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'A', personId: 'o'))
+      ..put(const Note(id: 'n', sort: 1, personId: 'o'))
+      ..put(CalendarEvent(
+          id: 'e',
+          sort: 1,
+          title: 'e',
+          start: DateTime.utc(2027),
+          end: DateTime.utc(2027),
+          childIds: const ['k'],
+          parentIds: const ['o']));
+    expect(d.people.map((p) => p.id), ['k', 'o']);
+
+    d.put(oskar.copyWith(childId: () => 'k'));
+    expect(d.people.map((p) => p.id), ['k']);
+    expect(d.accountsOf('k').single.id, 'o');
+    expect(d.listsOf('k').single.id, 'l');
+    expect(d.notesOf('k').single.id, 'n');
+    final day = DateTime.utc(2027);
+    expect(entriesBetween(d, day, day).single.people(d).map((p) => p.id),
+        ['k']);
+
+    // Mit dem Kind verschwindet, was bei ihm stand; das Konto bleibt.
+    d.delete(kid);
+    expect(d.people.map((p) => p.id), ['o']);
+    expect(d.lists, isEmpty);
+    expect(d.notes, isEmpty);
+    expect(d.events, isEmpty);
+  });
+
+  test('Verknüpfen lässt in Ruhe, was sich inzwischen geändert hat', () {
+    Member account(String id, {String? child, bool role = true}) => Member(
+        id: id, sort: 1, name: id, childId: child, childRole: role);
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'k2', sort: 2, name: 'Ben'))
+      ..put(account('a', child: 'k'))
+      ..put(account('b', child: 'k'))
+      ..put(account('elternteil', role: false))
+      ..put(account('bens', child: 'k2'))
+      ..put(account('frei'));
+    d.relink('k', from: 'a', to: 'elternteil');
+    d.relink('k', to: 'bens');
+    expect(d.member('a')!.childId, isNull);
+    expect(d.member('b')!.childId, 'k');
+    expect(d.member('elternteil')!.childId, isNull);
+    expect(d.member('bens')!.childId, 'k2');
+    d.relink('k', to: 'frei');
+    expect(d.member('frei')!.childId, 'k');
   });
 
   test('Kategorie löschen behält die Listen', () {
@@ -78,7 +159,7 @@ void main() {
     big.exif.imageIfd.make = 'Kamera';
     final photo = await preparePhoto(img.encodeJpg(big));
     final small = img.decodeJpg(base64Decode(photo!))!;
-    expect((small.width, small.height), (childPhoto.width, childPhoto.height));
+    expect((small.width, small.height), (personPhoto.width, personPhoto.height));
     expect(small.exif.imageIfd.make, isNull);
     expect(photo.length, lessThan(47 * 1024));
     final wide = (await preparePhoto(img.encodeJpg(big), recipePhoto))!;

@@ -93,17 +93,23 @@ class ServingsStepper extends StatelessWidget {
       );
 }
 
-/// Bild des Kindes, ohne Bild der Anfangsbuchstabe auf seiner Farbe.
-class ChildAvatar extends StatelessWidget {
-  const ChildAvatar(this.kid, {super.key, this.radius = 20});
+/// Bild einer Person, ohne Bild der Anfangsbuchstabe auf ihrer Farbe. Ein mit
+/// einem Kind verknüpftes Konto sieht aus wie das Kind.
+class PersonAvatar extends StatelessWidget {
+  const PersonAvatar(this.person, {super.key, this.radius = 20});
 
-  final Child kid;
+  final Person person;
   final double radius;
 
   @override
   Widget build(BuildContext context) {
-    final color = childColor(context, kid.color);
-    final bytes = _photoOf(kid, kid.photo);
+    final data = context.read<AppState>().data;
+    final shown = switch (person) {
+      Member(:final childId) => data.child(childId) ?? person,
+      Child() => person,
+    };
+    final color = personColor(context, data, shown);
+    final bytes = _photoOf(shown, shown.photo);
     return Container(
       width: radius * 2,
       height: radius * 2,
@@ -117,7 +123,7 @@ class ChildAvatar extends StatelessWidget {
               fit: BoxFit.cover,
               gaplessPlayback: true,
               excludeFromSemantics: true)
-          : _Initial(kid.name, color: color, size: radius),
+          : _Initial(shown.name, color: color, size: radius),
     );
   }
 }
@@ -145,30 +151,6 @@ class _Initial extends StatelessWidget {
           ),
         ),
       );
-}
-
-/// Bild eines Mitglieds: das des verknüpften Kindes, sonst der
-/// Anfangsbuchstabe auf [color].
-class MemberAvatar extends StatelessWidget {
-  const MemberAvatar(
-      {super.key,
-      required this.name,
-      required this.color,
-      this.kid,
-      this.radius = 20});
-
-  final String name;
-  final Color color;
-  final Child? kid;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) => kid != null
-      ? ChildAvatar(kid!, radius: radius)
-      : CircleAvatar(
-          radius: radius,
-          backgroundColor: color,
-          child: _Initial(name, color: color, size: radius));
 }
 
 /// Runder Haken zum Erledigen.
@@ -212,34 +194,37 @@ class AddButton extends StatelessWidget {
       );
 }
 
-/// Auswahl eines Kindes oder keines.
-class ChildDropdown extends StatelessWidget {
-  const ChildDropdown({
+/// Auswahl einer Person oder keiner.
+class PersonDropdown extends StatelessWidget {
+  const PersonDropdown({
     super.key,
     required this.label,
     required this.none,
-    required this.kids,
+    required this.people,
     required this.value,
     required this.onChanged,
+    this.helper,
   });
 
   final String label;
+  final String? helper;
 
-  /// Text für „kein Kind“.
+  /// Text für „niemand“.
   final String none;
-  final List<Child> kids;
+  final List<Person> people;
   final String? value;
   final ValueChanged<String?> onChanged;
 
   @override
   Widget build(BuildContext context) => DropdownButtonFormField<String?>(
         isExpanded: true,
-        initialValue: kids.any((c) => c.id == value) ? value : null,
-        decoration: InputDecoration(labelText: label),
+        initialValue: people.any((p) => p.id == value) ? value : null,
+        decoration: InputDecoration(
+            labelText: label, helperText: helper, helperMaxLines: 3),
         items: [
           DropdownMenuItem(child: Text(none)),
-          for (final c in kids)
-            DropdownMenuItem(value: c.id, child: Text(c.name)),
+          for (final p in people)
+            DropdownMenuItem(value: p.id, child: Text(p.name)),
         ],
         onChanged: onChanged,
       );
@@ -502,14 +487,12 @@ class _EmojiDialogState extends State<_EmojiDialog> {
 class PeoplePicker extends StatelessWidget {
   const PeoplePicker(
       {super.key,
-      this.parents = const [],
-      required this.children,
+      required this.people,
       required this.selected,
       required this.onChanged,
       this.single = false});
 
-  final List<Member> parents;
-  final List<Child> children;
+  final List<Person> people;
   final Set<String> selected;
   final ValueChanged<Set<String>> onChanged;
 
@@ -528,28 +511,15 @@ class PeoplePicker extends StatelessWidget {
             selected: selected.isEmpty,
             onSelected: (_) => onChanged({}),
           ),
-          for (final (id, name, avatar) in [
-            for (final m in parents)
-              (
-                m.id,
-                m.name,
-                MemberAvatar(
-                    name: m.name,
-                    color: memberColor(
-                        context, context.read<AppState>().data, m.id),
-                    radius: 12)
-              ),
-            for (final c in children)
-              (c.id, c.name, ChildAvatar(c, radius: 12)),
-          ])
+          for (final p in people)
             FilterChip(
-              avatar: avatar,
-              label: Text(name),
+              avatar: PersonAvatar(p, radius: 12),
+              label: Text(p.name),
               showCheckmark: false,
-              selected: selected.contains(id),
+              selected: selected.contains(p.id),
               onSelected: (on) => onChanged({
-                if (!single) ...selected.where((other) => other != id),
-                if (on) id,
+                if (!single) ...selected.where((other) => other != p.id),
+                if (on) p.id,
               }),
             ),
         ],
