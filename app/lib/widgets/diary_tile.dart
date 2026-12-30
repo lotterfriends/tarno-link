@@ -71,7 +71,7 @@ class DiaryTile extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: rowGap),
         child: Card(
           child: ListTile(
-            leading: Icon(listIcon(diary.icon),
+            leading: ListIcon(diary.icon,
                 color: Theme.of(context).colorScheme.primary),
             title: Text(diary.name),
             subtitle: LastEntryText(diary),
@@ -105,7 +105,7 @@ class DiaryLine extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Row(children: [
-          Icon(listIcon(diary.icon),
+          ListIcon(diary.icon,
               size: 18, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 6),
           Expanded(

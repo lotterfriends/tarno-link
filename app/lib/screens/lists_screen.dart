@@ -84,7 +84,7 @@ class ListsScreen extends StatelessWidget {
             for (final c in data.categories) ...[
               SectionTitle(
                 c.name,
-                leading: Icon(listIcon(c.icon)),
+                leading: ListIcon(c.icon),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   IconButton(
                     tooltip: 'Kategorie bearbeiten',

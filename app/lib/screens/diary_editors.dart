@@ -258,7 +258,7 @@ class _DiaryEditorState extends State<DiaryEditor> {
               labelText: 'Name',
               hintText: 'z. B. Bauchschmerzen',
               counterText: '',
-              prefixIcon: Icon(listIcon(_icon)),
+              prefixIcon: ListIcon(_icon),
               errorText: _error),
         ),
         if (AudiencePicker.offered(state, _old?.audience))

@@ -41,7 +41,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
-          Icon(listIcon(diary.icon), color: scheme.primary),
+          ListIcon(diary.icon, color: scheme.primary),
           const SizedBox(width: 12),
           Flexible(child: Text(diary.name, overflow: TextOverflow.ellipsis)),
         ]),

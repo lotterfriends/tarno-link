@@ -230,9 +230,13 @@ class ChildDropdown extends StatelessWidget {
 /// Leerer Bereich mit Erklärung und optionalem nächsten Schritt.
 class EmptyHint extends StatelessWidget {
   const EmptyHint(
-      {super.key, required this.icon, required this.text, this.action});
+      {super.key, this.icon, this.leading, required this.text, this.action})
+      : assert((icon == null) != (leading == null));
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// Statt [icon], etwa ein [ListIcon].
+  final Widget? leading;
   final String text;
   final Widget? action;
 
@@ -244,7 +248,10 @@ class EmptyHint extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 40, color: scheme.onSurfaceVariant),
+          IconTheme.merge(
+            data: IconThemeData(size: 40, color: scheme.onSurfaceVariant),
+            child: leading ?? Icon(icon),
+          ),
           const SizedBox(height: 12),
           Text(text,
               textAlign: TextAlign.center,
@@ -448,24 +455,101 @@ class IconPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final selected = IconButton.styleFrom(
+        backgroundColor: scheme.primaryContainer,
+        foregroundColor: scheme.onPrimaryContainer);
+    final emoji = isEmoji(value);
     return Wrap(
       children: [
+        IconButton(
+          tooltip: 'Emoji wählen',
+          isSelected: emoji,
+          icon: emoji
+              ? ListIcon(value)
+              : const Icon(Icons.add_reaction_outlined),
+          style: emoji ? selected : null,
+          onPressed: () async {
+            final picked = await pickEmoji(context);
+            if (picked != null) onChanged(picked);
+          },
+        ),
         for (final MapEntry(key: name, value: (icon, label))
             in listIcons.entries)
           IconButton(
             tooltip: label,
             isSelected: name == value,
             icon: Icon(icon),
-            style: name == value
-                ? IconButton.styleFrom(
-                    backgroundColor: scheme.primaryContainer,
-                    foregroundColor: scheme.onPrimaryContainer)
-                : null,
+            style: name == value ? selected : null,
             onPressed: () => onChanged(name),
           ),
       ],
     );
   }
+}
+
+/// Emoji aus den Vorschlägen antippen oder über die Tastatur eingeben.
+Future<String?> pickEmoji(BuildContext context) => showDialog<String>(
+    context: context, builder: (_) => const _EmojiDialog());
+
+class _EmojiDialog extends StatefulWidget {
+  const _EmojiDialog();
+
+  @override
+  State<_EmojiDialog> createState() => _EmojiDialogState();
+}
+
+class _EmojiDialogState extends State<_EmojiDialog> {
+  final _text = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _text.text.trim();
+    if (isEmoji(text)) {
+      Navigator.pop(context, text);
+    } else {
+      setState(() => _error = 'Bitte genau ein Emoji eingeben');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Emoji wählen'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _text,
+              decoration: InputDecoration(
+                  labelText: 'Anderes Emoji',
+                  hintText: 'Über die Tastatur eingeben',
+                  errorText: _error),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              children: [
+                for (final e in suggestedEmojis)
+                  IconButton(
+                      icon: ListIcon(e),
+                      onPressed: () => Navigator.pop(context, e)),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Abbrechen')),
+          FilledButton(onPressed: _submit, child: const Text('Übernehmen')),
+        ],
+      );
 }
 
 /// Auswahl beteiligter Personen über ihre IDs; niemand = Familie.

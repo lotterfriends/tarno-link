@@ -59,8 +59,8 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | Art | Inhalt | Felder (optionale fehlen, wenn sie leer sind) |
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
-| `g` | Kategorie | `name`, `icon` |
-| `l` | Liste | `name`, `icon`, `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste) |
+| `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds), `title`, `text` |
@@ -68,7 +68,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `r` | Rezept | `name`, `servings` (Portionen, für die die Mengen gelten), `minutes?`, `ingredients?` (Liste von Texten wie „500 g Mehl“; endet einer mit `:`, ist er eine Überschrift), `steps?` (ein Schritt je Zeile), `source?` (Webseite), `photo?` (JPEG, base64) |
 | `c` | Mahlzeit im Kochplan | `day` (`yyyy-MM-dd`), `name`, `recipe?` (ID des Rezepts), `time?` (`breakfast`, `lunch`, `dinner`), `servings?` (fehlt = wie im Rezept), `shopped?` (Zutaten stehen auf einer Liste) |
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
-| `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon`, `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten) |
+| `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten) |
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
