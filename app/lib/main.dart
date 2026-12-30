@@ -36,6 +36,7 @@ Future<void> main() async {
   final repo = Repository();
   final state = AppState(repo, await repo.load(),
       themeMode: await repo.loadThemeMode(),
+      localAccent: await repo.loadAccent(),
       localOnly: await repo.loadFlag(Repository.kLocalOnly),
       notify: await repo.loadFlag(Repository.kNotify),
       notifyEvents: await repo.loadFlag(Repository.kNotifyEvents));
@@ -61,6 +62,7 @@ class TarnoLinkApp extends StatelessWidget {
         child: Builder(
           builder: (context) => AppFrame(
             themeMode: context.select((AppState s) => s.themeMode),
+            accent: context.select((AppState s) => s.accent),
             home: context.select((AppState s) => s.unlocked)
                 ? const HomeShell()
                 : WelcomeScreen(invite: invite),

@@ -40,6 +40,7 @@ class AppState extends ChangeNotifier {
     this._repo,
     this.data, {
     this.themeMode = ThemeMode.system,
+    this.localAccent,
     this.localOnly = false,
     this.notify = false,
     this.notifyEvents = false,
@@ -79,6 +80,9 @@ class AppState extends ChangeNotifier {
   AppData data;
   ThemeMode themeMode;
 
+  /// Ohne Konto gewählte Akzentfarbe. Ein hier angelegtes Konto übernimmt sie.
+  int? localAccent;
+
   /// Ohne Konto, nur auf diesem Gerät.
   bool localOnly;
 
@@ -99,6 +103,13 @@ class AppState extends ChangeNotifier {
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
+
+  /// Akzentfarbe der Person, die hier angemeldet ist (0xRRGGBB); `null` = die
+  /// übliche.
+  int? get accent => switch (sync.account) {
+        null => localAccent,
+        final account => data.member(account.id)?.accent,
+      };
 
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
@@ -486,6 +497,7 @@ class AppState extends ChangeNotifier {
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
     localOnly = await _repo.loadFlag(Repository.kLocalOnly);
+    localAccent = await _repo.loadAccent();
     // Benachrichtigungen zeigt der Tab, der die Verbindung zum Server hält.
     notify = await _repo.loadFlag(Repository.kNotify);
     notifyEvents = await _repo.loadFlag(Repository.kNotifyEvents);
@@ -536,6 +548,8 @@ class AppState extends ChangeNotifier {
     }
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
+    localAccent = null;
+    await _repo.saveAccent(null);
     _replace(AppData());
   }
 
@@ -570,6 +584,19 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await _repo.saveThemeMode(mode);
+  }
+
+  Future<void> setAccent(int? accent) async {
+    if (sync.account case final account?) {
+      // Fehlt das Mitglied noch, trägt der Abgleich es gleich ein.
+      return update((d) {
+        final member = d.member(account.id);
+        if (member != null) d.put(member.copyWith(accent: () => accent));
+      });
+    }
+    localAccent = accent;
+    notifyListeners();
+    await _repo.saveAccent(accent);
   }
 
   @override

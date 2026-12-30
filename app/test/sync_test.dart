@@ -79,7 +79,7 @@ AppData fullData() => AppData()
   ..put(const Note(id: 'n', sort: 6, personId: 'k', title: 'Größe', text: '116'))
   ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'))
   ..put(const Member(
-      id: 'm2', sort: 8, name: 'Ben', color: 5, photo: 'AAAA', childRole: true, removed: true))
+      id: 'm2', sort: 8, name: 'Ben', color: 5, accent: 0xE5575F, photo: 'AAAA', childRole: true, removed: true))
   ..put(const Recipe(
       id: 'r',
       sort: 9,

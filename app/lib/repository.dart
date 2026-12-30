@@ -32,6 +32,9 @@ class Repository {
   /// Hell/dunkel (nur dieses Gerät); fehlt = wie das System.
   static const _kThemeMode = 'themeMode';
 
+  /// Akzentfarbe ohne Konto; mit Konto steht sie beim Mitglied.
+  static const _kAccent = 'accent';
+
   /// Konto, dem die persönlichen Listen auf diesem Gerät gehören.
   static const _kPersonalOwner = 'personal.owner';
 
@@ -141,6 +144,12 @@ class Repository {
 
   Future<void> saveThemeMode(ThemeMode mode) =>
       _prefs.setString(_kThemeMode, mode.name);
+
+  Future<int?> loadAccent() => _prefs.getInt(_kAccent);
+
+  Future<void> saveAccent(int? accent) => accent == null
+      ? _prefs.remove(_kAccent)
+      : _prefs.setInt(_kAccent, accent);
 }
 
 /// Der Teil der Daten, den [_audience] sieht.

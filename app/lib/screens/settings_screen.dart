@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../widgets/accent_picker.dart';
 import '../widgets/account_tiles.dart';
 import '../widgets/common.dart';
 import '../widgets/update_tiles.dart';
@@ -38,6 +39,8 @@ class SettingsScreen extends StatelessWidget {
                 onSelectionChanged: (v) => state.setThemeMode(v.first),
               ),
             ),
+            const SizedBox(height: 16),
+            const AccentPicker(),
             const SectionTitle('Über'),
             Card(
               child: Column(

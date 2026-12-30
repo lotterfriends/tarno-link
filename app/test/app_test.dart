@@ -20,6 +20,7 @@ import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
+import 'package:tarno_link/theme.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/account_tiles.dart';
 import 'package:tarno_link/widgets/common.dart';
@@ -83,6 +84,70 @@ void main() {
     expect(state.data.items.single.text, 'Milch');
     // Übersteht einen Neustart.
     expect((await Repository().load()).items.single.text, 'Milch');
+  });
+
+  testWidgets('Akzentfarbe wählen', (tester) async {
+    init();
+    await start(tester);
+    await tester.tap(find.text('Einstellungen').last);
+    await tester.pumpAndSettle();
+    ColorScheme scheme() =>
+        Theme.of(tester.element(find.text('Akzentfarbe'))).colorScheme;
+    final usual = scheme().primary;
+
+    Future<void> pick(String name) async {
+      await tester.ensureVisible(find.byTooltip(name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(name));
+      await tester.pumpAndSettle();
+    }
+
+    await pick('Rot');
+    expect(state.accent, 0xE5575F);
+    expect(scheme().primary, accentColor(Brightness.light, 0xE5575F));
+    // Übersteht einen Neustart.
+    expect(await Repository().loadAccent(), 0xE5575F);
+
+    await pick('Eigene Farbe');
+    await tester.drag(find.byType(Slider), const Offset(60, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.accent, isNotNull);
+    expect(accentColors.map((c) => c.$2), isNot(contains(state.accent)));
+
+    await pick('Blauviolett');
+    expect(state.accent, isNull);
+    expect(scheme().primary, usual);
+    expect(await Repository().loadAccent(), isNull);
+  });
+
+  test('Jede Akzentfarbe bleibt lesbar', () {
+    double contrast(Color a, Color b) {
+      final l = [a.computeLuminance(), b.computeLuminance()]..sort();
+      return (l[1] + 0.05) / (l[0] + 0.05);
+    }
+
+    for (final accent in [
+      0x000000,
+      0xFFFFFF,
+      0xFFFF00,
+      0x0000FF,
+      for (final c in accentColors) c.$2,
+    ]) {
+      for (final b in Brightness.values) {
+        final s = appTheme(b, accent).colorScheme;
+        for (final (x, y) in [
+          (s.primary, s.surface),
+          (s.primary, s.surfaceContainerLow),
+          (s.onPrimary, s.primary),
+          (s.onSecondaryContainer, s.secondaryContainer),
+        ]) {
+          expect(contrast(x, y), greaterThanOrEqualTo(4.5),
+              reason: '$accent $b $x $y');
+        }
+      }
+    }
   });
 
   test('Emojis werden erkannt', () {

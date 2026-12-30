@@ -156,6 +156,7 @@ class Accounts {
         id: account.id,
         sort: newSort(),
         name: name,
+        accent: _state.localAccent,
         childId: childId,
         childRole: account.role == Role.child));
   }

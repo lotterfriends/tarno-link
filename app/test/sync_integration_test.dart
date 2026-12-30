@@ -389,6 +389,16 @@ void main() {
         server: server, user: 'anna$suffix', password: 'langes passwort');
     await waitFor(() => a2.state.data.items.length == 2, 'Annas zweites Gerät');
     expect(a2.shown, isEmpty);
+
+    // Die Akzentfarbe gilt auf allen Geräten des Kontos, nicht für andere.
+    await a.state.setAccent(0xE5575F);
+    await waitFor(() => a2.state.accent == 0xE5575F, 'Annas Akzentfarbe');
+    await waitFor(
+        () => b.state.data
+            .member(a.state.sync.account!.id)
+            ?.accent == 0xE5575F,
+        'Mia hat denselben Stand');
+    expect(b.state.accent, isNull);
     await waitFor(
         () => a.state.data.parents.length == 1, 'Rolle nachgetragen');
 

@@ -668,6 +668,7 @@ class Member extends Person {
     required super.name,
     super.photo,
     this.color,
+    this.accent,
     this.childId,
     this.childRole = false,
     this.removed = false,
@@ -676,6 +677,10 @@ class Member extends Person {
   /// Platz in der Palette; `null` = ergibt sich aus der Reihenfolge, siehe
   /// `personColorIndex`.
   final int? color;
+
+  /// Selbst gewählte Akzentfarbe der App (0xRRGGBB), auf allen Geräten dieses
+  /// Kontos; `null` = die übliche.
+  final int? accent;
 
   /// Kind, dem das Konto gehört.
   final String? childId;
@@ -690,6 +695,7 @@ class Member extends Person {
   Member copyWith(
           {String? name,
           int? color,
+          int? Function()? accent,
           String? Function()? photo,
           String? Function()? childId,
           bool? childRole,
@@ -699,6 +705,7 @@ class Member extends Person {
         sort: sort,
         name: name ?? this.name,
         color: color ?? this.color,
+        accent: accent == null ? this.accent : accent(),
         photo: photo == null ? this.photo : photo(),
         childId: childId == null ? this.childId : childId(),
         childRole: childRole ?? this.childRole,
@@ -714,6 +721,7 @@ class Member extends Person {
         'sort': sort,
         'name': name,
         if (color != null) 'color': color,
+        if (accent != null) 'accent': accent,
         if (photo != null) 'photo': photo,
         if (childId != null) 'child': childId,
         if (childRole) 'childRole': true,
@@ -725,6 +733,7 @@ class Member extends Person {
         sort: _sortOf(j),
         name: j['name'] as String,
         color: (j['color'] as num?)?.toInt(),
+        accent: (j['accent'] as num?)?.toInt(),
         photo: j['photo'] as String?,
         childId: j['child'] as String?,
         childRole: j['childRole'] == true,
