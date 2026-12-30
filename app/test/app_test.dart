@@ -547,6 +547,133 @@ void main() {
         await state.loadImage(state.data.imagesOf(first).single), isNotNull);
   });
 
+  testWidgets('Angebote eines Supermarkts auf die Einkaufsliste verschieben',
+      (tester) async {
+    init();
+    await state.update((d) {
+      d
+        ..put(const PlannerList(id: 'a', sort: 1, name: 'Angebote', offers: true))
+        ..put(const PlannerList(id: 'e', sort: 2, name: 'Einkaufen'));
+      for (final (i, (text, store, until)) in [
+        ('Butter', 'ALDI', null),
+        ('Käse', 'ALDI', addDays(today(), 1)),
+        ('Kaffee', 'ALDI', addDays(today(), -1)),
+        ('Nudeln', 'Lidl', null),
+      ].indexed) {
+        d.put(ListItem(
+            id: '$i',
+            sort: i,
+            listId: 'a',
+            text: text,
+            store: store,
+            price: 199,
+            validUntil: until));
+      }
+    });
+    List<String> texts(String list) =>
+        [for (final i in state.data.itemsOf(list)) i.text];
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Angebote'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byTooltip('Alle Angebote von ALDI verschieben'),
+        matching: find.text('Verschieben')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 Einträge verschieben nach'), findsOneWidget);
+    await tester.tap(find.text('Einkaufen'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 Einträge nach „Einkaufen“ verschoben'), findsOneWidget);
+    expect(texts('e'), ['Butter', 'Käse']);
+    expect(state.data.itemsOf('e').first.store, 'ALDI');
+    // Abgelaufenes und andere Märkte bleiben.
+    expect(texts('a'), ['Kaffee', 'Nudeln']);
+    expect(find.byTooltip('Alle Angebote von ALDI verschieben'), findsNothing);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(texts('e'), isEmpty);
+    expect(texts('a'), ['Butter', 'Käse', 'Kaffee', 'Nudeln']);
+  });
+
+  testWidgets('Eintrag verschieben: lange drücken oder beim Bearbeiten',
+      (tester) async {
+    init();
+    final personal = newListId(Audience.personal);
+    await state.update((d) => d
+      ..put(PlannerList(id: personal, sort: 1, name: 'Meins'))
+      ..put(const PlannerList(id: 'l', sort: 2, name: 'Haushalt'))
+      ..put(ListItem(id: 'i', sort: 1, listId: personal, text: 'Lampe')));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meins'));
+    await tester.pumpAndSettle();
+    // Erst nach Rückfrage, wenn es dann mehr Leute sehen.
+    await tester.longPress(find.text('Lampe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Die ganze Familie sieht dann „Lampe“.'), findsOneWidget);
+    await tester.tap(find.text('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.listId, personal);
+
+    // Beim Bearbeiten, zusammen mit einer Änderung, in eine neue Liste.
+    await tester.tap(find.text('Lampe'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Lampe'), 'Stehlampe');
+    await tester.tap(find.widgetWithText(PickerField, 'Meins'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Neue Liste'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Name'), 'Wohnzimmer');
+    await tester.tap(find.text('Speichern').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PickerField, 'Wohnzimmer'), findsOneWidget);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sichtbar machen'));
+    await tester.pumpAndSettle();
+    final item = state.data.items.single;
+    expect(item.text, 'Stehlampe');
+    expect(state.data.list(item.listId)!.name, 'Wohnzimmer');
+    expect(find.text('„Stehlampe“ nach „Wohnzimmer“ verschoben'),
+        findsOneWidget);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+
+    // Erst ein Teil des Bildes ist angekommen: noch nicht verschieben.
+    final back = state.data.items.single;
+    await state.put(ItemImagePart(
+        id: 'b.0',
+        sort: 1,
+        listId: personal,
+        series: back.series,
+        count: 2,
+        file: 'b.0'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Stehlampe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sichtbar machen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Einige Bilder fehlen'), findsOneWidget);
+    expect(state.data.items.single.listId, personal);
+
+    // Verschiebt ihn jemand, während er hier offen ist, entsteht kein zweiter.
+    await tester.tap(find.text('Stehlampe'));
+    await tester.pumpAndSettle();
+    await state.update((d) => d.moveItems([back.id], 'l'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.listId, 'l');
+    expect(find.textContaining('inzwischen jemand verschoben'), findsWidgets);
+  });
+
   testWidgets('Lässt sich ein Bild nicht speichern, bleibt die Eingabe',
       (tester) async {
     init();
