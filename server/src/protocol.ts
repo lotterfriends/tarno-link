@@ -60,6 +60,8 @@ export const Op = {
   challenge: 0x86,
   authOk: 0x87,
   accountOk: 0x88,
+  /** Ein Besucher hat in einer Freigabe dieses Vaults etwas abgehakt; ohne Inhalt. */
+  shareChecked: 0x89,
   error: 0x8f,
 } as const;
 
@@ -166,8 +168,8 @@ function bad(message: string): ProtocolError {
   return new ProtocolError(ErrorCode.badRequest, message);
 }
 
-/** Größte Nachricht mit einem Kontobefehl. */
-const MAX_ACCOUNT_BYTES = 16 * 1024;
+/** Größte Nachricht mit einem Kontobefehl; am meisten braucht eine freigegebene Liste. */
+const MAX_ACCOUNT_BYTES = 360 * 1024;
 
 function jsonObject(buf: Buffer): Record<string, unknown> {
   if (buf.length > MAX_ACCOUNT_BYTES) throw new ProtocolError(ErrorCode.tooLarge, 'Nachricht zu groß');
@@ -311,6 +313,8 @@ export function encodeChallenge(nonce: Uint8Array): Buffer {
 export function encodeAuthOk(proof: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([Op.authOk]), proof]);
 }
+
+export const SHARE_CHECKED = Buffer.from([Op.shareChecked]);
 
 export function encodeAccountOk(response: Record<string, unknown>): Buffer {
   return Buffer.concat([Buffer.from([Op.accountOk]), Buffer.from(JSON.stringify(response), 'utf8')]);

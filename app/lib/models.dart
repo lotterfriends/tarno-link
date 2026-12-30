@@ -19,6 +19,7 @@ enum Kind {
   past('p'),
   diary('d'),
   diaryEntry('t'),
+  share('s'),
   image('b');
 
   const Kind(this.prefix);
@@ -40,6 +41,7 @@ enum Kind {
         past => PastItem.fromJson(j),
         diary => Diary.fromJson(j),
         diaryEntry => DiaryEntry.fromJson(j),
+        share => ListShare.fromJson(j),
         image => ItemImagePart.fromJson(j),
       };
 }
@@ -73,6 +75,7 @@ enum Audience {
     Kind.past,
     Kind.diary,
     Kind.diaryEntry,
+    Kind.share,
     Kind.image,
   ];
 
@@ -260,6 +263,7 @@ class ListItem extends Entity {
     required this.text,
     this.done = false,
     this.doneBy,
+    this.guest,
     this.doneAt,
     this.due,
     this.dueHasTime = false,
@@ -278,6 +282,9 @@ class ListItem extends Entity {
 
   /// Wer abgehakt hat (ID des [Member]); `null` ohne Konto.
   final String? doneBy;
+
+  /// Name eines Besuchers, der über einen Link abgehakt hat, statt [doneBy].
+  final String? guest;
 
   /// Wann abgehakt wurde, in ms seit 1970.
   final int? doneAt;
@@ -332,9 +339,11 @@ class ListItem extends Entity {
   static bool isFollowUp(String id) => id.contains('~');
 
   /// Abgehakt von [by] bzw. wieder offen. Abgehaktes wiederholt sich nicht.
-  ListItem withDone(bool done, {String? by, DateTime? at}) => _copy(
+  ListItem withDone(bool done, {String? by, String? guest, DateTime? at}) =>
+      _copy(
         done: done,
         doneBy: () => done ? by : null,
+        guest: () => done ? guest : null,
         doneAt: () => done ? at?.millisecondsSinceEpoch : null,
         repeat: done ? () => null : null,
         pause: () => null,
@@ -356,6 +365,7 @@ class ListItem extends Entity {
     String? text,
     bool? done,
     String? Function()? doneBy,
+    String? Function()? guest,
     int? Function()? doneAt,
     DateTime? due,
     ItemRepeat? Function()? repeat,
@@ -370,6 +380,7 @@ class ListItem extends Entity {
         text: text ?? this.text,
         done: done ?? this.done,
         doneBy: doneBy == null ? this.doneBy : doneBy(),
+        guest: guest == null ? this.guest : guest(),
         doneAt: doneAt == null ? this.doneAt : doneAt(),
         due: due ?? this.due,
         dueHasTime: dueHasTime,
@@ -396,6 +407,7 @@ class ListItem extends Entity {
         'text': text,
         if (done) 'done': true,
         if (doneBy != null) 'doneBy': doneBy,
+        if (guest != null) 'guest': guest,
         if (doneAt != null) 'doneAt': doneAt,
         if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
         if (repeat != null) 'repeat': repeat!.toJson(),
@@ -418,6 +430,7 @@ class ListItem extends Entity {
       text: j['text'] as String,
       done: j['done'] == true,
       doneBy: j['doneBy'] as String?,
+      guest: j['guest'] as String?,
       doneAt: (j['doneAt'] as num?)?.toInt(),
       due: due == null ? null : parseWall(due),
       dueHasTime: due != null && due.contains('T'),
@@ -1037,6 +1050,88 @@ class DiaryEntry extends Entity {
   }
 }
 
+/// Freigabe einer Liste per Link (siehe shares.dart). Je Liste gibt es höchstens
+/// eine, ihre ID ist die der Liste. Verschwindet der Eintrag, gilt der Link nicht
+/// mehr.
+class ListShare extends Entity {
+  const ListShare(
+      {required String listId,
+      required super.sort,
+      required this.code,
+      this.check = false,
+      this.seen = 0})
+      : super(id: listId);
+
+  /// Geheimnis im Link; öffnet nur diese eine Liste.
+  final String code;
+
+  /// Dürfen Besucher abhaken?
+  final bool check;
+
+  /// Bis zu diesem Zeitpunkt (ms, Uhr des Servers) ist übertragen, was Besucher
+  /// abgehakt haben. Hakt danach jemand wieder auf, wirkt derselbe Vermerk auf
+  /// keinem Gerät noch einmal.
+  final int seen;
+
+  String get listId => id;
+
+  ListShare withCheck(bool check) =>
+      ListShare(listId: id, sort: sort, code: code, check: check, seen: seen);
+
+  ListShare withSeen(int seen) =>
+      ListShare(listId: id, sort: sort, code: code, check: check, seen: seen);
+
+  @override
+  Audience get audience => Audience.of(id);
+
+  @override
+  Kind get kind => Kind.share;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'code': code,
+        if (check) 'check': true,
+        if (seen > 0) 'seen': seen,
+      };
+
+  factory ListShare.fromJson(Map<String, dynamic> j) => ListShare(
+      listId: j['id'] as String,
+      sort: _sortOf(j),
+      code: j['code'] as String,
+      check: j['check'] == true,
+      seen: (j['seen'] as num?)?.toInt() ?? 0);
+}
+
+/// Vermerk eines Besuchers: Eintrag [itemId] ist erledigt oder wieder offen.
+class GuestCheck {
+  GuestCheck(this.itemId, this.done, String name) : name = cleanName(name) {
+    if (this.name.isEmpty) throw const FormatException('Name fehlt');
+  }
+
+  final String itemId;
+  final bool done;
+  final String name;
+
+  static const maxName = 40;
+
+  /// Einzeilig, ohne Steuerzeichen und nicht zu lang: Der Name kommt von
+  /// außerhalb der Familie.
+  static String cleanName(String name) {
+    final s = name
+        .replaceAll(RegExp(r'[\s\p{Cc}\p{Zl}\p{Zp}]+', unicode: true), ' ')
+        .replaceAll(RegExp('[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+        .trim();
+    return String.fromCharCodes(s.runes.take(maxName)).trim();
+  }
+
+  Map<String, dynamic> toJson() => {'item': itemId, 'done': done, 'name': name};
+
+  factory GuestCheck.fromJson(Map<String, dynamic> j) =>
+      GuestCheck(j['item'] as String, j['done'] == true, j['name'] as String);
+}
+
 /// Teil eines Bildes an einem Listeneintrag.
 ///
 /// Ein Datensatz darf auf dem Server höchstens 48 KB groß sein, ein Bild
@@ -1239,6 +1334,8 @@ class AppData {
   Recipe? recipe(String? id) => table(Kind.recipe)[id] as Recipe?;
   Meal? meal(String? id) => table(Kind.meal)[id] as Meal?;
 
+  ListShare? share(String listId) => table(Kind.share)[listId] as ListShare?;
+
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
 
@@ -1328,11 +1425,12 @@ class AppData {
   /// Wiederholt er sich, entsteht beim Abhaken der nächste mit neuem Termin.
   /// Beim Aufhaken verschwindet dieser wieder und gibt die Wiederholung
   /// zurück, solange er offen und unverändert ist.
-  void setDone(String id, bool done, {String? by, required DateTime at}) {
+  void setDone(String id, bool done,
+      {String? by, String? guest, required DateTime at}) {
     final item = _item(id);
     // Gelöscht oder schon auf einem anderen Gerät abgehakt.
     if (item == null || item.done == done) return;
-    final changed = item.withDone(done, by: by, at: at);
+    final changed = item.withDone(done, by: by, guest: guest, at: at);
     if (!done) {
       final next = _item(item.next);
       final undo = next != null && _untouched(item, next);
@@ -1352,6 +1450,21 @@ class AppData {
     put(changed._copy(next: () => nextId));
     // Schon da: Ein anderes Gerät war beim Abhaken schneller.
     if (_item(nextId) == null) put(_following(item, nextId, at));
+  }
+
+  /// Überträgt, was ein Besucher über den Link der Liste [listId] abgehakt hat.
+  /// Zurücknehmen kann er nur, was über den Link abgehakt wurde, und Pausiertes
+  /// kann die Familie nach seinem letzten Abruf pausiert haben. `true`, wenn
+  /// sich etwas geändert hat.
+  bool applyGuestCheck(String listId, GuestCheck check, DateTime at) {
+    final item = _item(check.itemId);
+    if (item == null || item.listId != listId || item.done == check.done) {
+      return false;
+    }
+    if (!check.done && item.guest == null) return false;
+    if (item.pausedOn(dayOf(at))) return false;
+    setDone(item.id, check.done, guest: check.name, at: at);
+    return true;
   }
 
   /// Pausiert die Wiederholung des offenen Eintrags [id].
@@ -1435,8 +1548,8 @@ class AppData {
   ///
   /// Sie zieht dafür samt Inhalt in eine neue um, und die alte wird gelöscht:
   /// Bei den anderen verschwindet sie so ganz normal, auch in älteren
-  /// App-Versionen, und deren spätere Änderungen treffen nur die alte. Liefert
-  /// die ID der neuen Liste.
+  /// App-Versionen, und deren spätere Änderungen treffen nur die alte. Eine
+  /// Freigabe per Link endet damit auch. Liefert die ID der neuen Liste.
   String setAudience(PlannerList old, Audience audience) {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
@@ -1555,6 +1668,7 @@ class AppData {
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+        table(Kind.share).remove(e.id);
         table(Kind.image)
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Diary():
@@ -1576,6 +1690,7 @@ class AppData {
             Meal() ||
             PastItem() ||
             DiaryEntry() ||
+            ListShare() ||
             ItemImagePart():
         break;
     }

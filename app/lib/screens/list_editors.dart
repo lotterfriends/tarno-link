@@ -155,6 +155,10 @@ class _ListEditorState extends State<ListEditor> {
             hint: ' Kategorien sehen weiterhin alle.',
             onChanged: (a) => setState(() => _audience = a),
           ),
+        if (_old != null &&
+            _audience != _old.audience &&
+            data.share(_old.id) != null)
+          const Text('Der Link zum Ansehen wird dabei zurückgezogen.'),
         const Text('Kategorie'),
         Wrap(
           spacing: 8,
@@ -360,6 +364,7 @@ class _ItemEditorState extends State<ItemEditor> {
         text: text,
         done: (now ?? _old).done,
         doneBy: (now ?? _old).doneBy,
+        guest: (now ?? _old).guest,
         doneAt: (now ?? _old).doneAt,
         due: missed ? now.due : _due,
         dueHasTime: missed ? now.dueHasTime : _due != null && _dueHasTime,

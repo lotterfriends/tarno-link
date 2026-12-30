@@ -8,12 +8,15 @@ import 'models.dart';
 List<ListItem> newlyChecked(AppData before, AppData after,
         {required String me, required int since}) =>
     after.items.where((i) {
-      if (!i.done || i.doneBy == null || i.doneBy == me) return false;
+      if (!i.done || _by(i) == null || i.doneBy == me) return false;
       if ((i.doneAt ?? 0) < since) return false;
       if (before.list(i.listId) == null) return false;
       final old = before.table(Kind.item)[i.id] as ListItem?;
       return old == null || !old.done;
     }).toList();
+
+/// Besucher mit gleichem Namen lassen sich nicht unterscheiden.
+String? _by(ListItem i) => i.guest == null ? i.doneBy : 'per Link ${i.guest}';
 
 /// Benachrichtigung über abgehakte Einträge.
 typedef CheckedNotice = ({int id, String title, String body});
@@ -23,23 +26,24 @@ typedef CheckedNotice = ({int id, String title, String body});
 /// Benachrichtigung ersetzt deshalb die vorige mit derselben [CheckedNotice.id].
 List<CheckedNotice> checkedNotices(AppData data, List<ListItem> checked) {
   const window = 60 * 60 * 1000;
-  final groups = <(String, String), int>{};
+  final groups = <(String, String), ListItem>{};
   for (final i in checked) {
-    final key = (i.listId, i.doneBy!);
-    final at = i.doneAt!;
-    if (at > (groups[key] ?? 0)) groups[key] = at;
+    final key = (i.listId, _by(i)!);
+    if (i.doneAt! > (groups[key]?.doneAt ?? 0)) groups[key] = i;
   }
   return [
     for (final MapEntry(key: (listId, by), value: latest) in groups.entries)
       if (data.list(listId) case final list?)
         (
           id: _noticeId('$listId $by'),
-          title: '${memberName(data, by)} hat abgehakt: ${list.name}',
+          title: latest.guest == null
+              ? '${memberName(data, by)} hat abgehakt: ${list.name}'
+              : '${latest.guest} hat per Link abgehakt: ${list.name}',
           body: [
             for (final i in recentlyChecked(data))
               if (i.listId == listId &&
-                  i.doneBy == by &&
-                  i.doneAt! > latest - window)
+                  _by(i) == by &&
+                  i.doneAt! > latest.doneAt! - window)
                 i.text,
           ].join(', '),
         ),

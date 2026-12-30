@@ -25,6 +25,25 @@ AppData withItems(List<ListItem> items) {
 void main() {
   const hour = 60 * 60 * 1000;
 
+  test('Über den Link abgehakt: Name des Besuchers', () {
+    ListItem guest(String id, String name, int at) => ListItem(
+        id: id,
+        sort: 1,
+        listId: 'l',
+        text: id,
+        done: true,
+        guest: name,
+        doneAt: at);
+    final before = withItems([item('Milch'), item('Brot'), item('Eier')]);
+    final after = withItems(
+        [guest('Milch', 'Oma', 1001), guest('Brot', 'Oma', 1000), guest('Eier', 'Opa', 999)]);
+    final checked = newlyChecked(before, after, me: 'ben', since: 500);
+    expect(checkedNotices(after, checked).map((n) => '${n.title} / ${n.body}'), [
+      'Oma hat per Link abgehakt: Supermarkt / Milch, Brot',
+      'Opa hat per Link abgehakt: Supermarkt / Eier',
+    ]);
+  });
+
   test('Neu abgehakt: nur von anderen, nur einmal, nichts von früher', () {
     final before = withItems([item('Milch'), item('Brot', by: 'anna', at: 900)]);
     final after = withItems([

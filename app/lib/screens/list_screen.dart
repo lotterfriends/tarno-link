@@ -12,7 +12,9 @@ import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
+import '../widgets/item_text.dart';
 import '../widgets/repeat_picker.dart';
+import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
@@ -234,36 +236,12 @@ class _ListScreenState extends State<ListScreen> {
   Widget _tile(BuildContext context, ListItem item, PlannerList list) {
     final state = context.read<AppState>();
     final scheme = Theme.of(context).colorScheme;
-    final expired = item.expiredOn(today());
-    final paused = item.pausedOn(today());
     final images = state.data.imagesOf(item);
-    final overdue = item.overdueOn(today());
-    final details = <(IconData?, String, bool)>[
-      if (item.doneAt != null) (null, formatChecked(item, state.data), false),
-      if (paused) (Icons.pause, formatPause(item.pause!), false),
-      if (item.due != null && !(paused && item.pause!.until == null))
-        (
-          Icons.calendar_today_outlined,
-          formatDue(item.due!, item.dueHasTime),
-          overdue
-        ),
-      if (item.repeat != null) (Icons.repeat, item.repeat!.label, false),
-      if (item.validUntil != null)
-        (
-          null,
-          expired
-              ? 'abgelaufen'
-              : 'gültig bis ${formatDateShort(item.validUntil!)}',
-          expired
-        ),
-      if (images.isNotEmpty && !list.showImages)
-        (
-          Icons.image_outlined,
-          images.length == 1 ? '1 Bild' : '${images.length} Bilder',
-          false
-        ),
-      if (item.note.isNotEmpty) (null, item.note, false),
-    ];
+    final showImages = list.showImages && images.isNotEmpty;
+    final details = itemDetails(context, item,
+        checked: item.doneAt == null ? null : formatChecked(item, state.data),
+        images: showImages ? 0 : images.length,
+        maxLines: 2);
     final tile = Dismissible(
       key: ValueKey(item.id),
       background: Container(
@@ -277,54 +255,21 @@ class _ListScreenState extends State<ListScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
-        leading: paused
+        leading: item.pausedOn(today())
             ? ResumeButton(item)
             : DoneCheckbox(
                 label: '${item.text} erledigt',
                 value: item.done,
                 onChanged: (v) => state.setDone(item, v),
               ),
-        title: Text(
-          item.text,
-          style: item.done
-              ? TextStyle(
-                  decoration: TextDecoration.lineThrough,
-                  color: scheme.onSurfaceVariant)
-              : paused
-                  ? TextStyle(color: scheme.onSurfaceVariant)
-                  : null,
-        ),
-        subtitle: details.isEmpty && !(list.showImages && images.isNotEmpty)
+        title: ItemTitle(item),
+        subtitle: details == null && !showImages
             ? null
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (details.isNotEmpty)
-                    Text.rich(
-                        TextSpan(children: [
-                          for (final (i, (icon, text, red)) in details.indexed) ...[
-                            if (i > 0) const TextSpan(text: ' · '),
-                            if (icon != null)
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: Icon(icon,
-                                      size: 14,
-                                      color: red
-                                          ? scheme.error
-                                          : scheme.onSurfaceVariant),
-                                ),
-                              ),
-                            TextSpan(
-                                text: text,
-                                style: red ? TextStyle(color: scheme.error) : null),
-                          ],
-                        ]),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  if (list.showImages && images.isNotEmpty)
+                  ?details,
+                  if (showImages)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: ItemImagesRow(images, title: item.text),
@@ -498,32 +443,6 @@ class _ListScreenState extends State<ListScreen> {
         ),
       );
 
-  /// Offene Einträge einer Angebotsliste, je Markt ein Abschnitt.
-  List<Widget> _byStore(
-      BuildContext context, List<ListItem> open, PlannerList list) {
-    final groups = <String, List<ListItem>>{};
-    for (final i in open) {
-      (groups[i.store ?? ''] ??= []).add(i);
-    }
-    final names = groups.keys.toList()
-      // Ohne Markt ans Ende.
-      ..sort((a, b) => a.isEmpty
-          ? 1
-          : b.isEmpty
-              ? -1
-              : a.toLowerCase().compareTo(b.toLowerCase()));
-    return [
-      for (final n in names) ...[
-        Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: SectionTitle(n.isEmpty ? 'Ohne Supermarkt' : n,
-              leading: const Icon(Icons.storefront_outlined, size: 20)),
-        ),
-        for (final i in groups[n]!) _tile(context, i, list),
-      ],
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
@@ -558,10 +477,7 @@ class _ListScreenState extends State<ListScreen> {
 
     final wide = MediaQuery.sizeOf(context).width >= wideLayout;
     final theme = Theme.of(context);
-    final scaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6);
-    final titleStyle = theme.appBarTheme.titleTextStyle!
-        .copyWith(fontSize: 28, height: 1.25);
+    final shared = data.share(list.id) != null;
     return PopScope(
       canPop: wide || !_adding,
       // „Zurück“ schließt zuerst die Eingabe.
@@ -571,6 +487,13 @@ class _ListScreenState extends State<ListScreen> {
       child: Scaffold(
         appBar: AppBar(
           actions: [
+            if (context.read<AppState>().shares.allowedFor(list))
+              IconButton(
+                tooltip: 'Per Link freigeben',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => showDialog<void>(
+                    context: context, builder: (_) => ShareDialog(list)),
+              ),
             IconButton(
               tooltip: 'Liste bearbeiten',
               icon: const Icon(Icons.edit_outlined),
@@ -591,37 +514,21 @@ class _ListScreenState extends State<ListScreen> {
               ),
             const SizedBox(width: 8),
           ],
-          bottom: PreferredSize(
-            preferredSize: Size.fromHeight(scaler.scale(35) + 16),
-            child: Narrow(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Row(
-                  children: [
-                    person == null
-                        ? ListIcon(list.icon,
-                            size: 30, color: theme.colorScheme.primary)
-                        : PersonAvatar(person, radius: 16),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(list.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textScaler: scaler,
-                            style: titleStyle),
-                      ),
-                    ),
-                    if (list.audience != Audience.family)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: AudienceIcon(list.audience),
-                      ),
-                  ],
+          bottom: ListHeader(
+            leading: person == null
+                ? ListIcon(list.icon, size: 30, color: theme.colorScheme.primary)
+                : PersonAvatar(person, radius: 16),
+            name: list.name,
+            scaler: ListHeader.scalerOf(context),
+            trailing: [
+              if (shared)
+                Tooltip(
+                  message: 'Per Link freigegeben',
+                  child: Icon(Icons.link,
+                      size: 20, color: theme.colorScheme.onSurfaceVariant),
                 ),
-              ),
-            ),
+              if (list.audience != Audience.family) AudienceIcon(list.audience),
+            ],
           ),
         ),
         floatingActionButton: wide || _adding
@@ -653,7 +560,8 @@ class _ListScreenState extends State<ListScreen> {
                               leading: ListIcon(list.icon),
                               text: 'Diese Liste ist noch leer.'),
                         if (list.offers)
-                          ..._byStore(context, open, list)
+                          ...itemsByStore(
+                              open, (i) => _tile(context, i, list))
                         else
                           for (final i in open) _tile(context, i, list),
                         if (paused.isNotEmpty) ...[

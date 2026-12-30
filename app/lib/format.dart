@@ -85,9 +85,13 @@ num? parseNumber(String s) {
   return num.parse(t);
 }
 
-/// Wer wann abgehakt hat: „Anna, Heute, 14:05“, ohne Konto nur der Zeitpunkt.
+/// Wer wann abgehakt hat: „Anna, Heute, 14:05“ oder „Oma (per Link), Heute,
+/// 14:05“, ohne Konto nur der Zeitpunkt.
 String formatChecked(ListItem item, AppData data) => [
-      if (item.doneBy != null) memberName(data, item.doneBy),
+      if (item.guest case final guest?)
+        '$guest (per Link)'
+      else if (item.doneBy != null)
+        memberName(data, item.doneBy),
       formatDue(
           toWall(DateTime.fromMillisecondsSinceEpoch(item.doneAt!)), true),
     ].join(', ');
