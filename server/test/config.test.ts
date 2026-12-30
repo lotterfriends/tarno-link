@@ -7,6 +7,12 @@ const address = (env: NodeJS.ProcessEnv) => {
   return [host, port];
 };
 
+test('NEW_FAMILIES', () => {
+  const value = (v?: string) => loadConfig({ NEW_FAMILIES: v }).newFamilies;
+  assert.deepEqual([value(), value(''), value('on'), value(' OFF '), value('false')], [true, true, true, false, false]);
+  assert.throws(() => value('nein'), /NEW_FAMILIES/);
+});
+
 test('DB_HOST mit und ohne Port', () => {
   assert.deepEqual(address({}), ['localhost', 3306]);
   assert.deepEqual(address({ DB_HOST: '10.0.0.5' }), ['10.0.0.5', 3306]);

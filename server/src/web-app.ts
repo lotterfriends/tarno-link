@@ -168,6 +168,31 @@ export class DirectoryWebApp implements WebApp {
   }
 }
 
+/** Sagt der Webapp, dass sie „Neue Familie anlegen“ nicht anbieten soll (`NEW_FAMILIES=off`). */
+export class ClosedWebApp implements WebApp {
+  private readonly app: WebApp;
+  private index: { from: Asset; asset: Asset } | undefined;
+
+  constructor(app: WebApp) {
+    this.app = app;
+  }
+
+  get source(): string {
+    return this.app.source;
+  }
+
+  async get(path: string): Promise<Asset | undefined> {
+    const from = await this.app.get(path);
+    if (path !== 'index.html' || !from) return from;
+    if (this.index?.from !== from) {
+      const html = from.identity().toString();
+      const raw = Buffer.from(html.replace('<head>', '<head><meta name="tarno-new-families" content="off">'));
+      this.index = { from, asset: new Asset(path, { raw, etag: etagOf(raw) }) };
+    }
+    return this.index.asset;
+  }
+}
+
 function accepts(req: IncomingMessage, encoding: string): boolean {
   const h = req.headers['accept-encoding'];
   const v = Array.isArray(h) ? h.join(',') : (h ?? '');

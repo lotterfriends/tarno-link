@@ -13,6 +13,12 @@ String? hostingServerUrl() {
   return '${base.origin}${base.path}';
 }
 
+/// Der Server, der diese Web-App ausgeliefert hat, nimmt keine neuen Familien
+/// auf (`NEW_FAMILIES=off`).
+bool get newFamiliesClosed =>
+    web.document.querySelector('meta[name="tarno-new-families"][content="off"]') !=
+    null;
+
 /// Einladungslink, mit dem die Webapp geöffnet wurde. Der Code verschwindet
 /// gleich aus der Adresszeile und dem Verlauf.
 String? takeInviteLink() {
