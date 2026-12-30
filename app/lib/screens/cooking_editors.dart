@@ -14,6 +14,7 @@ import '../photo.dart';
 import '../recipe_import/recipe_import.dart';
 import '../recipe_import/recipe_page.dart';
 import '../sync/sync_service.dart';
+import '../wall_time.dart';
 import '../widgets/common.dart';
 import 'list_editors.dart';
 
@@ -295,8 +296,10 @@ class MealEditor extends StatefulWidget {
 
   final Meal? meal;
 
-  /// Vorgaben für neue Mahlzeiten.
-  final DateTime day;
+  /// Vorgewählter Tag, `null` = ohne Tag.
+  final DateTime? day;
+
+  /// Vorgaben für neue Mahlzeiten; [servings] geht auch [meal] vor.
   final Recipe? recipe;
   final int? servings;
 
@@ -306,12 +309,25 @@ class MealEditor extends StatefulWidget {
 
 class _MealEditorState extends State<MealEditor> {
   late final _old = widget.meal;
-  late DateTime _day = _old?.day ?? widget.day;
+  late DateTime? _day = widget.day;
   late MealTime? _time = _old?.time;
   late String? _recipeId = _old?.recipeId ?? widget.recipe?.id;
-  late int? _servings = _old?.servings ?? widget.servings;
+  late int? _servings = widget.servings ?? _old?.servings;
   late final _name = TextEditingController(text: _old?.name);
+
+  /// Zutaten sind da. Ein neues Gericht ohne Tag kommt aus dem Vorrat; andere
+  /// Mengen als bisher sind dagegen womöglich nicht da.
+  late bool _stocked = _old == null
+      ? widget.day == null
+      : _old.stocked &&
+          (widget.servings == null ||
+              widget.servings == (_old.servings ?? widget.recipe?.servings));
   String? _error;
+
+  /// Nach der Wahl eines anderen Rezepts oder anderer Portionen.
+  void _ingredientsChanged() {
+    if (_old != null) _stocked = false;
+  }
 
   /// So viele Rezepte schlägt das Formular höchstens vor.
   static const _suggestions = 30;
@@ -335,19 +351,22 @@ class _MealEditorState extends State<MealEditor> {
       return false;
     }
     final servings = _servings == recipe?.servings ? null : _servings;
+    // Andere Zutaten oder Mengen müssen neu auf die Liste.
+    final same = _old != null &&
+        _old.recipeId == recipe?.id &&
+        _old.servings == (recipe == null ? null : servings);
+    final shopped = same && _old.shopped;
     await state.put(Meal(
       id: _old?.id ?? newId(),
       sort: _old?.sort ?? newSort(),
       day: _day,
       name: recipe?.name ?? text,
       recipeId: recipe?.id,
-      time: _time,
+      time: _day == null ? null : _time,
       servings: recipe == null ? null : servings,
-      // Andere Zutaten oder Mengen müssen neu auf die Liste.
-      shopped: _old != null &&
-          _old.shopped &&
-          _old.recipeId == recipe?.id &&
-          _old.servings == servings,
+      shopped: shopped,
+      // Ein ausgeschriebenes Rezept hatte noch keinen Schalter.
+      stocked: _stocked && (_old == null || recipe?.id == _recipeId),
     ));
     return true;
   }
@@ -362,31 +381,39 @@ class _MealEditorState extends State<MealEditor> {
     final data = context.watch<AppState>().data;
     final recipe = data.recipe(_recipeId);
     return EditorFrame(
-      title: _old == null ? 'Mahlzeit planen' : 'Mahlzeit',
+      title: _old != null
+          ? 'Mahlzeit'
+          : _day == null
+              ? 'Ohne Tag'
+              : 'Mahlzeit planen',
       onSave: _save,
       onDelete: _old == null ? null : _delete,
       children: [
         PickerField(
           label: 'Tag',
           icon: Icons.event_outlined,
-          value: formatDayName(_day),
+          value: _day == null
+              ? 'Ohne Tag'
+              : formatDayName(_day!),
           onTap: () async {
-            final d = await pickDay(context, _day);
+            final d = await pickDay(context, _day ?? today());
             if (d != null) setState(() => _day = d);
           },
+          onClear: _day == null ? null : () => setState(() => _day = null),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final t in MealTime.values)
-              ChoiceChip(
-                label: Text(t.label),
-                selected: _time == t,
-                onSelected: (on) => setState(() => _time = on ? t : null),
-              ),
-          ],
-        ),
+        if (_day != null)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in MealTime.values)
+                ChoiceChip(
+                  label: Text(t.label),
+                  selected: _time == t,
+                  onSelected: (on) => setState(() => _time = on ? t : null),
+                ),
+            ],
+          ),
         if (recipe != null) ...[
           Card(
             child: ListTile(
@@ -398,6 +425,7 @@ class _MealEditorState extends State<MealEditor> {
                 onPressed: () => setState(() {
                   _recipeId = null;
                   _servings = null;
+                  _ingredientsChanged();
                   _name.clear();
                 }),
               ),
@@ -407,7 +435,17 @@ class _MealEditorState extends State<MealEditor> {
             alignment: Alignment.centerLeft,
             child: ServingsStepper(
                 value: _servings ?? recipe.servings,
-                onChanged: (v) => setState(() => _servings = v)),
+                onChanged: (v) => setState(() {
+                      _servings = v;
+                      _ingredientsChanged();
+                    })),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('Zutaten sind da'),
+            subtitle: const Text('Kommt nicht in den Wocheneinkauf'),
+            value: _stocked,
+            onChanged: (v) => setState(() => _stocked = v),
           ),
         ] else ...[
           TextField(

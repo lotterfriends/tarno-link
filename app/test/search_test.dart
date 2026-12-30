@@ -35,6 +35,7 @@ AppData _data() {
         day: DateTime.utc(2026, 12, 30),
         name: 'Alter Name',
         recipeId: 'r'),
+    const Meal(id: 'v', sort: 1, name: 'Vorratssuppe', stocked: true),
     const Diary(
         id: 'd',
         sort: 1,
@@ -80,6 +81,7 @@ void main() {
     expect(_ids(hits('einkaufen').lists), ['l']);
     // Der heutige Name des Rezepts zählt, nicht der beim Planen.
     expect(_ids(hits('pfann').meals), ['w']);
+    expect(_ids(hits('vorrat').meals), ['v']);
     expect(hits('alter').isEmpty, isTrue);
     expect(hits(' ').isEmpty, isTrue);
     expect(hits('gibtesnicht').isEmpty, isTrue);
