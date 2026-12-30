@@ -33,14 +33,15 @@ class _CookingScreenState extends State<CookingScreen> {
     super.dispose();
   }
 
-  /// Zutaten aller Gerichte der Woche, die noch bevorstehen und noch auf
-  /// keiner Liste sind.
+  /// Zutaten aller Gerichte der Woche, die noch bevorstehen, soweit sie
+  /// weder zu Hause noch auf einer Liste sind.
   void _shopWeek(AppData data) {
     final meals = [
       for (var i = 0; i < 7; i++)
         if (addDays(_monday, i) case final day when !day.isBefore(today()))
           ...data.mealsOn(day).where((m) =>
               !m.shopped &&
+              !m.stocked &&
               (data.recipe(m.recipeId)?.ingredients.isNotEmpty ?? false)),
     ];
     if (meals.isEmpty) {
@@ -61,6 +62,21 @@ class _CookingScreenState extends State<CookingScreen> {
           ]),
           meals: meals,
         ));
+  }
+
+  /// Gibt einem Gericht ohne Tag einen.
+  Future<void> _assignDay(Meal meal, String name) async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    final day = await pickDay(context, today());
+    // Womöglich inzwischen woanders geändert oder gelöscht.
+    final now = state.data.meal(meal.id);
+    if (day == null || now == null) return;
+    await state.put(now.onDay(day));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+          SnackBar(content: Text('$name: ${formatDayName(day)}')));
   }
 
   @override
@@ -115,7 +131,49 @@ class _CookingScreenState extends State<CookingScreen> {
     );
   }
 
+  List<Widget> _withoutDay(BuildContext context, AppData data) {
+    final meals = data.mealsWithoutDay;
+    return [
+      Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text('Ohne Tag',
+                    style: Theme.of(context).textTheme.titleLarge),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Gericht ohne Tag hinzufügen',
+              icon: const Icon(Icons.add),
+              onPressed: () =>
+                  showEditor(context, const MealEditor(day: null)),
+            ),
+          ],
+        ),
+      ),
+      if (meals.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: 4, right: 4),
+          child: Text(
+              'Gerichte, für die alles da ist und die noch keinen Tag haben.',
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ),
+      for (final m in meals)
+        Padding(
+          key: ValueKey(m.id),
+          padding: const EdgeInsets.only(bottom: rowGap),
+          child: _mealCard(context, m, data),
+        ),
+      const SizedBox(height: 16),
+    ];
+  }
+
   List<Widget> _week(BuildContext context, AppData data) => [
+        ..._withoutDay(context, data),
         Row(
           children: [
             const SizedBox(width: 4),
@@ -179,26 +237,42 @@ class _CookingScreenState extends State<CookingScreen> {
 
   Widget _mealCard(BuildContext context, Meal m, AppData data) {
     final recipe = data.recipe(m.recipeId);
+    final name = recipe?.name ?? m.name;
     final servings = m.servings ?? recipe?.servings;
     void edit() => showEditor(context, MealEditor(meal: m, day: m.day));
     final details = [
       ?m.time?.label,
       if (recipe != null)
         servings == 1 ? '1 Portion' : '$servings Portionen',
-      if (m.shopped) 'auf der Einkaufsliste',
+      if (m.shopped)
+        'auf der Einkaufsliste'
+      else if (m.stocked && m.day != null)
+        'Zutaten sind da',
     ].join(' · ');
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
         leading: RecipePhoto(recipe, width: 56, height: 44),
-        title: Text(recipe?.name ?? m.name),
+        title: Text(name),
         subtitle: details.isEmpty ? null : Text(details),
-        trailing: recipe == null
+        trailing: recipe == null && m.day != null
             ? null
-            : IconButton(
-                tooltip: '${recipe.name} umplanen',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: edit,
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (m.day == null)
+                    IconButton(
+                      tooltip: '$name einem Tag zuordnen',
+                      icon: const Icon(Icons.event_outlined),
+                      onPressed: () => _assignDay(m, name),
+                    ),
+                  if (recipe != null)
+                    IconButton(
+                      tooltip: '$name umplanen',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: edit,
+                    ),
+                ],
               ),
         onTap: recipe == null
             ? edit

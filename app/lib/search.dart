@@ -101,7 +101,7 @@ class SearchResults {
   List<Note> notes = const [];
   List<Recipe> recipes = const [];
 
-  /// Kommende zuerst.
+  /// Kommende zuerst, ohne Tag wie heute.
   List<Meal> meals = const [];
   List<Diary> diaries = const [];
 
@@ -194,11 +194,14 @@ SearchResults search(AppData data, String query,
       .values
       .cast<Meal>()
       .where((m) => q.matches([data.recipe(m.recipeId)?.name ?? m.name]))
+      .map((m) => (m, m.day ?? day))
       .toList()
-    ..sort((a, b) => a.day.compareTo(b.day));
+    ..sort((a, b) => a.$2.compareTo(b.$2));
   found.meals = [
-    ...meals.where((m) => !m.day.isBefore(day)),
-    ...meals.reversed.where((m) => m.day.isBefore(day)),
+    for (final (m, on) in meals)
+      if (!on.isBefore(day)) m,
+    for (final (m, on) in meals.reversed)
+      if (on.isBefore(day)) m,
   ];
   return found;
 }

@@ -75,6 +75,12 @@ void main() {
       ..put(meal('mittags', MealTime.lunch));
     expect(d.mealsOn(day).map((m) => m.id), ['mittags', 'abends', 'ohne']);
     expect(d.mealsOn(addDays(day, 1)), isEmpty);
+    d.put(const Meal(id: 'vorrat', sort: 9, name: 'Suppe', stocked: true));
+    expect(d.mealsOn(day), hasLength(3));
+    final stock = Meal.fromJson(d.mealsWithoutDay.single.toJson());
+    expect((stock.day, stock.stocked), (null, true));
+    final planned = Meal.fromJson(stock.onDay(day).toJson());
+    expect((planned.day, planned.stocked), (day, true));
     expect(mondayOf(DateTime.utc(2027, 1, 3)), DateTime.utc(2026, 12, 28));
     expect(mondayOf(day), day);
   });

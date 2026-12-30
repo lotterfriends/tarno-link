@@ -232,7 +232,7 @@ class _SearchScreenState extends State<SearchScreen> {
       contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       leading: RecipePhoto(recipe, width: 56, height: 44),
       title: Text(recipe?.name ?? m.name),
-      subtitle: Text([formatDayName(m.day), ?m.time?.label].join(' · ')),
+      subtitle: Text([formatMealDay(m.day), ?m.time?.label].join(' · ')),
       onTap: () => recipe == null
           ? showEditor(context, MealEditor(meal: m, day: m.day))
           : openRecipe(context, recipe.id, mealId: m.id),
