@@ -187,9 +187,7 @@ class _ListScreenState extends State<ListScreen> {
     final scheme = Theme.of(context).colorScheme;
     final expired = item.expiredOn(today());
     final paused = item.pausedOn(today());
-    final overdue = !paused &&
-        !item.done &&
-        item.due != null && dayOf(item.due!).isBefore(today());
+    final overdue = item.overdueOn(today());
     final details = <(IconData?, String, bool)>[
       if (item.doneAt != null) (null, formatChecked(item, state.data), false),
       if (paused) (Icons.pause, formatPause(item.pause!), false),

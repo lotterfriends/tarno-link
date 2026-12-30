@@ -141,6 +141,17 @@ List<CalendarEntry> entriesBetween(AppData data, DateTime from, DateTime to,
   return out..sort(compareEntries);
 }
 
+/// Offene Listeneinträge, deren Termin vor dem Tag [today] liegt, die ältesten
+/// zuerst. Termine lassen sich nicht abhaken und sind daher nie überfällig.
+List<CalendarEntry> overdueEntries(AppData data, DateTime today,
+        [CalendarFilter filter = const CalendarFilter.all()]) =>
+    [
+      for (final i in data.items)
+        if (i.overdueOn(today))
+          if (data.list(i.listId) case final list?) CalendarEntry.item(i, list),
+    ].where((e) => filter.matches(e, data)).toList()
+      ..sort(compareEntries);
+
 int compareEntries(CalendarEntry a, CalendarEntry b) {
   var c = a.firstDay.compareTo(b.firstDay);
   if (c == 0 && a.allDay != b.allDay) c = a.allDay ? -1 : 1;
