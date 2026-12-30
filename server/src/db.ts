@@ -1,6 +1,7 @@
 import { SqlAccounts, accountTables } from './accounts.ts';
 import type { DbConfig } from './config.ts';
 import type { SyncRecord, StoredRecord } from './protocol.ts';
+import { SqlShares, shareTables } from './shares.ts';
 import { openSql, placeholders } from './sql.ts';
 import type { Conn, Dialect, Sql } from './sql.ts';
 import { applyQuota, newEpoch, serverFull } from './store.ts';
@@ -43,7 +44,7 @@ const vaultTables = (d: Dialect): Table[] => [
 ];
 
 function schema(d: Dialect): string[] {
-  return [...vaultTables(d), ...accountTables(d)].flatMap(({ name, columns, indexes = {} }) => {
+  return [...vaultTables(d), ...accountTables(d), ...shareTables(d)].flatMap(({ name, columns, indexes = {} }) => {
     const list = Object.entries(indexes);
     const inline = d.inlineIndexes ? list.map(([index, on]) => `KEY ${index} (${on})`) : [];
     return [
@@ -76,6 +77,7 @@ function* chunks<T>(list: T[]): Generator<T[]> {
 /** Speicher in MySQL, PostgreSQL oder SQLite. */
 export class Database implements Store {
   readonly accounts: SqlAccounts;
+  readonly shares: SqlShares;
   private readonly config: DbConfig;
   private readonly sql: Sql;
   /** Gesamtbelegung aller Vaults; zwischen zwei Abfragen fortgeschrieben. */
@@ -96,6 +98,13 @@ export class Database implements Store {
     this.config = config;
     this.sql = openSql(config);
     this.accounts = new SqlAccounts(this.sql, (vault) => this.touch(vault));
+    this.shares = new SqlShares(
+      this.sql,
+      () => this.totalBytes(),
+      (bytes) => {
+        if (this.total) this.total.bytes += bytes;
+      },
+    );
   }
 
   /** Wartet auf die Datenbank (z. B. beim Start im Container) und legt das Schema an. */
@@ -119,11 +128,13 @@ export class Database implements Store {
     }
   }
 
-  /** Gesamtbelegung aller Vaults, höchstens [TOTAL_TTL_MS] alt. */
+  /** Gesamtbelegung aller Vaults samt Freigaben, höchstens [TOTAL_TTL_MS] alt. */
   private async totalBytes(): Promise<number> {
     const now = Date.now();
     if (!this.total || now - this.total.at > TOTAL_TTL_MS) {
-      const { rows } = await this.sql.query('SELECT COALESCE(SUM(bytes), 0) AS b FROM vaults');
+      const { rows } = await this.sql.query(
+        'SELECT (SELECT COALESCE(SUM(bytes), 0) FROM vaults) + (SELECT COALESCE(SUM(bytes), 0) FROM shares) AS b',
+      );
       this.total = { bytes: Number(rows[0]!['b']), at: now };
     }
     return this.total.bytes;
@@ -250,6 +261,7 @@ export class Database implements Store {
         [vault, newEpoch()],
       );
       await conn.query('DELETE FROM records WHERE vault = ?', [vault]);
+      await conn.query('DELETE FROM shares WHERE vault = ?', [vault]);
     });
   }
 

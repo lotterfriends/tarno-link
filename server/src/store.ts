@@ -4,6 +4,8 @@ import { MemoryAccounts } from './accounts.ts';
 import type { AccountStore } from './accounts.ts';
 import { ErrorCode, ProtocolError } from './protocol.ts';
 import type { SyncRecord, StoredRecord } from './protocol.ts';
+import { MemoryShares } from './shares.ts';
+import type { ShareStore } from './shares.ts';
 
 /** Speicher-Kontingent, 0 = unbegrenzt. */
 export interface Quota {
@@ -86,6 +88,7 @@ export interface Head {
 /** Speicher für die verschlüsselten Datensätze (Datenbank oder im Speicher für Tests). */
 export interface Store {
   readonly accounts: AccountStore;
+  readonly shares: ShareStore;
   head(vault: Buffer): Promise<Head>;
   changesSince(vault: Buffer, after: number, limit: number): Promise<StoredRecord[]>;
   /**
@@ -131,6 +134,7 @@ interface MemoryVault {
 /** Flüchtiger Speicher – für Tests und schnelles Ausprobieren ohne Datenbank. */
 export class MemoryStore implements Store {
   readonly accounts = new MemoryAccounts((vault) => this.touch(vault));
+  readonly shares = new MemoryShares();
   private readonly vaults = new Map<string, MemoryVault>();
 
   private vault(id: Buffer): MemoryVault {
@@ -183,6 +187,7 @@ export class MemoryStore implements Store {
     const v = this.vault(id);
     v.deleted = true;
     v.records.clear();
+    this.shares.dropVault(id);
     v.activeAt = Date.now();
   }
 
@@ -205,6 +210,7 @@ export class MemoryStore implements Store {
       if (v.activeAt < before.getTime() && !keep?.(Buffer.from(k, 'hex'))) {
         this.vaults.delete(k);
         await this.accounts.dropVault(Buffer.from(k, 'hex'));
+        this.shares.dropVault(Buffer.from(k, 'hex'));
         n++;
       }
     }

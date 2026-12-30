@@ -20,6 +20,7 @@ import 'package:tarno_link/models.dart';
 import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/permissions.dart';
 import 'package:tarno_link/repository.dart';
+import 'package:tarno_link/shared_list.dart';
 import 'package:tarno_link/sync/account_client.dart';
 import 'package:tarno_link/sync/sync_crypto.dart';
 import 'package:tarno_link/sync/sync_records.dart';
@@ -697,4 +698,181 @@ void main() {
         isNot(contains('Überraschung')));
     again.dispose();
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Liste per Link freigeben: aktuell halten, zurückziehen, aufräumen',
+      () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'frei$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    const list = PlannerList(id: 'l', sort: 1, name: 'Grillfest');
+    await a.state.put(list);
+    await a.state.put(item('Milch'));
+    final invite =
+        parseInvite(await a.state.accounts.invite(Role.child))!.code;
+    final kid = await FakePhone.start();
+    await kid.state.accounts.register(
+        server: server,
+        user: 'kind$suffix',
+        password: 'noch ein passwort',
+        name: 'Mia',
+        invite: invite);
+    await waitFor(() => kid.state.data.items.length == 1, 'Kind verbunden');
+    expect(kid.state.shares.allowed, isFalse);
+
+    Future<List<String>?> view(String link) async {
+      final c = SharedListClient(
+          link.substring(0, link.indexOf('#')), shareCode(link)!);
+      try {
+        return [for (final i in (await c.fetch())!.items) i.text];
+      } on ShareGone {
+        return null;
+      } finally {
+        c.close();
+      }
+    }
+
+    Future<void> shows(String link, List<String>? texts, String reason) async {
+      final sw = Stopwatch()..start();
+      while ((await view(link)).toString() != texts.toString()) {
+        if (sw.elapsed > const Duration(seconds: 8)) fail('Zeit um: $reason');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
+    await a.state.shares.create(list);
+    final link = a.state.shares.linkOf(a.state.data.share('l')!);
+    expect(link, isNot(contains(SyncCrypto.formatCode(a.state.sync.code!))));
+    expect(await view(link), ['Milch']);
+
+    // Ist nur das Kind da, hält dessen Gerät die Freigabe aktuell.
+    await waitFor(() => kid.state.data.share('l') != null, 'Kind weiß davon');
+    a.stop();
+    await kid.state.put(item('Senf'));
+    await shows(link, ['Milch', 'Senf'], 'vom Kind aktualisiert');
+
+    // Ohne Netz zurückgezogen: Das nächste verbundene Gerät räumt auf.
+    await kid.state.delete(kid.state.data.share('l')!);
+    await shows(link, null, 'aufgeräumt');
+
+    final a2 = await FakePhone.start();
+    await a2.state.accounts.login(
+        server: server, user: 'frei$suffix', password: 'langes passwort');
+    await waitFor(() => a2.state.data.items.length == 2, 'Annas neues Gerät');
+    await a2.state.shares.create(list);
+    final link2 = a2.state.shares.linkOf(a2.state.data.share('l')!);
+    expect(link2, isNot(link));
+    expect(await view(link2), ['Milch', 'Senf']);
+    expect(await a2.state.shares.revoke(list), isTrue);
+    expect(await view(link2), isNull);
+    // Auch nach dem nächsten Abgleich der anderen Geräte.
+    await kid.state.put(item('Brot'));
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(await view(link2), isNull);
+
+    // Persönliche Listen liegen in einem eigenen Bereich.
+    const own = PlannerList(id: 'p-x', sort: 1, name: 'Wünsche');
+    await a2.state.put(own);
+    await waitFor(() => a2.state.personal.sync.status == SyncStatus.online,
+        'persönlicher Bereich');
+    await a2.state.shares.create(own);
+    final link3 = a2.state.shares.linkOf(a2.state.data.share('p-x')!);
+    expect(await view(link3), isEmpty);
+    // Mit der Liste endet auch die Freigabe.
+    await a2.state.delete(own);
+    await shows(link3, null, 'Liste gelöscht');
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false,
+      timeout: const Timeout(Duration(minutes: 1)));
+
+  test('Abhaken über den Link: mit Namen auf allen Geräten', () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'gast$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    const list = PlannerList(id: 'l', sort: 1, name: 'Grillfest');
+    await a.state.put(list);
+    await a.state.put(item('Milch'));
+    await a.state.put(item('Senf'));
+    final b = await FakePhone.start();
+    await b.state.accounts.login(
+        server: server, user: 'gast$suffix', password: 'langes passwort');
+    await waitFor(() => b.state.data.items.length == 2, 'zweites Gerät');
+
+    await a.state.shares.create(list);
+    final link = a.state.shares.linkOf(a.state.data.share('l')!);
+    final guest = SharedListClient(
+        link.substring(0, link.indexOf('#')), shareCode(link)!);
+    addTearDown(guest.close);
+    var seen = (await guest.fetch())!;
+    ListItem of(AppData d, String text) =>
+        d.items.firstWhere((i) => i.text == text);
+    GuestCheck check(String text, bool done) =>
+        GuestCheck(of(a.state.data, text).id, done, 'Oma');
+    Future<void> until(bool Function(SharedList l) cond, String reason) async {
+      final sw = Stopwatch()..start();
+      while (!cond(seen)) {
+        if (sw.elapsed > const Duration(seconds: 8)) fail('Zeit um: $reason');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        seen = await guest.fetch() ?? seen;
+      }
+    }
+
+    await expectLater(
+        guest.check(check('Milch', true)), throwsA(isA<CheckForbidden>()));
+    await a.state.shares.setCheck(list, true);
+    await until((l) => l.check, 'erlaubt');
+
+    await guest.check(check('Milch', true));
+    // Andere Besucher sehen es sofort, noch vor den Geräten der Familie.
+    seen = (await guest.fetch())!;
+    expect(seen.items.first.guest, 'Oma');
+    for (final phone in [a, b]) {
+      await waitFor(
+          () => of(phone.state.data, 'Milch').guest == 'Oma', 'übertragen');
+      await waitFor(() => phone.shown.isNotEmpty, 'Benachrichtigung');
+      expect(phone.shown.toSet(),
+          {'Oma hat per Link abgehakt: Grillfest / Milch'});
+    }
+    // Hakt die Familie wieder auf, wirkt der alte Vermerk nicht noch einmal.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await a.state.setDone(of(a.state.data, 'Milch'), false);
+    await until((l) => !l.items.first.done, 'wieder offen');
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(of(b.state.data, 'Milch').done, isFalse);
+    expect((await guest.fetch() ?? seen).items.first.done, isFalse);
+
+    // Auch nicht auf einem Gerät, das den Vermerk selbst nie übertragen hat.
+    expect(b.state.data.share('l')!.seen, greaterThan(0));
+
+    // Niemand da: Der Vermerk wartet, bis sich ein Gerät wieder meldet.
+    a.stop();
+    b.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await guest.check(check('Senf', true));
+    seen = (await guest.fetch())!;
+    expect(seen.items.last.guest, 'Oma');
+    final c = await FakePhone.start();
+    await c.state.accounts.login(
+        server: server, user: 'gast$suffix', password: 'langes passwort');
+    await waitFor(() => c.state.data.share('l') != null, 'drittes Gerät');
+    await c.state.shares.settle(const Duration(seconds: 5));
+    expect(of(c.state.data, 'Senf').guest, 'Oma');
+    seen = await guest.fetch() ?? seen;
+    expect(seen.items.map((i) => (i.text, i.guest)),
+        [('Milch', null), ('Senf', 'Oma')]);
+
+    await c.state.shares.setCheck(list, false);
+    await until((l) => !l.check, 'nicht mehr erlaubt');
+    await expectLater(
+        guest.check(check('Milch', true)), throwsA(isA<CheckForbidden>()));
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false,
+      timeout: const Timeout(Duration(minutes: 1)));
 }

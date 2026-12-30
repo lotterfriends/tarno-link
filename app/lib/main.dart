@@ -13,14 +13,26 @@ import 'screens/family_screen.dart';
 import 'screens/cooking_screen.dart';
 import 'screens/lists_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/shared_list_screen.dart';
+import 'shared_list.dart';
 import 'sync/hosting_server.dart';
-import 'theme.dart';
 import 'update/update_service.dart';
+import 'widgets/app_frame.dart';
 import 'widgets/common.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('de_DE');
+  if (openedShareLink() case final link?) {
+    // Vor allem anderen: Die Ansicht einer Freigabe rührt die Daten einer hier
+    // angemeldeten Familie nicht an.
+    final code = shareCode(link);
+    runApp(AppFrame(
+        home: SharedListScreen(code == null
+            ? null
+            : SharedListClient(link.substring(0, link.indexOf('#')), code))));
+    return;
+  }
   final repo = Repository();
   final state = AppState(repo, await repo.load(),
       themeMode: await repo.loadThemeMode(),
@@ -46,20 +58,8 @@ class TarnoLinkApp extends StatelessWidget {
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
         value: state,
         child: Builder(
-          builder: (context) => MaterialApp(
-            title: 'Tarno Link',
-            debugShowCheckedModeBanner: false,
+          builder: (context) => AppFrame(
             themeMode: context.select((AppState s) => s.themeMode),
-            theme: appTheme(Brightness.light),
-            darkTheme: appTheme(Brightness.dark),
-            locale: const Locale('de', 'DE'),
-            supportedLocales: const [Locale('de', 'DE')],
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            // Auch im Browser Uhrzeiten mit 24 Stunden eingeben.
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-              child: child!,
-            ),
             home: context.select((AppState s) => s.unlocked)
                 ? const HomeShell()
                 : WelcomeScreen(invite: invite),
