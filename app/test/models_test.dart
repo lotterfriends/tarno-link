@@ -199,4 +199,101 @@ void main() {
     expect(d.list(shown)!.audience, Audience.parents);
     expect(d.items.single.audience, Audience.parents);
   });
+
+  test('Tagebuch: umstellen und löschen nimmt die Einträge mit', () {
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Diary(id: 'd', sort: 1, personId: 'k', name: 'Bauch'))
+      ..put(DiaryEntry(
+          id: 'a', sort: 1, diaryId: 'd', at: parseWall('2027-01-05')))
+      ..put(DiaryEntry(
+          id: 'b',
+          sort: 2,
+          diaryId: 'd',
+          at: parseWall('2027-01-05T08:00'),
+          hasTime: true,
+          values: const {'f': 3}));
+    expect(d.diaryEntriesOf('d').map((e) => e.id), ['b', 'a']);
+    final id = d.setDiaryAudience(d.diary('d')!, Audience.parents);
+    expect(d.diaries.single.id, id);
+    expect(d.part(Audience.family).table(Kind.diaryEntry), isEmpty);
+    final moved = d.part(Audience.parents).diaryEntriesOf(id);
+    expect(moved.first.values, {'f': 3});
+    expect(moved, hasLength(2));
+    // Persönliche Tagebücher anderer kennt nicht, wer das Kind löscht.
+    d.table(Kind.child).clear();
+    expect(d.orphanDiaries, hasLength(1));
+    d.delete(const Child(id: 'k', sort: 1, name: 'Mia'));
+    expect(d.diaries, isEmpty);
+    expect(d.table(Kind.diaryEntry), isEmpty);
+  });
+
+  test('Späte Einträge finden in das umgezogene Tagebuch', () {
+    DiaryEntry entry(String id, String note) => DiaryEntry(
+        id: id,
+        sort: 1,
+        diaryId: 'd',
+        at: parseWall('2027-01-05'),
+        note: note);
+    final d = AppData()
+      ..put(const Diary(id: 'd', sort: 1, personId: 'k', name: 'Bauch'))
+      ..put(entry('a', 'alt'));
+    final parents = d.setDiaryAudience(d.diary('d')!, Audience.parents);
+    final id = d.setDiaryAudience(d.diary(parents)!, Audience.personal);
+    expect(d.hasLateEntries, isFalse);
+    // Ohne Netz geschrieben bzw. geändert.
+    d
+      ..put(entry('a', 'geändert'))
+      ..put(entry('b', 'neu'));
+    expect(d.hasLateEntries, isTrue);
+    d.adoptLateEntries();
+    expect(d.diaryEntriesOf(id).map((e) => e.note).toSet(), {'geändert', 'neu'});
+    expect(d.table(Kind.diaryEntry), hasLength(2));
+    expect(d.hasLateEntries, isFalse);
+  });
+
+  test('Ganze Zahlen im Tagebuch sehen auf jedem Gerät gleich aus', () {
+    final e = DiaryEntry(
+        id: 't',
+        sort: 1,
+        diaryId: 'd',
+        at: parseWall('2027-01-05'),
+        values: const {'f': 3.0});
+    expect(e.toJson()['values'].toString(), '{f: 3}');
+    expect(parseNumber('38,2'), 38.2);
+    expect(parseNumber('-4'), -4);
+    expect(parseNumber('viel'), isNull);
+    expect(parseNumber('1.200'), 1200);
+    expect(parseNumber('1.200,5'), 1200.5);
+    expect(parseNumber('0.125'), 0.125);
+    expect(formatFieldValue(1234.5), '1.234,5');
+  });
+
+  test('Wie lange etwas her ist', () {
+    final now = parseWall('2027-01-05T09:00');
+    String ago(String t) => formatAgo(parseWall(t), t.contains('T'), now: now);
+    expect(ago('2027-01-05T09:00'), 'gerade eben');
+    expect(ago('2027-01-05T08:15'), 'vor 45 Min.');
+    expect(ago('2027-01-04T22:00'), 'vor 11 Std.');
+    expect(ago('2027-01-04T08:00'), 'gestern');
+    expect(ago('2027-01-02T23:00'), 'vor 3 Tagen');
+    expect(ago('2027-01-05'), 'heute');
+    expect(ago('2027-01-05T09:03'), 'gerade eben');
+    expect(ago('2027-01-05T20:00'), 'in der Zukunft');
+    expect(ago('2027-01-04'), 'gestern');
+    expect(ago('2026-12-26'), 'vor 10 Tagen');
+  });
+
+  test('Tagebuch eines Kontos wandert beim Verknüpfen zum Kind', () {
+    const kid = Child(id: 'k', sort: 1, name: 'Mia');
+    final d = AppData()
+      ..put(kid)
+      ..put(const Member(
+          id: 'm', sort: 1, name: 'Mia', childRole: true, childId: 'k'))
+      ..put(const Diary(id: 'd', sort: 1, personId: 'm', name: 'Bauch'));
+    expect(d.diariesOf('k'), hasLength(1));
+    expect(d.diariesOf('m'), isEmpty);
+    d.delete(kid);
+    expect(d.diaries, isEmpty);
+  });
 }

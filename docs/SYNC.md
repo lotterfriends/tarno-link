@@ -22,11 +22,13 @@ Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (he
 
 ## Bereiche für Eltern und einzelne Konten
 
+Was hier über Listen steht, gilt genauso für Tagebücher.
+
 Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgeglichen über eine zweite Verbindung wie der der Familie. Der Server lässt nur das Konto hinein, dem er gehört. `box` enthält den Sync-Code, verschlüsselt wie oben; der Schlüssel entsteht per HKDF-SHA256 aus dem Sync-Code der Familie mit dem Salt `tarno-link-personal-v1` und der Info `box`.
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i` und `p`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d` und `t`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
 
 ## Schlüssel
 
@@ -66,6 +68,8 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `r` | Rezept | `name`, `servings` (Portionen, für die die Mengen gelten), `minutes?`, `ingredients?` (Liste von Texten wie „500 g Mehl“; endet einer mit `:`, ist er eine Überschrift), `steps?` (ein Schritt je Zeile), `source?` (Webseite), `photo?` (JPEG, base64) |
 | `c` | Mahlzeit im Kochplan | `day` (`yyyy-MM-dd`), `name`, `recipe?` (ID des Rezepts), `time?` (`breakfast`, `lunch`, `dinner`), `servings?` (fehlt = wie im Rezept), `shopped?` (Zutaten stehen auf einer Liste) |
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
+| `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten); `former?`: frühere IDs, siehe unten |
+| `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 
@@ -75,4 +79,6 @@ Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms)
 
 **Pausiert** ist ein wiederholter Eintrag, solange `pause` kein `until` hat oder `until` nach heute liegt. `from` ist der Tag von `due` beim Pausieren. Mit `until` steht `due` schon während der Pause auf dem ersten Termin ab diesem Tag; danach geht es weiter, ohne dass jemand den Eintrag ändert, `pause` bleibt dann bedeutungslos stehen. Wer von Hand fortsetzt, entfernt `pause` und setzt `due` auf den ersten Termin ab heute, gezählt von `from`. Beim Abhaken entfällt `pause`.
 
-**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge und früheren Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.
+**Tagebücher umziehen:** Wechselt ein Tagebuch den Bereich, stehen seine bisherigen IDs in `former`. Seine Einträge bekommen die ID `<neues Tagebuch>~<alte ID, nach dem letzten ~>`. Trifft später noch ein Eintrag für eine der früheren IDs ein, weil ein Gerät kein Netz hatte, zieht ihn der Client genauso um und löscht den alten.
+
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge und früheren Einträge, bei einem Tagebuch dessen Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.

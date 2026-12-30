@@ -16,7 +16,9 @@ enum Kind {
   member('m'),
   recipe('r'),
   meal('c'),
-  past('p');
+  past('p'),
+  diary('d'),
+  diaryEntry('t');
 
   const Kind(this.prefix);
   final String prefix;
@@ -35,16 +37,19 @@ enum Kind {
         recipe => Recipe.fromJson(j),
         meal => Meal.fromJson(j),
         past => PastItem.fromJson(j),
+        diary => Diary.fromJson(j),
+        diaryEntry => DiaryEntry.fromJson(j),
       };
 }
 
 final _rnd = Random.secure();
 
-/// Wer eine Liste sieht, vom weitesten zum engsten Kreis.
+/// Wer eine Liste oder ein Tagebuch sieht, vom weitesten zum engsten Kreis.
 ///
 /// Es steht in der ID der Liste, nicht in einem Feld: So ist es bei jedem
 /// Eintrag für sich allein klar, auch wenn seine Liste noch fehlt, und eine
-/// Liste kann nicht zugleich in zwei Bereichen sein. [newId] enthält nie einen
+/// Liste kann nicht zugleich in zwei Bereichen sein. Für Tagebücher gilt
+/// dasselbe. [newId] enthält nie einen
 /// Bindestrich. Die Namen und [prefix] stehen auch im Speicher und im
 /// Protokoll, nicht mehr ändern.
 enum Audience {
@@ -59,6 +64,15 @@ enum Audience {
   const Audience(this.prefix);
   final String prefix;
 
+  /// Arten, die es auch außerhalb des gemeinsamen Teils gibt.
+  static const privateKinds = [
+    Kind.list,
+    Kind.item,
+    Kind.past,
+    Kind.diary,
+    Kind.diaryEntry,
+  ];
+
   static Audience of(String listId) =>
       const [parents, personal]
           .where((a) => listId.startsWith(a.prefix))
@@ -66,7 +80,7 @@ enum Audience {
       family;
 }
 
-/// ID für eine neue Liste.
+/// ID für eine neue Liste oder ein neues Tagebuch.
 String newListId(Audience audience) => '${audience.prefix}${newId()}';
 
 /// Neue zufällige ID (16 Zeichen, 80 Bit).
@@ -87,8 +101,8 @@ sealed class Entity {
 
   Kind get kind;
 
-  /// Wer den Eintrag sieht: die Familie, außer er gehört zu einer Liste mit
-  /// engerem Kreis.
+  /// Wer den Eintrag sieht: die Familie, außer er gehört zu einer Liste oder
+  /// einem Tagebuch mit engerem Kreis.
   Audience get audience => Audience.family;
   Map<String, dynamic> toJson();
 }
@@ -823,6 +837,187 @@ class PastItem extends Entity {
       );
 }
 
+/// Was sich in ein Feld eines Tagebuchs eintragen lässt. Die Namen stehen in
+/// den Daten, nicht ändern.
+enum FieldType {
+  text('Text'),
+  number('Zahl'),
+  yesNo('Ja/Nein'),
+  choice('Auswahl');
+
+  const FieldType(this.label);
+  final String label;
+}
+
+/// Zusätzliches Feld eines Tagebuchs, z. B. „Stärke“.
+class DiaryField {
+  const DiaryField({
+    required this.id,
+    required this.name,
+    this.type = FieldType.text,
+    this.options = const [],
+  });
+
+  final String id;
+  final String name;
+  final FieldType type;
+
+  /// Nur [FieldType.choice]. Einträge speichern den Text, nicht den Platz:
+  /// Wird die Auswahl geändert, bleibt Altes lesbar.
+  final List<String> options;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'type': type.name,
+        if (options.isNotEmpty) 'options': options,
+      };
+
+  factory DiaryField.fromJson(Map<String, dynamic> j) => DiaryField(
+        id: j['id'] as String,
+        name: j['name'] as String,
+        type: FieldType.values.asNameMap()[j['type']] ?? FieldType.text,
+        options: (j['options'] as List?)?.cast<String>().toList() ?? const [],
+      );
+}
+
+/// Tagebuch einer Person, z. B. „Bauchschmerzen“.
+class Diary extends Entity {
+  const Diary({
+    required super.id,
+    required super.sort,
+    required this.personId,
+    required this.name,
+    this.icon = defaultIcon,
+    this.fields = const [],
+    this.former = const [],
+  });
+
+  static const defaultIcon = 'diary';
+
+  /// [Person], um die es geht.
+  final String personId;
+  final String name;
+  final String icon;
+  final List<DiaryField> fields;
+
+  /// Frühere IDs aus der Zeit, als es andere sahen. Einträge, die ein Gerät
+  /// ohne Netz noch dort geschrieben hat, finden so hierher, siehe
+  /// [AppData.adoptLateEntries].
+  final List<String> former;
+
+  /// Wie bei [PlannerList.audience]. Ändern mit [AppData.setDiaryAudience].
+  @override
+  Audience get audience => Audience.of(id);
+
+  @override
+  Kind get kind => Kind.diary;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'person': personId,
+        'name': name,
+        'icon': icon,
+        if (fields.isNotEmpty) 'fields': [for (final f in fields) f.toJson()],
+        if (former.isNotEmpty) 'former': former,
+      };
+
+  factory Diary.fromJson(Map<String, dynamic> j) => Diary(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        personId: j['person'] as String,
+        name: j['name'] as String,
+        icon: j['icon'] as String? ?? defaultIcon,
+        fields: [
+          for (final f in j['fields'] as List? ?? const [])
+            DiaryField.fromJson(f as Map<String, dynamic>),
+        ],
+        former: (j['former'] as List?)?.cast<String>().toList() ?? const [],
+      );
+}
+
+class DiaryEntry extends Entity {
+  const DiaryEntry({
+    required super.id,
+    required super.sort,
+    required this.diaryId,
+    required this.at,
+    this.hasTime = false,
+    this.note = '',
+    this.values = const {},
+  });
+
+  final String diaryId;
+
+  /// Tag und, mit [hasTime], Uhrzeit (siehe wall_time.dart).
+  final DateTime at;
+  final bool hasTime;
+  final String note;
+
+  /// Werte der Felder nach deren ID, je nach [FieldType] Text, Zahl oder
+  /// Wahrheitswert. Werte gelöschter Felder bleiben stehen.
+  final Map<String, Object> values;
+
+  /// Kopie für ein umgezogenes Tagebuch. Die ID ergibt sich aus beiden: So
+  /// legen zwei Geräte dieselbe an, und eine Änderung, die ohne Netz noch am
+  /// alten Eintrag geschah, trifft auch die Kopie.
+  DiaryEntry movedTo(String diaryId) => DiaryEntry(
+      id: '$diaryId~${id.split('~').last}',
+      sort: sort,
+      diaryId: diaryId,
+      at: at,
+      hasTime: hasTime,
+      note: note,
+      values: values);
+
+  /// Ganze Zahlen immer als `int`: Sonst schreibt Android „3.0“ und der
+  /// Browser „3“, und der Abgleich hielte das für verschieden.
+  static Object? _value(Object? v) => switch (v) {
+        double() when v.isFinite && v == v.truncateToDouble() => v.toInt(),
+        num() || bool() || String() => v,
+        _ => null,
+      };
+
+  @override
+  Audience get audience => Audience.of(diaryId);
+
+  @override
+  Kind get kind => Kind.diaryEntry;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'diary': diaryId,
+        'at': hasTime ? formatWall(at) : formatDay(at),
+        if (note.isNotEmpty) 'note': note,
+        if (values.isNotEmpty)
+          'values': {
+            for (final MapEntry(:key, :value) in values.entries)
+              key: _value(value),
+          },
+      };
+
+  factory DiaryEntry.fromJson(Map<String, dynamic> j) {
+    final at = j['at'] as String;
+    return DiaryEntry(
+      id: j['id'] as String,
+      sort: _sortOf(j),
+      diaryId: j['diary'] as String,
+      at: parseWall(at),
+      hasTime: at.contains('T'),
+      note: j['note'] as String? ?? '',
+      values: {
+        for (final MapEntry(:key, :value)
+            in (j['values'] as Map<String, dynamic>? ?? const {}).entries)
+          key: ?_value(value),
+      },
+    );
+  }
+}
+
 /// Alle Daten der App.
 class AppData {
   AppData();
@@ -885,14 +1080,15 @@ class AppData {
 
   List<Member> get parents => members.where((m) => m.isParent).toList();
 
-  /// Alle, denen sich Termine, Listen und Notizen zuordnen lassen: Eltern,
-  /// Kinder und jedes weitere Konto, das zu keinem Kind gehört. Entfernte
-  /// Konten nur, solange sie noch Listen oder Notizen haben: Die wären sonst
+  /// Alle, denen sich Termine, Listen, Notizen und Tagebücher zuordnen lassen:
+  /// Eltern, Kinder und jedes weitere Konto, das zu keinem Kind gehört.
+  /// Entfernte Konten nur, solange sie davon noch etwas haben: Es wäre sonst
   /// nirgends mehr zu finden.
   List<Person> get people {
     final owners = {
       for (final l in lists) l.personId,
       for (final n in notes) n.personId,
+      for (final d in diaries) d.personId,
     };
     final others =
         members.where((m) => !m.isParent && child(m.childId) == null).toList();
@@ -955,6 +1151,33 @@ class AppData {
 
   List<Note> notesOf(String personId) =>
       notes.where((n) => person(n.personId)?.id == personId).toList();
+
+  List<Diary> get diaries => _sorted(Kind.diary);
+  Diary? diary(String? id) => table(Kind.diary)[id] as Diary?;
+
+  List<Diary> diariesOf(String personId) =>
+      diaries.where((d) => person(d.personId)?.id == personId).toList();
+
+  /// Letzter Eintrag, der nicht in der Zukunft liegt.
+  DiaryEntry? lastDiaryEntry(String diaryId, DateTime now) =>
+      diaryEntriesOf(diaryId).where((e) => !e.at.isAfter(now)).firstOrNull;
+
+  /// Tagebücher von Personen, die es nicht mehr gibt: Wer ein Kind löscht,
+  /// kennt die persönlichen Tagebücher der anderen nicht.
+  List<Diary> get orphanDiaries =>
+      diaries.where((d) => person(d.personId) == null).toList();
+
+  /// Einträge eines Tagebuchs, der neueste zuerst.
+  List<DiaryEntry> diaryEntriesOf(String diaryId) =>
+      table(Kind.diaryEntry)
+          .values
+          .cast<DiaryEntry>()
+          .where((e) => e.diaryId == diaryId)
+          .toList()
+        ..sort((a, b) {
+          final c = b.at.compareTo(a.at);
+          return c != 0 ? c : b.sort.compareTo(a.sort);
+        });
 
   /// Hakt den Eintrag [id] am Tag von [at] ab bzw. wieder auf.
   ///
@@ -1097,6 +1320,49 @@ class AppData {
     return id;
   }
 
+  /// Ändert, wer das Tagebuch [old] sieht, wie [setAudience].
+  String setDiaryAudience(Diary old, Audience audience) {
+    if (old.audience == audience) return old.id;
+    final id = newListId(audience);
+    put(Diary(
+        id: id,
+        sort: old.sort,
+        personId: old.personId,
+        name: old.name,
+        icon: old.icon,
+        fields: old.fields,
+        former: [...old.former, old.id]));
+    for (final e in diaryEntriesOf(old.id)) {
+      put(e.movedTo(id));
+    }
+    delete(old);
+    return id;
+  }
+
+  Iterable<(DiaryEntry, Diary)> get _lateEntries {
+    final now = {
+      for (final d in diaries)
+        for (final id in d.former) id: d,
+    };
+    if (now.isEmpty) return const [];
+    return [
+      for (final e in table(Kind.diaryEntry).values.cast<DiaryEntry>())
+        if (now[e.diaryId] case final d? when diary(e.diaryId) == null) (e, d),
+    ];
+  }
+
+  /// Gibt es Einträge in einem Tagebuch, das inzwischen andere sehen und
+  /// deshalb umgezogen ist?
+  bool get hasLateEntries => _lateEntries.isNotEmpty;
+
+  /// Holt sie in das Tagebuch, wie es jetzt heißt.
+  void adoptLateEntries() {
+    for (final (e, d) in _lateEntries) {
+      put(e.movedTo(d.id));
+      table(Kind.diaryEntry).remove(e.id);
+    }
+  }
+
   /// Löscht [e] samt allem, was nur dazu gehört.
   void delete(Entity e) {
     switch (e) {
@@ -1112,6 +1378,7 @@ class AppData {
         }
         table(Kind.note)
             .removeWhere((_, n) => ids.contains((n as Note).personId));
+        diaries.where((d) => ids.contains(d.personId)).forEach(delete);
         List<String> without(List<String> all) =>
             all.where((id) => !ids.contains(id)).toList();
         for (final ev in events) {
@@ -1129,6 +1396,9 @@ class AppData {
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+      case Diary():
+        table(Kind.diaryEntry)
+            .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
       case ListItem():
         _remember(e);
       case ListCategory() ||
@@ -1137,7 +1407,8 @@ class AppData {
             Member() ||
             Recipe() ||
             Meal() ||
-            PastItem():
+            PastItem() ||
+            DiaryEntry():
         break;
     }
     table(e.kind).remove(e.id);

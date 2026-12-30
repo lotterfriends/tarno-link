@@ -52,6 +52,29 @@ AppData fullData() => AppData()
       repeat: Repeat.weekly,
       repeatUntil: parseWall('2027-06-30'),
       skip: const ['2027-01-12']))
+  ..put(const Diary(
+      id: 'd',
+      sort: 11,
+      personId: 'k',
+      name: 'Bauchschmerzen',
+      icon: 'pain',
+      fields: [
+        DiaryField(id: 'f1', name: 'Ort'),
+        DiaryField(
+            id: 'f2',
+            name: 'Stärke',
+            type: FieldType.choice,
+            options: ['leicht', 'stark']),
+      ],
+      former: ['e-d0']))
+  ..put(DiaryEntry(
+      id: 't',
+      sort: 12,
+      diaryId: 'd',
+      at: parseWall('2027-01-05T09:30'),
+      hasTime: true,
+      note: 'nach dem Essen',
+      values: const {'f1': 'links', 'f2': 'stark', 'f3': 38.5, 'f4': false}))
   ..put(const Note(id: 'n', sort: 6, personId: 'k', title: 'Größe', text: '116'))
   ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'))
   ..put(const Member(
@@ -121,7 +144,7 @@ void main() {
     final records = recordsOf(fullData());
     expect(records.keys, {
       'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'c:p', //
-      'p:l:frische milch',
+      'p:l:frische milch', 'd:d', 't:t',
     });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));

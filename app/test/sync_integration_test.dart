@@ -488,6 +488,27 @@ void main() {
     await waitFor(() => b.state.data.list(id) != null, 'Bernd sieht sie');
     await waitFor(() => kid.state.data.lists.isEmpty, 'beim Kind weg');
 
+    // Für Tagebücher gilt dasselbe.
+    await a.state.update((d) => d
+      ..put(const Diary(id: 'd', sort: 1, personId: 'x', name: 'Bauch'))
+      ..put(DiaryEntry(
+          id: 't', sort: 1, diaryId: 'd', at: DateTime.utc(2027), note: 'Tee')));
+    await waitFor(() => kid.state.data.diaryEntriesOf('d').length == 1,
+        'Kind sieht das Tagebuch');
+    late String diaryId;
+    await a.state.update((d) =>
+        diaryId = d.setDiaryAudience(d.diary('d')!, Audience.parents));
+    await waitFor(() => b.state.data.diaryEntriesOf(diaryId).length == 1,
+        'Bernd sieht das Tagebuch');
+    await waitFor(() => kid.state.data.diaries.isEmpty, 'beim Kind weg');
+    // Was das Kind ohne Netz noch hineinschrieb, geht nicht verloren.
+    await kid.state.put(DiaryEntry(
+        id: 't2', sort: 2, diaryId: 'd', at: DateTime.utc(2027), note: 'Zwieback'));
+    await waitFor(() => b.state.data.diaryEntriesOf(diaryId).length == 2,
+        'später Eintrag');
+    await waitFor(() => kid.state.data.table(Kind.diaryEntry).isEmpty,
+        'beim Kind weg');
+
     // Eltern bekommen Benachrichtigungen, das Kind nichts.
     final gift = ListItem(id: newId(), sort: 2, listId: id, text: 'Halskette');
     await a.state.put(gift);
@@ -501,11 +522,13 @@ void main() {
     expect(kid.state.parents.sync.enabled, isFalse);
     expect(await kid.stored(), isNot(contains('Halskette')));
     expect(await kid.stored(), isNot(contains(id)));
+    expect(await kid.stored(), isNot(contains(diaryId)));
 
     // Wird Bernd zum Kinderkonto, verschwinden sie sofort von seinem Gerät.
     final berndId = b.state.sync.account!.id;
     await a.state.accounts.setRole(berndId, Role.child);
     await waitFor(() => b.state.data.list(id) == null, 'bei Bernd weg');
+    expect(b.state.data.diaries, isEmpty);
     await waitFor(() => !b.state.parents.sync.enabled, 'Abgleich aus');
     expect(b.state.sync.account!.role, Role.child);
     expect(b.state.data.list('m'), isNotNull);
@@ -532,6 +555,8 @@ void main() {
       final d = await b.repo.load();
       d.put(const ListItem(id: 'x', sort: 1, listId: 'm', text: 'Milch'));
       d.setAudience(d.list('m')!, Audience.parents);
+      d.put(Diary(
+          id: newListId(Audience.parents), sort: 1, personId: 'x', name: 'Neu'));
       await b.repo.saveAll(d);
     });
     await c.state.accounts.setRole(berndId, Role.child);
@@ -546,6 +571,8 @@ void main() {
         'Bernd ist Kind');
     expect(again.data.lists.single.audience, Audience.personal);
     expect(again.data.items.single.text, 'Milch');
+    expect(again.data.diaries.single.name, 'Neu');
+    expect(again.data.diaries.single.audience, Audience.personal);
     expect(again.sync.notice, contains('Kinderkonto'));
     expect(await b.stored(), isNot(contains('Halskette')));
 

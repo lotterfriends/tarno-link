@@ -651,4 +651,66 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Tagebuch mit eigenen Feldern anlegen und Eintrag schreiben',
+      (tester) async {
+    init();
+    await state.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Familie').last);
+    await tap(find.text('Mia'));
+    await tap(find.byTooltip('Tagebuch anlegen'));
+    // Ohne Konto sieht es ohnehin niemand sonst.
+    expect(find.text('Wer sieht das Tagebuch?'), findsNothing);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Name'), 'Bauchschmerzen');
+    await tap(find.text('Feld hinzufügen'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Name des Felds'), 'Stärke');
+    await tap(find.text('Auswahl'));
+    await tap(find.text('Speichern'));
+    expect(find.text('Mindestens zwei, mit Komma getrennt'), findsOneWidget);
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Zur Auswahl'), 'leicht, stark');
+    await tap(find.text('Speichern'));
+    expect(state.data.diaries.single.fields.single.options,
+        ['leicht', 'stark']);
+    expect(find.text('Noch keine Einträge'), findsOneWidget);
+
+    await tap(find.byTooltip('Neuer Eintrag in Bauchschmerzen'));
+    await tap(find.text('stark'));
+    await tap(find.text('Speichern'));
+    final entry = state.data.diaryEntriesOf(state.data.diaries.single.id).single;
+    expect(entry.values.values, ['stark']);
+    expect(entry.hasTime, isTrue);
+    expect(find.text('Letzter Eintrag gerade eben'), findsOneWidget);
+    await tap(find.text('Bauchschmerzen'));
+    expect(find.textContaining('Stärke: stark', findRichText: true),
+        findsOneWidget);
+    await state.put(DiaryEntry(
+        id: 'alt',
+        sort: 1,
+        diaryId: state.data.diaries.single.id,
+        at: addDays(today(), -30)));
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Als PDF exportieren'));
+    expect(find.text('2 Einträge'), findsOneWidget);
+    await tap(find.text('Letzte 30 Tage'));
+    expect(find.text('1 Eintrag'), findsOneWidget);
+    await tap(find.text('Abbrechen'));
+    // Übersteht einen Neustart.
+    expect((await Repository().load()).diaries, hasLength(1));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Bauchschmerzen: gerade eben'), findsOneWidget);
+  });
 }

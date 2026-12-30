@@ -230,8 +230,8 @@ class _AccountFormState extends State<AccountForm> {
   Future<bool> _confirmDiscard() async =>
       mounted &&
       await confirm(context,
-          title: 'Listen entfernen?',
-          text: 'Auf diesem Gerät liegen Listen, die das andere Konto nicht '
+          title: 'Listen und Tagebücher entfernen?',
+          text: 'Auf diesem Gerät liegen Listen oder Tagebücher, die das andere Konto nicht '
               'sehen darf. Wenn du fortfährst, werden sie hier entfernt. Was '
               'nur auf diesem Gerät ist oder zu einem gelöschten Konto '
               'gehört, ist dann verloren. Sind es deine, mach sie vorher in '
