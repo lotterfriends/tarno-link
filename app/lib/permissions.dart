@@ -14,6 +14,9 @@ enum Permission {
   /// Listen und Tagebücher nur für Eltern sehen und anlegen.
   parentLists,
 
+  /// Module wie „Kochen“ für die ganze Familie ein- und ausschalten.
+  manageModules,
+
   /// Listen per Link freigeben und Freigaben zurückziehen.
   shareLists,
 }

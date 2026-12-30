@@ -110,6 +110,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 | `f` | Lieblingsrezept der Familie | nur `id` (dieselbe wie beim Rezept) und `sort`. Eigener Datensatz, damit ein Herz keine gleichzeitige Änderung am Rezept überschreibt |
 | `a` | Tag einer Liste | `list`, `name` (höchstens 40 Zeichen), `icon?` (wie bei `g`). `id` ist `<Liste>:<Name>`, der Name klein geschrieben. Eigener Datensatz, damit gleichzeitig angelegte Tags erhalten bleiben |
+| `o` | Schalter eines Moduls | `on` (Wahrheitswert). `id` ist der Name des Moduls, bisher nur `cooking` („Kochen“). Fehlt der Datensatz, ist das Modul an. Ist es aus, zeigt der Client dessen Einträge (`r`, `c`, `f`) nirgends an und findet sie nicht in der Suche, gleicht sie aber weiter ab |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

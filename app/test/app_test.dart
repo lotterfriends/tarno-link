@@ -1536,6 +1536,49 @@ void main() {
         scrollable: find.byType(Scrollable).last);
   });
 
+  testWidgets('Kochen als Modul aus- und wieder einschalten', (tester) async {
+    init();
+    await state.put(
+        const Recipe(id: 'r', sort: 1, name: 'Pfannkuchen', servings: 4));
+    await start(tester);
+    Future<void> toggle() async {
+      await tester.tap(find.text('Einstellungen').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Kochen'));
+      await tester.pumpAndSettle();
+    }
+
+    final tab = find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Kochen'));
+    await toggle();
+    expect(tab, findsNothing);
+    // Der Reiter „Einstellungen“ bleibt offen, die Reiter danach stimmen.
+    expect(find.text('Module'), findsOneWidget);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, 'Familie'), findsOneWidget);
+    // Übersteht einen Neustart, mit den Daten.
+    final saved = await Repository().load();
+    expect(saved.isOn(AppModule.cooking), isFalse);
+    expect(saved.recipes.single.name, 'Pfannkuchen');
+
+    await toggle();
+    await tester.tap(tab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pfannkuchen'));
+    await tester.pumpAndSettle();
+    // Ein anderes Gerät schaltet aus, während das Rezept offen ist.
+    await state.put(ModuleSwitch(AppModule.cooking, sort: 1, on: false));
+    await tester.pumpAndSettle();
+    expect(find.text('Pfannkuchen'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(tab, findsNothing);
+    expect(find.byTooltip('Neuer Termin'), findsOneWidget);
+  });
+
   testWidgets('Große Schrift läuft auf schmalen Bildschirmen nicht über',
       (tester) async {
     init();
