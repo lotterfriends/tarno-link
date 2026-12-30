@@ -33,9 +33,12 @@ class _ChoreEditorState extends State<ChoreEditor> {
       TextEditingController(text: '${_old?.points ?? Chore.defaultPoints}');
   late final _note = TextEditingController(text: _old?.note);
 
-  /// Mal, das beim Öffnen anstand.
-  late final int _turn;
   late DateTime _due;
+
+  /// Gilt [_due]? Sonst bleibt, was ohnehin ansteht, bei einer erledigten
+  /// einmaligen Aufgabe also nichts.
+  late bool _planned = _old == null;
+  late final bool _finished;
   late ItemRepeat? _repeat =
       _old == null ? ItemRepeat(RepeatUnit.week).startingAt(_due) : _old.repeat;
   late bool _fromDone = _old?.fromDone ?? false;
@@ -51,8 +54,9 @@ class _ChoreEditorState extends State<ChoreEditor> {
     super.initState();
     final data = context.read<AppState>().data;
     final old = _old;
-    _turn = old == null ? 0 : data.nextChoreNumber(old);
-    _due = old == null ? today() : data.openChore(old.id)?.due ?? today();
+    final open = data.openChore(old?.id ?? '');
+    _finished = old != null && open == null;
+    _due = open?.due ?? today();
     _people = {
       if (old != null)
         for (final p in data.choreAssignees(old)) p.id,
@@ -73,8 +77,9 @@ class _ChoreEditorState extends State<ChoreEditor> {
 
   Future<void> _pickDue() async {
     final d = await pickDay(context, _due);
-    if (d == null || d == _due) return;
+    if (d == null) return;
     setState(() {
+      _planned = true;
       _due = d;
       _repeat = _repeat?.startingAt(d);
     });
@@ -86,6 +91,7 @@ class _ChoreEditorState extends State<ChoreEditor> {
     setState(() {
       final first = r.firstFrom(_due);
       _repeat = r.startingAt(first, before: _repeat);
+      if (first != _due || _finished) _planned = true;
       _due = first;
       if (!_fromDoneSet) _fromDone = r.unit == RepeatUnit.day;
     });
@@ -101,18 +107,28 @@ class _ChoreEditorState extends State<ChoreEditor> {
           : null;
     });
     if (_titleError != null || _pointsError != null) return false;
-    await context.read<AppState>().put(Chore(
-          id: _old?.id ?? newId(),
-          sort: _old?.sort ?? newSort(),
-          title: title,
-          points: points!,
-          due: _due,
-          turn: _turn,
-          repeat: _repeat,
-          fromDone: _canCountFromDone && _fromDone,
-          personIds: _people.toList(),
-          note: _note.text.trim(),
-        ));
+    final chore = Chore(
+      id: _old?.id ?? newId(),
+      sort: _old?.sort ?? newSort(),
+      title: title,
+      points: points!,
+      due: _due,
+      repeat: _repeat,
+      fromDone: _canCountFromDone && _fromDone,
+      personIds: _people.toList(),
+      note: _note.text.trim(),
+    );
+    await context.read<AppState>().update((d) {
+      // Seit dem Öffnen kann jemand sie erledigt haben.
+      final now = d.chore(chore.id);
+      final open = d.openChore(chore.id);
+      final number = now == null ? 0 : d.nextChoreNumber(now);
+      d.put(_planned || now == null
+          ? chore.at(number, _due)
+          : open == null
+              ? chore.at(now.turn, now.due)
+              : chore.at(number, open.due));
+    });
     return true;
   }
 
@@ -156,9 +172,9 @@ class _ChoreEditorState extends State<ChoreEditor> {
               errorText: _pointsError),
         ),
         PickerField(
-          label: 'Nächstes Mal fällig',
+          label: _finished ? 'Erneut fällig' : 'Nächstes Mal fällig',
           icon: Icons.event_outlined,
-          value: formatDayName(_due),
+          value: _finished && !_planned ? null : formatDayName(_due),
           onTap: _pickDue,
         ),
         Builder(
@@ -182,6 +198,8 @@ class _ChoreEditorState extends State<ChoreEditor> {
             value: _fromDone,
             onChanged: (v) => setState(() {
               _fromDone = v;
+              // Der feste Takt beginnt mit dem Termin, der hier steht.
+              if (!v) _repeat = _repeat?.startingAt(_due, before: _repeat);
               _fromDoneSet = true;
             }),
           ),

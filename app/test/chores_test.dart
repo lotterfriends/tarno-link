@@ -121,6 +121,30 @@ void main() {
         (1, '2027-01-09', 20));
   });
 
+  test('Zurücknehmen nach einer Änderung stellt die Fälligkeit wieder her', () {
+    final five = ItemRepeat(RepeatUnit.day, every: 5);
+    final d = family([chore('2027-01-04', repeat: five)]);
+    d.finishChore('c', 0, 'mia', at: noon('2027-01-04'));
+    d.put(chore('2027-01-09', repeat: five, turn: 1, points: 20));
+    d.reopenChore('c', 0);
+    final open = d.openChore('c')!;
+    expect((open.number, formatDay(open.due), open.points),
+        (0, '2027-01-04', 20));
+  });
+
+  test('Dieselbe Aufgabe bringt nicht mehrmals am Tag Punkte', () {
+    final d = family([
+      chore('2027-01-04', repeat: ItemRepeat(RepeatUnit.day, every: 5)),
+    ]);
+    d.finishChore('c', 0, 'mia', at: noon('2027-01-04'));
+    expect(d.finishChore('c', 1, 'mia', at: noon('2027-01-04')), isFalse);
+    expect(d.finishChore('c', 1, 'mia', at: noon('2027-01-07')), isTrue);
+    expect(d.choreScore('mia')!.points, 20);
+    // In der Übersicht steht sie nur einmal.
+    final all = allEntries(d, day('2027-01-07'));
+    expect((all.upcoming.length, all.past.length), (1, 0));
+  });
+
   test('Pool: übernehmen, zurücklegen, nur einmal zu haben', () {
     final d = family([chore('2027-01-04')]);
     expect(d.openChore('c')!.isFree(d), isTrue);
@@ -133,6 +157,9 @@ void main() {
     // Nach dem Zurücknehmen gehört sie wieder dem, der sie übernommen hatte.
     d.claimChore('c', 0, 'mia');
     d.finishChore('c', 0, 'mia', at: noon('2027-01-04'));
+    // Wer davon nichts wusste und sie übernimmt, macht es nicht ungeschehen.
+    d.put(ChoreClaim(sort: 2, choreId: 'c', number: 0, personId: 'mia'));
+    expect(d.choreScore('mia')!.points, 10);
     expect(d.finishedChores.single.id, 'c');
     d.reopenChore('c', 0);
     expect(d.openChore('c')!.people(d).single.id, 'mia');
@@ -183,8 +210,14 @@ void main() {
       const ChoreLevels(
           sort: 1, levels: [ChoreLevel('Neu', 0), ChoreLevel('Alt', 5)]),
     ])
-      ..finishChore('c', 3, 'mia', at: noon('2027-01-04'));
-    for (final kind in [Kind.chore, Kind.choreTurn, Kind.choreLevels]) {
+      ..finishChore('c', 3, 'mia', at: noon('2027-01-04'))
+      ..put(ChoreClaim(sort: 1, choreId: 'c', number: 4, personId: 'mia'));
+    for (final kind in [
+      Kind.chore,
+      Kind.choreTurn,
+      Kind.choreClaim,
+      Kind.choreLevels,
+    ]) {
       final e = d.table(kind).values.single;
       final back = kind.fromJson(e.toJson());
       expect(back.toJson(), e.toJson());
@@ -256,6 +289,48 @@ void main() {
       await tap(find.text('Haushalt').last);
       await tap(find.text('Punkte'));
       expect(find.text('Level 2: Helferlein · 50 Punkte'), findsOneWidget);
+    });
+
+    testWidgets('Erledigte einmalige Aufgabe berichtigen plant sie nicht neu',
+        (tester) async {
+      init();
+      await state.put(const Child(id: 'mia', sort: 1, name: 'Mia'));
+      await state.put(chore(formatDay(today())));
+      await state.update(
+          (d) => d.finishChore('c', 0, 'mia', at: DateTime.now()));
+      await start(tester);
+      await tester.tap(find.text('Haushalt').last);
+      await tester.pumpAndSettle();
+      Future<void> edit(String title) async {
+        await tester.tap(find.text('Saugen'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'Notiz'), title);
+        await tester.tap(find.text('Speichern'));
+        await tester.pumpAndSettle();
+      }
+
+      await edit('Mit Ecken');
+      expect(state.data.chore('c')!.note, 'Mit Ecken');
+      expect(state.data.openChores, isEmpty);
+    });
+
+    testWidgets('Wird sie beim Bearbeiten erledigt, bleibt das nächste Mal',
+        (tester) async {
+      init();
+      await state.put(const Child(id: 'mia', sort: 1, name: 'Mia'));
+      await state.put(chore(formatDay(today()),
+          repeat: ItemRepeat(RepeatUnit.day, every: 5)));
+      await start(tester);
+      await tester.tap(find.text('Saugen'));
+      await tester.pumpAndSettle();
+      await state.update(
+          (d) => d.finishChore('c', 0, 'mia', at: DateTime.now()));
+      await tester.enterText(find.widgetWithText(TextField, 'Punkte'), '20');
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+      final open = state.data.openChores.single;
+      expect((open.number, open.due, open.points),
+          (1, addDays(today(), 5), 20));
     });
 
     testWidgets('Level ändern', (tester) async {

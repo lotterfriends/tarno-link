@@ -41,6 +41,14 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
     {bool ask = false}) async {
   final state = context.read<AppState>();
   final messenger = ScaffoldMessenger.of(context);
+  if (!state.data.canFinish(entry, today())) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(
+          content: Text('Das ist heute schon erledigt. Das nächste Mal lässt '
+              'sich ab morgen abhaken.')));
+    return;
+  }
   final people = entry.people(state.data);
   final choices = ask || people.isEmpty ? state.data.people : people;
   final me = _me(state);
@@ -81,6 +89,18 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
 bool canReopen(AppState state, String? doneBy) =>
     state.can(Permission.manageChores) ||
     doneBy != null && state.data.person(doneBy)?.id == _me(state)?.id;
+
+/// Nimmt nach einer Rückfrage zurück, dass [t] erledigt ist.
+Future<void> confirmReopen(BuildContext context, ChoreTurn t) async {
+  final state = context.read<AppState>();
+  if (await confirm(context,
+      title: 'Zurücknehmen?',
+      text: '„${t.title}“ vom ${formatDateShort(t.due)} gilt dann als nicht '
+          'erledigt, und ${formatPoints(t.points)} fallen weg.',
+      action: 'Zurücknehmen')) {
+    await state.update((d) => d.reopenChore(t.choreId, t.number));
+  }
+}
 
 enum _Action { finishAs, release, edit }
 
@@ -127,8 +147,6 @@ class ChoreTile extends StatelessWidget {
     final overdue = entry.overdueOn(today());
     final muted =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    void reopen() => state
-        .update((d) => d.reopenChore(chore.id, entry.number));
     return Padding(
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
@@ -152,7 +170,9 @@ class ChoreTile extends StatelessWidget {
                   DoneCheckbox(
                     label: '${entry.title} erledigt',
                     value: entry.done,
-                    onChanged: (v) => v ? _finish(context, entry) : reopen(),
+                    onChanged: (v) => v
+                        ? _finish(context, entry)
+                        : confirmReopen(context, entry.turn!),
                   ),
                 Expanded(
                   child: Padding(

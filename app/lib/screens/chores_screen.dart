@@ -283,7 +283,7 @@ class _ChoresScreenState extends State<ChoresScreen> {
   Widget _done(AppState state, ChoreTurn t) {
     final person = state.data.person(t.doneBy);
     final when = formatDue(
-        toWall(DateTime.fromMillisecondsSinceEpoch(t.doneAt!)), true);
+        toWall(DateTime.fromMillisecondsSinceEpoch(t.doneAt)), true);
     return Card(
       child: ListTile(
         leading: person == null
@@ -300,16 +300,7 @@ class _ChoresScreenState extends State<ChoresScreen> {
             : IconButton(
                 tooltip: 'Zurücknehmen',
                 icon: const Icon(Icons.undo),
-                onPressed: () async {
-                  if (!await confirm(context,
-                      title: 'Zurücknehmen?',
-                      text: '„${t.title}“ gilt dann als nicht erledigt, und '
-                          '${formatPoints(t.points)} fallen weg.',
-                      action: 'Zurücknehmen')) {
-                    return;
-                  }
-                  await state.update((d) => d.reopenChore(t.choreId, t.number));
-                },
+                onPressed: () => confirmReopen(context, t),
               ),
       ),
     );

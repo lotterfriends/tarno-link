@@ -27,6 +27,7 @@ enum Kind {
   chore('h'),
   choreTurn('z'),
   choreLevels('w'),
+  choreClaim('q'),
 
   /// Notiz, die nicht die ganze Familie sieht. Eine eigene Art, weil App-
   /// Versionen vor 0.37.0 [note] nur im gemeinsamen Teil kennen: Sie würden
@@ -60,6 +61,7 @@ enum Kind {
         chore => Chore.fromJson(j),
         choreTurn => ChoreTurn.fromJson(j),
         choreLevels => ChoreLevels.fromJson(j),
+        choreClaim => ChoreClaim.fromJson(j),
       };
 }
 
@@ -902,7 +904,7 @@ class ModuleSwitch extends Entity {
 /// Aufgabe im Haushalt, z. B. „Haus EG saugen“.
 ///
 /// Erledigen und Übernehmen ändern sie nicht, das steht je Mal in einem
-/// [ChoreTurn]: So überschreibt beides keine gleichzeitige Änderung an der
+/// [ChoreTurn] bzw. [ChoreClaim]: So überschreibt beides keine gleichzeitige Änderung an der
 /// Aufgabe. Was gerade ansteht, sagt `Chores.openChores` in chores.dart.
 class Chore extends Entity {
   const Chore({
@@ -940,6 +942,18 @@ class Chore extends Entity {
   /// Fest zugeordnete [Person]en; leer = im Pool, jeder kann sie übernehmen.
   final List<String> personIds;
   final String note;
+
+  Chore at(int turn, DateTime due) => Chore(
+      id: id,
+      sort: sort,
+      title: title,
+      points: points,
+      due: due,
+      turn: turn,
+      repeat: repeat,
+      fromDone: fromDone,
+      personIds: personIds,
+      note: note);
 
   /// Nächste Fälligkeit, wenn das am Tag [due] fällige Mal am Tag [doneOn]
   /// erledigt wird. Immer nach [doneOn]: Dieselbe Aufgabe steht nicht zweimal
@@ -983,7 +997,7 @@ class Chore extends Entity {
       );
 }
 
-/// Das [number]-te Mal einer [Chore]: übernommen, erledigt oder beides.
+/// Das [number]-te Mal einer [Chore], erledigt.
 ///
 /// Die ID ergibt sich aus beidem. Erledigen zwei Geräte ohne Netz dasselbe
 /// Mal, zählt es so nur einmal. Die Punkte bleiben auch dann, wenn die Aufgabe
@@ -996,9 +1010,8 @@ class ChoreTurn extends Entity {
     required this.title,
     required this.points,
     required this.due,
-    this.claimedBy,
+    required this.doneAt,
     this.doneBy,
-    this.doneAt,
     this.next,
   }) : super(id: idOf(choreId, number));
 
@@ -1010,29 +1023,14 @@ class ChoreTurn extends Entity {
   final int points;
   final DateTime due;
 
-  /// Wer sie aus dem Pool übernommen hat.
-  final String? claimedBy;
+  /// In ms seit 1970.
+  final int doneAt;
 
   /// Wer die Punkte bekommt; `null` = niemand.
   final String? doneBy;
 
-  /// Wann erledigt, in ms seit 1970; `null` = noch offen.
-  final int? doneAt;
-
-  /// Nächste Fälligkeit nach dem Erledigen; `null` = keine.
+  /// Nächste Fälligkeit; `null` = keine.
   final DateTime? next;
-
-  bool get done => doneAt != null;
-
-  /// Wieder offen, für den, der sie übernommen hatte.
-  ChoreTurn get reopened => ChoreTurn(
-      sort: sort,
-      choreId: choreId,
-      number: number,
-      title: title,
-      points: points,
-      due: due,
-      claimedBy: claimedBy);
 
   @override
   Kind get kind => Kind.choreTurn;
@@ -1046,9 +1044,8 @@ class ChoreTurn extends Entity {
         'title': title,
         'points': points,
         'due': formatDay(due),
-        if (claimedBy != null) 'claimedBy': claimedBy,
+        'doneAt': doneAt,
         if (doneBy != null) 'doneBy': doneBy,
-        if (doneAt != null) 'doneAt': doneAt,
         if (next != null) 'next': formatDay(next!),
       };
 
@@ -1061,12 +1058,47 @@ class ChoreTurn extends Entity {
       title: j['title'] as String,
       points: (j['points'] as num).toInt(),
       due: dayOf(parseWall(j['due'] as String)),
-      claimedBy: j['claimedBy'] as String?,
+      doneAt: (j['doneAt'] as num).toInt(),
       doneBy: j['doneBy'] as String?,
-      doneAt: (j['doneAt'] as num?)?.toInt(),
       next: next == null ? null : dayOf(parseWall(next)),
     );
   }
+}
+
+/// Wer das [number]-te Mal einer [Chore] aus dem Pool übernommen hat.
+///
+/// Getrennt von [ChoreTurn], damit ein Gerät ohne Netz mit dem Übernehmen nicht
+/// überschreibt, dass sie längst erledigt ist.
+class ChoreClaim extends Entity {
+  ChoreClaim({
+    required super.sort,
+    required this.choreId,
+    required this.number,
+    required this.personId,
+  }) : super(id: ChoreTurn.idOf(choreId, number));
+
+  final String choreId;
+  final int number;
+  final String personId;
+
+  @override
+  Kind get kind => Kind.choreClaim;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'chore': choreId,
+        'turn': number,
+        'person': personId,
+      };
+
+  factory ChoreClaim.fromJson(Map<String, dynamic> j) => ChoreClaim(
+        sort: _sortOf(j),
+        choreId: j['chore'] as String,
+        number: (j['turn'] as num).toInt(),
+        personId: j['person'] as String,
+      );
 }
 
 /// Stufe, die man mit [points] Punkten erreicht.
@@ -2272,8 +2304,8 @@ class AppData {
         table(Kind.favorite).remove(e.id);
       case Chore():
         // Erledigtes bleibt, es zählt für die Punkte.
-        table(Kind.choreTurn).removeWhere((_, t) =>
-            (t as ChoreTurn).choreId == e.id && !t.done);
+        table(Kind.choreClaim)
+            .removeWhere((_, c) => (c as ChoreClaim).choreId == e.id);
       case Diary():
         table(Kind.diaryEntry)
             .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
@@ -2293,6 +2325,7 @@ class AppData {
             ListTag() ||
             ModuleSwitch() ||
             ChoreTurn() ||
+            ChoreClaim() ||
             ChoreLevels():
         break;
     }

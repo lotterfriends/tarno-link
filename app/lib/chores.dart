@@ -3,7 +3,13 @@ import 'wall_time.dart';
 
 /// Eine Haushaltsaufgabe zu dem Mal, das ansteht oder erledigt ist.
 class ChoreEntry {
-  const ChoreEntry(this.chore, this.number, this.due, this.turn);
+  const ChoreEntry.open(this.chore, this.number, this.due, this.claimedBy)
+      : turn = null;
+
+  ChoreEntry.done(this.chore, ChoreTurn this.turn)
+      : number = turn.number,
+        due = turn.due,
+        claimedBy = null;
 
   final Chore chore;
 
@@ -11,10 +17,13 @@ class ChoreEntry {
   final int number;
   final DateTime due;
 
-  /// `null` = offen und von niemandem übernommen.
+  /// `null` = offen.
   final ChoreTurn? turn;
 
-  bool get done => turn?.done ?? false;
+  /// Wer sie aus dem Pool übernommen hat.
+  final String? claimedBy;
+
+  bool get done => turn != null;
 
   /// Erledigtes heißt weiter so wie damals.
   String get title => done ? turn!.title : chore.title;
@@ -29,7 +38,7 @@ class ChoreEntry {
     if (done) return [?data.person(turn!.doneBy)];
     final assigned = data.choreAssignees(chore);
     if (assigned.isNotEmpty) return assigned;
-    return data.activePeople([?turn?.claimedBy]);
+    return data.activePeople([?claimedBy]);
   }
 
   /// Darf man sie sich nehmen?
@@ -66,6 +75,9 @@ extension Chores on AppData {
   ChoreTurn? choreTurn(String choreId, int number) =>
       table(Kind.choreTurn)[ChoreTurn.idOf(choreId, number)] as ChoreTurn?;
 
+  ChoreClaim? _claim(String choreId, int number) =>
+      table(Kind.choreClaim)[ChoreTurn.idOf(choreId, number)] as ChoreClaim?;
+
   Iterable<ChoreTurn> get _turns =>
       table(Kind.choreTurn).values.cast<ChoreTurn>();
 
@@ -82,7 +94,7 @@ extension Chores on AppData {
     final latest = <String, ChoreTurn>{};
     for (final t in _turns) {
       final c = chore(t.choreId);
-      if (c == null || !t.done || t.number < c.turn) continue;
+      if (c == null || t.number < c.turn) continue;
       if (t.number > (latest[c.id]?.number ?? -1)) latest[c.id] = t;
     }
     final all = table(Kind.chore).values.cast<Chore>().toList()
@@ -95,7 +107,8 @@ extension Chores on AppData {
     final due = last == null ? c.due : last.next;
     return due == null
         ? null
-        : ChoreEntry(c, number, due, choreTurn(c.id, number));
+        : ChoreEntry.open(
+            c, number, due, _claim(c.id, number)?.personId);
   }
 
   /// Nummer des Mals, das bei [c] als nächstes kommt.
@@ -131,33 +144,46 @@ extension Chores on AppData {
   /// Alles Erledigte von Aufgaben, die es noch gibt. Leer, wenn das Modul aus
   /// ist.
   List<ChoreEntry> get doneChores => !isOn(AppModule.chores)
-      ? const []
+      ? []
       : [
           for (final t in _turns)
-            if (t.done)
-              if (chore(t.choreId) case final c?)
-                ChoreEntry(c, t.number, t.due, t),
+            if (chore(t.choreId) case final c?) ChoreEntry.done(c, t),
         ];
 
   /// Alles Erledigte, auch von gelöschten Aufgaben, das Neueste zuerst.
-  List<ChoreTurn> get choreHistory => _turns.where((t) => t.done).toList()
-    ..sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
+  List<ChoreTurn> get choreHistory => _turns.toList()
+    ..sort((a, b) => b.doneAt.compareTo(a.doneAt));
+
+  /// Lässt sich [e] am Tag [day] abhaken? Wer eine Aufgabe erledigt hat, kann
+  /// das nächste Mal nicht am selben Tag vorziehen: Sonst ließen sich mit ihr
+  /// beliebig viele Punkte sammeln.
+  bool canFinish(ChoreEntry e, DateTime day) {
+    final last = choreTurn(e.chore.id, e.number - 1);
+    return !e.due.isAfter(day) || last == null || _doneOn(last) != day;
+  }
+
+  DateTime _doneOn(ChoreTurn t) =>
+      dayOf(DateTime.fromMillisecondsSinceEpoch(t.doneAt));
 
   /// Hakt das Mal [number] der Aufgabe [id] ab, die Punkte bekommt [personId].
-  /// `false`, wenn es nicht mehr ansteht: Dann war jemand schneller.
+  /// `false`, wenn es nicht mehr ansteht, weil jemand schneller war, oder
+  /// [canFinish] es nicht zulässt.
   bool finishChore(String id, int number, String? personId,
       {required DateTime at}) {
     final open = openChore(id);
-    if (open == null || open.number != number) return false;
+    if (open == null ||
+        open.number != number ||
+        !canFinish(open, dayOf(at))) {
+      return false;
+    }
     final c = open.chore;
     put(ChoreTurn(
-      sort: open.turn?.sort ?? newSort(),
+      sort: newSort(),
       choreId: id,
       number: number,
       title: c.title,
       points: c.points,
       due: open.due,
-      claimedBy: open.turn?.claimedBy,
       doneBy: personId,
       doneAt: at.millisecondsSinceEpoch,
       next: c.nextAfter(open.due, dayOf(at)),
@@ -169,10 +195,15 @@ extension Chores on AppData {
   /// Aufgabe wieder an.
   void reopenChore(String id, int number) {
     final t = choreTurn(id, number);
-    if (t == null || !t.done) return;
-    t.claimedBy == null || chore(id) == null
-        ? table(Kind.choreTurn).remove(t.id)
-        : put(t.reopened);
+    if (t == null) return;
+    table(Kind.choreTurn).remove(t.id);
+    // Seit dem Erledigen bearbeitet: Dabei wurde das nächste Mal eingetragen.
+    final c = chore(id);
+    if (c != null &&
+        c.turn == number + 1 &&
+        choreTurn(id, c.turn) == null) {
+      put(c.at(number, t.due));
+    }
   }
 
   /// Übernimmt das Mal [number] der Aufgabe [id] aus dem Pool. `false`, wenn
@@ -182,22 +213,14 @@ extension Chores on AppData {
     if (open == null || open.number != number || !open.isFree(this)) {
       return false;
     }
-    put(ChoreTurn(
-        sort: newSort(),
-        choreId: id,
-        number: number,
-        title: open.chore.title,
-        points: open.chore.points,
-        due: open.due,
-        claimedBy: personId));
+    put(ChoreClaim(
+        sort: newSort(), choreId: id, number: number, personId: personId));
     return true;
   }
 
   /// Legt sie zurück in den Pool.
-  void releaseChore(String id, int number) {
-    final t = choreTurn(id, number);
-    if (t != null && !t.done) table(Kind.choreTurn).remove(t.id);
-  }
+  void releaseChore(String id, int number) =>
+      table(Kind.choreClaim).remove(ChoreTurn.idOf(id, number));
 
   List<ChoreLevel> get choreLevels =>
       (table(Kind.choreLevels)[ChoreLevels.theId] as ChoreLevels?)?.levels ??
@@ -207,7 +230,6 @@ extension Chores on AppData {
   List<ChoreScore> get choreScores {
     final points = <String, int>{};
     for (final t in _turns) {
-      if (!t.done) continue;
       final id = person(t.doneBy)?.id;
       if (id != null) points[id] = (points[id] ?? 0) + t.points;
     }

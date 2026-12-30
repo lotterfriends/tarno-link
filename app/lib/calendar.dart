@@ -207,6 +207,7 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
       (i) => i.due != null && (i.pause == null || i.pause!.until != null));
   // Von einer Wiederholung nur den offenen oder zuletzt erledigten Eintrag.
   final series = <(String, String)>{};
+  final chores = <String>{};
   for (final e in [
     for (final e in data.events) nearestOccurrence(e, today),
     for (final i in [
@@ -217,8 +218,12 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
       if (series.add((i.listId, i.series)))
         if (data.list(i.listId) case final list? when !list.memo)
           CalendarEntry.item(i, list),
-    for (final c in [...data.openChores, ...data.doneChores])
-      CalendarEntry.chore(c),
+    for (final c in [
+      ...data.openChores,
+      ...data.doneChores
+        ..sort((a, b) => b.turn!.doneAt.compareTo(a.turn!.doneAt)),
+    ])
+      if (chores.add(c.chore.id)) CalendarEntry.chore(c),
   ]) {
     if (!filter.matches(e, data)) continue;
     final over =
