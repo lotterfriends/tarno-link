@@ -15,13 +15,18 @@ import 'common.dart';
 /// auch abhaken.
 class EntryTile extends StatelessWidget {
   const EntryTile(
-      {super.key, required this.entry, required this.day, this.showDay = false})
+      {super.key,
+      required this.entry,
+      required this.day,
+      this.showDay = false,
+      this.excerpt})
       : overdue = false;
 
   /// Ein überfälliger Listeneintrag, mit dem Termin in Rot.
   EntryTile.overdue(this.entry, {super.key})
       : day = entry.firstDay,
         showDay = false,
+        excerpt = null,
         overdue = true;
 
   final CalendarEntry entry;
@@ -29,6 +34,9 @@ class EntryTile extends StatelessWidget {
 
   /// Den Tag mit anzeigen (Übersicht über mehrere Tage).
   final bool showDay;
+
+  /// Stelle aus der Notiz, an der die Suche etwas gefunden hat.
+  final String? excerpt;
   final bool overdue;
 
   @override
@@ -94,6 +102,12 @@ class EntryTile extends StatelessWidget {
                             ]),
                             style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant)),
+                        if (excerpt case final text?)
+                          Text(text,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant)),
                       ],
                     ),
                   ),

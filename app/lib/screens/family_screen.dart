@@ -6,17 +6,20 @@ import '../calendar.dart';
 import '../format.dart';
 import '../models.dart';
 import '../permissions.dart';
+import '../search.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/list_card.dart';
+import '../widgets/note_tile.dart';
 import 'diary_editors.dart';
 import 'event_editor.dart';
 import 'list_editors.dart';
 import 'members_screen.dart';
 import 'person_editors.dart';
+import 'search_screen.dart';
 
 /// So weit schaut die Seite einer Person voraus.
 const _upcomingDays = 60;
@@ -46,6 +49,7 @@ class FamilyScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Familie'),
         actions: [
+          const SearchButton(),
           if (state.sync.account != null && state.can(Permission.manageFamily))
             IconButton(
               tooltip: 'Familienmitglieder einladen und verwalten',
@@ -90,14 +94,19 @@ class FamilyScreen extends StatelessWidget {
                     'eigene Termine, Listen, Notizen und Tagebücher.',
               ),
             SectionTitle('Familiennotizen',
-                trailing: _add(
-                    context, 'Familiennotiz anlegen', const NoteEditor())),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (notes.isNotEmpty)
+                    const SearchButton(
+                        scope: SearchScope.familyNotes(),
+                        tooltip: 'Familiennotizen durchsuchen'),
+                  _add(context, 'Familiennotiz anlegen', const NoteEditor()),
+                ])),
             if (notes.isEmpty)
               _none(context, 'Noch keine Notizen für die ganze Familie.'),
-            for (final n in notes) _NoteTile(n),
+            for (final n in notes) NoteTile(n),
             if (data.orphanNotes case final orphans when orphans.isNotEmpty) ...[
               const SectionTitle('Notizen gelöschter Personen'),
-              for (final n in orphans) _NoteTile(n, personId: n.personId),
+              for (final n in orphans) NoteTile(n, personId: n.personId),
             ],
             if (data.orphanDiaries case final diaries when diaries.isNotEmpty) ...[
               const SectionTitle('Tagebücher gelöschter Personen'),
@@ -150,30 +159,6 @@ Widget _none(BuildContext context, String text) => Padding(
               TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
     );
 
-/// Eine Notiz, zum Ändern antippen.
-class _NoteTile extends StatelessWidget {
-  const _NoteTile(this.note, {this.personId});
-
-  final Note note;
-  final String? personId;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: rowGap),
-        child: Card(
-          child: ListTile(
-            title: note.title.isEmpty ? null : Text(note.title),
-            subtitle: note.text.isEmpty
-                ? null
-                : Text(note.text,
-                    maxLines: 4, overflow: TextOverflow.ellipsis),
-            onTap: () =>
-                showEditor(context, NoteEditor(note: note, personId: personId)),
-          ),
-        ),
-      );
-}
-
 /// Eine Person mit ihren Terminen, Listen, Tagebüchern und Notizen.
 class PersonScreen extends StatelessWidget {
   const PersonScreen({super.key, required this.personId});
@@ -219,6 +204,9 @@ class PersonScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         actions: [
+          SearchButton(
+              scope: SearchScope.person(personId),
+              tooltip: 'Bei ${person.name} suchen'),
           if (state.can(Permission.managePeople))
             IconButton(
               tooltip: '${person.name} bearbeiten',
@@ -264,7 +252,7 @@ class PersonScreen extends StatelessWidget {
             SectionTitle('Notizen',
                 trailing: _add(context, 'Notiz anlegen', NoteEditor(personId: personId))),
             if (notes.isEmpty) _none(context, 'Noch keine Notizen.'),
-            for (final n in notes) _NoteTile(n, personId: personId),
+            for (final n in notes) NoteTile(n, personId: personId),
           ],
         ),
       ),
