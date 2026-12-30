@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nur aus Dart über den Namen benutzt (notifier.dart). Ohne diesen Eintrag
+     fehlt das Symbol im Release-APK, und Benachrichtigungen lassen sich nicht
+     einschalten. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_notify" />
