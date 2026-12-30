@@ -9,8 +9,10 @@ import '../permissions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/list_card.dart';
+import 'diary_editors.dart';
 import 'event_editor.dart';
 import 'list_editors.dart';
 import 'members_screen.dart';
@@ -80,11 +82,15 @@ class FamilyScreen extends StatelessWidget {
                     child: _card(context, p, data),
                   ),
               ],
+            if (data.orphanDiaries case final diaries when diaries.isNotEmpty) ...[
+              const SectionTitle('Tagebücher gelöschter Personen'),
+              for (final d in diaries) DiaryTile(d),
+            ],
             if (data.children.isEmpty && manage)
               const EmptyHint(
                 icon: Icons.child_care,
                 text: 'Leg deine Kinder mit Name und Bild an. Jedes bekommt '
-                    'eigene Termine, Listen und Notizen.',
+                    'eigene Termine, Listen, Notizen und Tagebücher.',
               ),
           ],
         ),
@@ -99,11 +105,17 @@ class FamilyScreen extends StatelessWidget {
         contentPadding: const EdgeInsets.all(12),
         leading: PersonAvatar(p, radius: 28),
         title: Text(p.name, style: Theme.of(context).textTheme.titleLarge),
-        subtitle: Text(p is Member && p.removed
-            ? 'Konto entfernt'
-            : next == null
-                ? 'Keine Termine in nächster Zeit'
-                : '${formatDue(next.start, !next.allDay)}: ${next.title}'),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(p is Member && p.removed
+                ? 'Konto entfernt'
+                : next == null
+                    ? 'Keine Termine in nächster Zeit'
+                    : '${formatDue(next.start, !next.allDay)}: ${next.title}'),
+            for (final d in data.diariesOf(p.id)) DiaryLine(d),
+          ],
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.push(
             context,
@@ -114,7 +126,7 @@ class FamilyScreen extends StatelessWidget {
   }
 }
 
-/// Eine Person mit ihren Terminen, Listen und Notizen.
+/// Eine Person mit ihren Terminen, Listen, Tagebüchern und Notizen.
 class PersonScreen extends StatelessWidget {
   const PersonScreen({super.key, required this.personId});
 
@@ -155,6 +167,7 @@ class PersonScreen extends StatelessWidget {
     final account = _account(state, person);
     final entries = upcoming(data, personId);
     final notes = data.notesOf(personId);
+    final diaries = data.diariesOf(personId);
     Widget add(String tooltip, Widget editor) => IconButton(
           tooltip: tooltip,
           icon: const Icon(Icons.add),
@@ -206,6 +219,11 @@ class PersonScreen extends StatelessWidget {
             SectionTitle('Listen',
                 trailing: add('Liste anlegen', ListEditor(personId: personId))),
             ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),
+            SectionTitle('Tagebücher',
+                trailing:
+                    add('Tagebuch anlegen', DiaryEditor(personId: personId))),
+            if (diaries.isEmpty) none('Noch keine Tagebücher.'),
+            for (final d in diaries) DiaryTile(d),
             SectionTitle('Notizen',
                 trailing: add('Notiz anlegen', NoteEditor(personId: personId))),
             if (notes.isEmpty) none('Noch keine Notizen.'),

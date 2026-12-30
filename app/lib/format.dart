@@ -19,6 +19,10 @@ String formatDateShort(DateTime t) =>
     DateFormat(t.year == today().year ? 'E d. MMM' : 'E d. MMM y', _de)
         .format(t);
 
+/// „Di. 05.01.2027“, immer mit Jahr.
+String formatDateNumeric(DateTime t) =>
+    DateFormat('E dd.MM.y', _de).format(t);
+
 String formatMonth(DateTime t) => DateFormat('MMMM y', _de).format(t);
 
 /// „Heute“, „Morgen“, „Gestern“, sonst das Datum.
@@ -36,6 +40,50 @@ String formatDue(DateTime t, bool hasTime) =>
 String formatPause(ItemPause pause) => pause.until == null
     ? 'Pausiert'
     : 'Pausiert bis ${formatDateShort(pause.until!)}';
+
+/// Wie lange [t] her ist: „vor 5 Min.“, „vor 3 Std.“, „gestern“,
+/// „vor 12 Tagen“. Ohne Uhrzeit zählen nur die Tage.
+String formatAgo(DateTime t, bool hasTime, {DateTime? now}) {
+  final n = now ?? wallNow();
+  final passed = n.difference(t);
+  // Ein paar Minuten gehen die Uhren zweier Geräte auseinander.
+  if (passed.inMinutes < -5) return 'in der Zukunft';
+  if (hasTime && passed.inHours < 24) {
+    return passed.inMinutes < 1
+        ? 'gerade eben'
+        : passed.inHours < 1
+            ? 'vor ${passed.inMinutes} Min.'
+            : 'vor ${passed.inHours} Std.';
+  }
+  final days = dayOf(n).difference(dayOf(t)).inDays;
+  return days < 1
+      ? 'heute'
+      : days == 1
+          ? 'gestern'
+          : 'vor $days Tagen';
+}
+
+/// Inhalt eines Tagebuchfelds, z. B. „7,5“ oder „Ja“.
+String formatFieldValue(Object value) => switch (value) {
+      num() => formatNumber(value),
+      bool() => value ? 'Ja' : 'Nein',
+      _ => '$value',
+    };
+
+String formatNumber(num n) =>
+    (NumberFormat.decimalPattern(_de)..maximumFractionDigits = 6).format(n);
+
+/// Liest „7“, „-1,5“, „38.2“ und „1.200,5“; `null` = keine Zahl. Punkte vor
+/// Dreiergruppen trennen Tausender wie in der Anzeige: „1.200“ ist 1200.
+num? parseNumber(String s) {
+  var t = s.trim();
+  if (RegExp(r'^-?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$').hasMatch(t)) {
+    t = t.replaceAll('.', '');
+  }
+  t = t.replaceAll(',', '.');
+  if (!RegExp(r'^-?\d{1,9}(\.\d{1,6})?$').hasMatch(t)) return null;
+  return num.parse(t);
+}
 
 /// Wer wann abgehakt hat: „Anna, Heute, 14:05“, ohne Konto nur der Zeitpunkt.
 String formatChecked(ListItem item, AppData data) => [

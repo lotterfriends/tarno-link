@@ -369,7 +369,8 @@ String base32(List<int> bytes) {
 
 class _QrPainter extends CustomPainter {
   _QrPainter(this.text)
-      : _image = QrImage(QrCode(payload: QrPayload.fromString(text)));
+      : _image = QrImage(QrCode.fromData(
+            data: text, errorCorrectLevel: QrErrorCorrectLevel.M));
 
   final String text;
   final QrImage _image;

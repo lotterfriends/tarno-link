@@ -11,7 +11,7 @@ enum Permission {
   /// Kinder anlegen und löschen, Name, Bild und Farbe aller ändern.
   managePeople,
 
-  /// Listen nur für Eltern sehen und anlegen.
+  /// Listen und Tagebücher nur für Eltern sehen und anlegen.
   parentLists,
 
   /// Listen per Link freigeben und Freigaben zurückziehen.
