@@ -90,20 +90,21 @@ class _ShareDialogState extends State<ShareDialog> {
               'Terminen, Notizen und Preisen. Andere Listen bleiben '
               'unsichtbar.'),
           const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Abhaken erlauben'),
-            subtitle: Text(check
-                ? 'Besucher geben dafür einen Namen an. Er steht dann am '
-                    'Eintrag, für euch und für alle mit dem Link.'
-                : 'Ändern lässt sich über den Link nichts.'),
-            value: check,
-            onChanged: _busy || !state.shares.allowed
-                ? null
-                : (v) => share == null
-                    ? setState(() => _check = v)
-                    : state.shares.setCheck(widget.list, v),
-          ),
+          if (!widget.list.memo)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Abhaken erlauben'),
+              subtitle: Text(check
+                  ? 'Besucher geben dafür einen Namen an. Er steht dann am '
+                      'Eintrag, für euch und für alle mit dem Link.'
+                  : 'Ändern lässt sich über den Link nichts.'),
+              value: check,
+              onChanged: _busy || !state.shares.allowed
+                  ? null
+                  : (v) => share == null
+                      ? setState(() => _check = v)
+                      : state.shares.setCheck(widget.list, v),
+            ),
           if (link != null) ...[
             const SizedBox(height: 16),
             SelectableText(link),

@@ -179,28 +179,32 @@ class _SearchScreenState extends State<SearchScreen> {
   /// Wie in der Liste, dazu ihr Name und ein Knopf, der sie öffnet.
   Widget _item(ListItem item, SearchQuery query, AppData data) {
     final list = data.list(item.listId)!;
+    final shown = list.memo ? item.asPoint : item;
     final details = [
       list.name,
       ?item.store,
-      if (item.due case final due? when item.pause?.until != null ||
-          !item.pausedOn(today()))
-        formatDue(due, item.dueHasTime),
+      if (shown.due case final due? when shown.pause?.until != null ||
+          !shown.pausedOn(today()))
+        formatDue(due, shown.dueHasTime),
       ?query.excerpt(item.note),
     ].join(' · ');
     return _card(ListTile(
       key: ValueKey(item.id),
       contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-      leading: item.pausedOn(today())
-          ? ResumeButton(item)
-          : DoneCheckbox(
-              label: '${item.text} erledigt',
-              value: item.done,
-              onChanged: (v) => _setDone(item, v),
-            ),
-      title: ItemTitle(item),
+      leading: list.memo
+          ? PointMark(done: item.done)
+          : shown.pausedOn(today())
+              ? ResumeButton(item)
+              : DoneCheckbox(
+                  label: '${item.text} erledigt',
+                  value: item.done,
+                  onChanged: (v) => _setDone(item, v),
+                ),
+      title: ItemTitle(shown),
       subtitle: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (list.audience != Audience.family) AudienceIcon(list.audience),
+        if (list.memo && !item.done) TaskButton(item),
         IconButton(
           tooltip: 'Liste „${list.name}“ öffnen',
           icon: ListIcon(list.icon),

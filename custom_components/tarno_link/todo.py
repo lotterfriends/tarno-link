@@ -1,4 +1,4 @@
-"""Jede Liste als To-do-Liste."""
+"""Jede Liste als To-do-Liste, außer Merklisten: Dort lässt sich nichts abhaken."""
 
 from datetime import datetime
 from functools import partial
@@ -30,7 +30,11 @@ async def async_setup_entry(
         entry,
         async_add_entities,
         TODO_DOMAIN,
-        lambda: {found["id"]: partial(TarnoLinkList, hub, found["id"]) for found in hub.planner.all("l")},
+        lambda: {
+            found["id"]: partial(TarnoLinkList, hub, found["id"])
+            for found in hub.planner.all("l")
+            if not found.get("memo")
+        },
     )
 
 

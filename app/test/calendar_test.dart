@@ -151,6 +151,30 @@ void main() {
     expect(titles(const CalendarFilter.person('mia')), ['voriges Jahr']);
   });
 
+  test('In einer Merkliste ruhen Termine, und nichts lässt sich abhaken', () {
+    final d = AppData()
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Ideen', memo: true))
+      ..put(ListItem(
+          id: 'i',
+          sort: 1,
+          listId: 'l',
+          text: 'Zoo',
+          due: parseWall('2027-01-04'),
+          repeat: ItemRepeat(RepeatUnit.week)));
+    final day = parseWall('2027-01-05');
+    expect(overdueEntries(d, day), isEmpty);
+    expect(entriesBetween(d, parseWall('2027-01-01'), day), isEmpty);
+    d.setDone('i', true, at: day);
+    expect(d.items.single.done, isFalse);
+    expect(d.items.single.asPoint.toJson(),
+        {'id': 'i', 'sort': 1, 'list': 'l', 'text': 'Zoo'});
+    // Umgestellt gilt der Termin wieder, auch nach einem Umzug.
+    final moved = d.list(d.setAudience(d.list('l')!, Audience.personal))!;
+    expect(moved.memo, isTrue);
+    d.put(PlannerList(id: moved.id, sort: 1, name: 'Ideen'));
+    expect(overdueEntries(d, day), hasLength(1));
+  });
+
   test('Monatsraster: ganze Wochen von Montag bis Sonntag', () {
     for (var m = 1; m <= 24; m++) {
       final days = monthDays(DateTime.utc(2026, m));

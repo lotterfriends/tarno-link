@@ -120,6 +120,12 @@ async def test_lists(hass: HomeAssistant, family: Family) -> None:
     family.family.change({"l:neu": None})
     await eventually(hass, lambda: not hass.states.get("todo.tarno_link_schule_mia"))
 
+    # Eine Merkliste ist keine To-do-Liste.
+    family.put("l:ideen", name="Ideen")
+    await eventually(hass, lambda: hass.states.get("todo.tarno_link_ideen"))
+    family.put("l:ideen", name="Ideen", memo=True)
+    await eventually(hass, lambda: not hass.states.get("todo.tarno_link_ideen"))
+
     with pytest.raises(ServiceValidationError):
         await call(hass, "todo.add_item", TODO, item="x", description="x" * 50_000)
 

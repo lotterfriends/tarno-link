@@ -143,7 +143,7 @@ class _SharedListScreenState extends State<SharedListScreen>
     }
   }
 
-  Widget _tile(ListItem item, bool mayCheck) {
+  Widget _tile(ListItem item, bool mayCheck, bool memo) {
     final scheme = Theme.of(context).colorScheme;
     final (icon, label) = item.done
         ? (Icons.check_circle, 'Erledigt')
@@ -158,19 +158,21 @@ class _SharedListScreenState extends State<SharedListScreen>
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
         child: ListTile(
-          leading: SizedBox.square(
-            dimension: mayCheck ? kMinInteractiveDimension : null,
-            child: checkbox
-                ? DoneCheckbox(
-                    label: '${item.text} erledigt',
-                    value: item.done,
-                    onChanged: (v) => _check(item, v),
-                  )
-                : Icon(icon,
-                    semanticLabel: label,
-                    color:
-                        item.done ? scheme.primary : scheme.onSurfaceVariant),
-          ),
+          leading: memo
+              ? PointMark(done: item.done)
+              : SizedBox.square(
+                  dimension: mayCheck ? kMinInteractiveDimension : null,
+                  child: checkbox
+                      ? DoneCheckbox(
+                          label: '${item.text} erledigt',
+                          value: item.done,
+                          onChanged: (v) => _check(item, v),
+                        )
+                      : Icon(icon,
+                          semanticLabel: label,
+                          color:
+                              item.done ? scheme.primary : scheme.onSurfaceVariant),
+                ),
           title: ItemTitle(item),
           subtitle: itemDetails(context, item, checked: item.guest),
           trailing: item.price == null
@@ -218,7 +220,7 @@ class _SharedListScreenState extends State<SharedListScreen>
       shared = shared!.withCheck(c);
     }
     final SharedList(:list, :items, :check) = shared!;
-    Widget tile(ListItem i) => _tile(i, check);
+    Widget tile(ListItem i) => _tile(i, check, list.memo);
     bool isPaused(ListItem i) => !i.done && i.pausedOn(today());
     final open = items.where((i) => !i.done && !isPaused(i)).toList();
     final paused = items.where(isPaused).toList();

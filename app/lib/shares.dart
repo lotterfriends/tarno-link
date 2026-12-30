@@ -140,6 +140,7 @@ class Shares {
 
   Future<_Copy> _copyOf(
       AppData data, PlannerList list, ListShare share) async {
+    if (list.memo) share = share.withCheck(false);
     final key = await _key(share.code);
     final text = SharedList.encode(data, list, check: share.check);
     return (

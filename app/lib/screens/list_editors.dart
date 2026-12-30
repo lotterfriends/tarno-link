@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -21,6 +24,7 @@ class ListEditor extends StatefulWidget {
       this.list,
       this.categoryId,
       this.personId,
+      this.forTasks = false,
       this.onSaved});
 
   final PlannerList? list;
@@ -32,6 +36,9 @@ class ListEditor extends StatefulWidget {
   /// Vorgaben für neue Listen.
   final String? categoryId;
   final String? personId;
+
+  /// Sie soll gleich Aufgaben aufnehmen, eine Merkliste passt also nicht.
+  final bool forTasks;
 
   @override
   State<ListEditor> createState() => _ListEditorState();
@@ -45,6 +52,7 @@ class _ListEditorState extends State<ListEditor> {
   late String? _person = _old == null ? widget.personId : _old.personId;
   late bool _offers = _old?.offers ?? false;
   late bool _showImages = _old?.showImages ?? false;
+  late bool _memo = _old?.memo ?? false;
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
@@ -93,6 +101,7 @@ class _ListEditorState extends State<ListEditor> {
       personId: _person,
       offers: _offers,
       showImages: _showImages,
+      memo: _memo,
     );
     late String id;
     // Der neue Name einer Liste, die andere nicht mehr sehen sollen, geht so
@@ -195,6 +204,18 @@ class _ListEditorState extends State<ListEditor> {
             onChanged: (v) => setState(() => _person = v.firstOrNull),
           ),
         ],
+        if (!widget.forTasks)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Merkliste'),
+            subtitle: const Text('Punkte ohne Haken und Termin, aus denen sich '
+                'Aufgaben für andere Listen erstellen lassen'),
+            value: _memo,
+            onChanged: (v) => setState(() {
+              _memo = v;
+              if (v && _icon == 'list') _icon = 'idea';
+            }),
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Angebote'),
@@ -294,13 +315,107 @@ class _CategoryEditorState extends State<CategoryEditor> {
       );
 }
 
+/// Auswahl einer der [lists] oder einer neuen Liste für Aufgaben.
+class ListPicker extends StatelessWidget {
+  const ListPicker(
+      {super.key,
+      required this.lists,
+      required this.selected,
+      required this.onChanged,
+      this.missing = false});
+
+  final List<PlannerList> lists;
+  final String? selected;
+
+  /// Darauf hinweisen, solange keine gewählt ist.
+  final bool missing;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final l in lists)
+                ChoiceChip(
+                  avatar: ListIcon(l.icon),
+                  showCheckmark: false,
+                  label: l.audience != Audience.family
+                      ? Row(mainAxisSize: MainAxisSize.min, children: [
+                          Flexible(child: Text(l.name)),
+                          const SizedBox(width: 4),
+                          AudienceIcon(l.audience, size: 16),
+                        ])
+                      : Text(l.name),
+                  selected: l.id == selected,
+                  onSelected: (_) => onChanged(l.id),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add),
+                label: const Text('Neue Liste'),
+                onPressed: () => showEditor(
+                    context,
+                    ListEditor(
+                        forTasks: true,
+                        onSaved: (id) {
+                          if (context.mounted) onChanged(id);
+                        })),
+              ),
+            ],
+          ),
+          if (missing && selected == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Bitte eine Liste wählen',
+                  style:
+                      TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+        ],
+      );
+}
+
+/// Erstellt aus einem Punkt einer Merkliste eine Aufgabe.
+class TaskButton extends StatelessWidget {
+  const TaskButton(this.point, {super.key});
+
+  final ListItem point;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Aufgabe aus „${point.text}“ erstellen',
+        icon: const Icon(Icons.add_task),
+        onPressed: () => showEditor(context, ItemEditor.task(point)),
+      );
+}
+
 /// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, Links, Bilder, bei
 /// Angeboten auch Markt, Preis und Gültigkeit.
 class ItemEditor extends StatefulWidget {
-  const ItemEditor({super.key, required this.item, required this.list});
+  const ItemEditor({super.key, required this.item, required PlannerList this.list})
+      : point = null;
+
+  /// Neue Aufgabe aus [point], einem Punkt einer Merkliste. Er bleibt stehen.
+  ItemEditor.task(ListItem this.point, {super.key})
+      : list = null,
+        item = ListItem(
+            id: newId(),
+            sort: newSort(),
+            listId: '',
+            text: point.text,
+            note: point.note,
+            links: point.links,
+            store: point.store,
+            price: point.price,
+            validUntil: point.validUntil);
 
   final ListItem item;
-  final PlannerList list;
+  final ListItem? point;
+
+  /// `null` = wird im Formular gewählt.
+  final PlannerList? list;
 
   @override
   State<ItemEditor> createState() => _ItemEditorState();
@@ -328,6 +443,53 @@ class _ItemEditorState extends State<ItemEditor> {
   String? _textError;
   String? _priceError;
 
+  /// Liste der letzten neuen Aufgabe, bis die App neu startet.
+  static String? _lastList;
+  String? _chosen;
+  bool _listMissing = false;
+
+  PlannerList? _target(AppData data) {
+    if (widget.list != null) return widget.list;
+    final lists = data.taskLists;
+    // Gibt es die gewählte nicht mehr, nicht still eine andere nehmen: Die
+    // sehen womöglich mehr Leute.
+    if (_chosen != null) {
+      return lists.where((l) => l.id == _chosen).firstOrNull;
+    }
+    return lists.where((l) => l.id == _lastList).firstOrNull ??
+        (lists.length == 1 ? lists.single : null);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.point case final point?) unawaited(_copyImages(point));
+  }
+
+  /// Die Aufgabe bekommt eigene Kopien: Sie bleiben, wenn der Punkt gelöscht
+  /// wird, und gehen auch in eine Liste, die andere sehen.
+  Future<void> _copyImages(ListItem point) async {
+    final state = context.read<AppState>();
+    final ids = {for (final p in state.data.imagePartsOf(point)) p.imageId};
+    if (ids.isEmpty) return;
+    _loadingImages = true;
+    // Auch, wenn noch gar kein Bild vollständig ist: Der Hinweis braucht das
+    // fertige Formular.
+    await Future<void>.value();
+    final images = state.data.imagesOf(point);
+    final jpegs = [for (final i in images) await state.loadImage(i)];
+    if (!mounted) return;
+    setState(() {
+      _loadingImages = false;
+      _added.add([for (final j in jpegs.nonNulls) base64Encode(j)]);
+    });
+    if (images.length < ids.length || jpegs.contains(null)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Einige Bilder des Punktes fehlen noch auf diesem '
+              'Gerät und sind nicht dabei.')));
+    }
+  }
+
   @override
   void dispose() {
     for (final c in [_text, _note, _store, _price]) {
@@ -337,11 +499,21 @@ class _ItemEditorState extends State<ItemEditor> {
   }
 
   Future<bool> _save() async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    final target = _target(state.data);
+    if (target == null) {
+      setState(() => _listMissing = true);
+      return false;
+    }
+    final isNew = widget.point != null;
+    // Was die gewählte Liste nicht zeigt, bekommt eine neue Aufgabe nicht.
+    final offer = !isNew || target.offers;
     final text = _text.text.trim();
-    final price = parsePrice(_price.text);
+    final price = offer ? parsePrice(_price.text) : null;
     setState(() {
       _textError = text.isEmpty ? 'Bitte einen Text eingeben' : null;
-      _priceError = _price.text.trim().isNotEmpty && price == null
+      _priceError = offer && _price.text.trim().isNotEmpty && price == null
           ? 'z. B. 1,99'
           : null;
     });
@@ -350,20 +522,24 @@ class _ItemEditorState extends State<ItemEditor> {
       showImagesLoading(context);
       return false;
     }
-    final store = _store.text.trim();
+    final store = offer ? _store.text.trim() : '';
     final images = NewItemImage.all(_added.jpegs);
-    await context.read<AppState>().update(images: {
+    var gone = false;
+    await state.update(images: {
       for (final i in images) ...i.contents,
     }, (d) {
+      // Gerade woanders gelöscht, umgezogen oder zur Merkliste geworden.
+      gone = isNew && !d.taskLists.any((l) => l.id == target.id);
+      if (gone) return;
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
       final toggled = now != null && now.done != _old.done;
       // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
       final missed = toggled && _pause != null;
-      d.put(ListItem(
+      final item = ListItem(
         id: _old.id,
         sort: _old.sort,
-        listId: _old.listId,
+        listId: isNew ? target.id : _old.listId,
         text: text,
         done: (now ?? _old).done,
         doneBy: (now ?? _old).doneBy,
@@ -379,15 +555,30 @@ class _ItemEditorState extends State<ItemEditor> {
         links: _links,
         store: store.isEmpty ? null : store,
         price: price,
-        validUntil: _validUntil,
-      ));
+        validUntil: offer ? _validUntil : null,
+      );
+      d.put(item);
       if (missed) d.pause(now.next, _pause!.until);
       d.table(Kind.image).removeWhere(
           (_, p) => _removed.contains((p as ItemImagePart).imageId));
       for (final i in images) {
-        i.addTo(d, _old);
+        i.addTo(d, item);
       }
     });
+    if (gone) {
+      if (mounted) setState(() => _listMissing = true);
+      messenger.showSnackBar(SnackBar(
+          content: Text('„${target.name}“ gibt es so nicht mehr. '
+              'Bitte wähle eine andere Liste.')));
+      return false;
+    }
+    if (isNew) {
+      _lastList = target.id;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+            SnackBar(content: Text('Aufgabe steht auf „${target.name}“')));
+    }
     return true;
   }
 
@@ -502,46 +693,69 @@ class _ItemEditorState extends State<ItemEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => EditorFrame(
-        title: widget.list.offers ? 'Angebot' : 'Eintrag',
-        onSave: _save,
-        onDelete: _delete,
-        children: [
-          TextField(
-            controller: _text,
-            textCapitalization: TextCapitalization.sentences,
-            decoration:
-                InputDecoration(labelText: 'Text', errorText: _textError),
+  Widget build(BuildContext context) {
+    final data = context.watch<AppState>().data;
+    final target = _target(data);
+    final isNew = widget.point != null;
+    final offers = target?.offers ?? false;
+    final memo = target?.memo ?? false;
+    return EditorFrame(
+      title: isNew
+          ? 'Neue Aufgabe'
+          : offers
+              ? 'Angebot'
+              : memo
+                  ? 'Punkt'
+                  : 'Eintrag',
+      saveLabel: isNew ? 'Erstellen' : 'Speichern',
+      onSave: _save,
+      onDelete: isNew ? null : _delete,
+      children: [
+        TextField(
+          controller: _text,
+          textCapitalization: TextCapitalization.sentences,
+          decoration:
+              InputDecoration(labelText: 'Text', errorText: _textError),
+        ),
+        if (isNew) ...[
+          const Text('Liste'),
+          ListPicker(
+            lists: data.taskLists,
+            selected: target?.id,
+            missing: _listMissing,
+            onChanged: (id) => setState(() => _chosen = id),
           ),
-          if (widget.list.offers) ...[
-            TextField(
-              controller: _store,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                  labelText: 'Supermarkt',
-                  prefixIcon: Icon(Icons.storefront_outlined)),
-            ),
-            TextField(
-              controller: _price,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                  labelText: 'Preis',
-                  suffixText: '€',
-                  errorText: _priceError),
-            ),
-            PickerField(
-              label: 'Gültig bis',
-              icon: Icons.event_available_outlined,
-              value:
-                  _validUntil == null ? null : formatDateShort(_validUntil!),
-              onTap: () async {
-                final d = await pickDay(context, _validUntil ?? today());
-                if (d != null) setState(() => _validUntil = d);
-              },
-              onClear: () => setState(() => _validUntil = null),
-            ),
-          ],
+        ],
+        if (offers) ...[
+          TextField(
+            controller: _store,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+                labelText: 'Supermarkt',
+                prefixIcon: Icon(Icons.storefront_outlined)),
+          ),
+          TextField(
+            controller: _price,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+                labelText: 'Preis',
+                suffixText: '€',
+                errorText: _priceError),
+          ),
+          PickerField(
+            label: 'Gültig bis',
+            icon: Icons.event_available_outlined,
+            value:
+                _validUntil == null ? null : formatDateShort(_validUntil!),
+            onTap: () async {
+              final d = await pickDay(context, _validUntil ?? today());
+              if (d != null) setState(() => _validUntil = d);
+            },
+            onClear: () => setState(() => _validUntil = null),
+          ),
+        ],
+        if (!memo) ...[
           PickerField(
             label: 'Termin',
             icon: Icons.event_outlined,
@@ -590,32 +804,34 @@ class _ItemEditorState extends State<ItemEditor> {
               onTap: _pickPause,
               onClear: _resume,
             ),
-          TextField(
-            controller: _note,
-            minLines: 2,
-            maxLines: 6,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Notiz'),
-          ),
-          const Text('Links'),
-          ItemLinksField(
-            links: _links,
-            onAdd: _addLink,
-            onRemove: (l) => setState(() => _links.remove(l)),
-            onSearch: _pickImages,
-          ),
-          const Text('Bilder'),
-          ItemImagesField(
-            images: [
-              for (final i in context.watch<AppState>().data.imagesOf(_old))
-                if (!_removed.contains(i.id)) i,
-            ],
-            added: _added.previews,
-            loading: _loadingImages,
-            onAdd: _pickImages,
-            onRemove: (i) => setState(() => _removed.add(i.id)),
-            onRemoveAdded: (i) => setState(() => _added.remove(i)),
-          ),
         ],
-      );
+        TextField(
+          controller: _note,
+          minLines: 2,
+          maxLines: 6,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(labelText: 'Notiz'),
+        ),
+        const Text('Links'),
+        ItemLinksField(
+          links: _links,
+          onAdd: _addLink,
+          onRemove: (l) => setState(() => _links.remove(l)),
+          onSearch: _pickImages,
+        ),
+        const Text('Bilder'),
+        ItemImagesField(
+          images: [
+            for (final i in data.imagesOf(_old))
+              if (!_removed.contains(i.id)) i,
+          ],
+          added: _added.previews,
+          loading: _loadingImages,
+          onAdd: _pickImages,
+          onRemove: (i) => setState(() => _removed.add(i.id)),
+          onRemoveAdded: (i) => setState(() => _added.remove(i)),
+        ),
+      ],
+    );
+  }
 }
