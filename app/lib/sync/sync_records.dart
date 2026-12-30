@@ -178,8 +178,15 @@ class SyncState {
   int diffLocal(Map<String, String> current, [DateTime? now]) {
     var changed = 0;
     current.forEach((name, content) {
-      if (records[name]?.content != content) {
-        records[name] = SyncEntry(content, tick(now), pending: true);
+      final old = records[name];
+      if (old?.content != content) {
+        // Durch Wiederholung Entstandenes gilt zuerst als „uralt“: Auf einem
+        // anderen Gerät ist es womöglich längst abgehakt.
+        final fresh = old == null &&
+            name.startsWith('${Kind.item.prefix}:') &&
+            ListItem.isFollowUp(name);
+        records[name] =
+            SyncEntry(content, fresh ? 0 : tick(now), pending: true);
         changed++;
       }
     });

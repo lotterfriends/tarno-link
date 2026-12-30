@@ -48,10 +48,18 @@ class ItemRepeat {
 
   /// Angepasst an einen von Hand gewählten Termin: „Wöchentlich“ und
   /// „Monatlich“ richten sich nach ihm, mehrere Wochentage bleiben.
-  ItemRepeat startingAt(DateTime due) => ItemRepeat(unit,
-      every: every,
-      weekdays: weekdays.length > 1 ? weekdays : [due.weekday],
-      monthDay: due.day);
+  ///
+  /// [before] ist die bisherige Wiederholung, wenn [due] gleich geblieben ist:
+  /// War er nur der verkürzte Monatsletzte, gilt weiter ihr [monthDay].
+  ItemRepeat startingAt(DateTime due, {ItemRepeat? before}) {
+    final day = before?.monthDay;
+    return ItemRepeat(unit,
+        every: every,
+        weekdays: weekdays.length > 1 ? weekdays : [due.weekday],
+        monthDay: day != null && inMonth(due, due.month, day) == due
+            ? day
+            : due.day);
+  }
 
   /// Erster passender Termin ab [from].
   DateTime firstFrom(DateTime from) {

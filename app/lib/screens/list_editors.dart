@@ -322,6 +322,7 @@ class _ItemEditorState extends State<ItemEditor> {
         dueHasTime: _due != null && _dueHasTime,
         // Wandert beim Abhaken zum nächsten Eintrag.
         repeat: now != null && now.done != _old.done ? now.repeat : _repeat,
+        next: (now ?? _old).next,
         note: _note.text.trim(),
         store: store.isEmpty ? null : store,
         price: price,
@@ -338,7 +339,7 @@ class _ItemEditorState extends State<ItemEditor> {
 
   Future<void> _pickDue() async {
     final d = await pickDay(context, _due ?? today());
-    if (d == null) return;
+    if (d == null || (_due != null && d == dayOf(_due!))) return;
     setState(() {
       _due = _dueHasTime && _due != null
           ? d.add(Duration(hours: _due!.hour, minutes: _due!.minute))
@@ -353,7 +354,7 @@ class _ItemEditorState extends State<ItemEditor> {
     if (r == null) return;
     setState(() {
       _due = r.firstFrom(start);
-      _repeat = r.startingAt(_due!);
+      _repeat = r.startingAt(_due!, before: _repeat);
     });
   }
 

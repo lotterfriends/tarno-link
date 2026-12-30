@@ -91,7 +91,7 @@ class _ListScreenState extends State<ListScreen> {
 
   Future<void> _pickDue() async {
     final d = await pickDay(context, _due ?? today());
-    if (d == null || !mounted) return;
+    if (d == null || d == _due || !mounted) return;
     setState(() {
       _due = d;
       _repeat = _repeat?.startingAt(d);
@@ -104,7 +104,7 @@ class _ListScreenState extends State<ListScreen> {
     if (r == null || !mounted) return;
     setState(() {
       _due = r.firstFrom(start);
-      _repeat = r.startingAt(_due!);
+      _repeat = r.startingAt(_due!, before: _repeat);
     });
   }
 
@@ -453,7 +453,10 @@ class _ListScreenState extends State<ListScreen> {
     final items = data.itemsOf(list.id);
     final open = items.where((i) => !i.done).toList();
     final done = items.where((i) => i.done).toList();
-    final expired = items.where((i) => i.expiredOn(today())).toList();
+    // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
+    final expired = items
+        .where((i) => i.repeat == null && i.expiredOn(today()))
+        .toList();
     final child = data.child(list.childId);
     final stores = {
       ..._defaultStores,

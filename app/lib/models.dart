@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'item_repeat.dart';
@@ -210,6 +211,7 @@ class ListItem extends Entity {
     this.due,
     this.dueHasTime = false,
     this.repeat,
+    this.next,
     this.note = '',
     this.store,
     this.price,
@@ -235,6 +237,9 @@ class ListItem extends Entity {
   /// Nur mit [due]. Beim Abhaken geht die Wiederholung auf den nächsten
   /// Eintrag über, siehe [AppData.setDone].
   final ItemRepeat? repeat;
+
+  /// Abgehakt und wiederholt: ID des Eintrags, der dabei folgte.
+  final String? next;
   final String note;
 
   /// Nur Angebote: Markt, Preis in Cent, letzter Tag.
@@ -257,19 +262,26 @@ class ListItem extends Entity {
     return '$series~${n + 1 + skip}';
   }
 
+  /// Ist [id] die eines durch Wiederholung entstandenen Eintrags?
+  static bool isFollowUp(String id) => id.contains('~');
+
   /// Abgehakt von [by] bzw. wieder offen. Abgehaktes wiederholt sich nicht.
   ListItem withDone(bool done, {String? by, DateTime? at}) => _copy(
         done: done,
         doneBy: () => done ? by : null,
         doneAt: () => done ? at?.millisecondsSinceEpoch : null,
         repeat: done ? () => null : null,
+        next: () => null,
       );
 
   ListItem withText(String text) => _copy(text: text);
 
   /// Kopie für eine andere Liste, mit neuer Reihe [series].
   ListItem copyTo(String listId, {required String series}) => _copy(
-      id: series + id.substring(this.series.length), listId: listId);
+      id: series + id.substring(this.series.length),
+      listId: listId,
+      next: () =>
+          next == null ? null : series + next!.substring(this.series.length));
 
   ListItem _copy({
     String? id,
@@ -280,6 +292,7 @@ class ListItem extends Entity {
     int? Function()? doneAt,
     DateTime? due,
     ItemRepeat? Function()? repeat,
+    String? Function()? next,
     DateTime? Function()? validUntil,
   }) =>
       ListItem(
@@ -293,6 +306,7 @@ class ListItem extends Entity {
         due: due ?? this.due,
         dueHasTime: dueHasTime,
         repeat: repeat == null ? this.repeat : repeat(),
+        next: next == null ? this.next : next(),
         note: note,
         store: store,
         price: price,
@@ -316,6 +330,7 @@ class ListItem extends Entity {
         if (doneAt != null) 'doneAt': doneAt,
         if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
         if (repeat != null) 'repeat': repeat!.toJson(),
+        if (next != null) 'next': next,
         if (note.isNotEmpty) 'note': note,
         if (store != null) 'store': store,
         if (price != null) 'price': price,
@@ -336,6 +351,7 @@ class ListItem extends Entity {
       due: due == null ? null : parseWall(due),
       dueHasTime: due != null && due.contains('T'),
       repeat: due == null ? null : ItemRepeat.fromJson(j['repeat']),
+      next: j['next'] as String?,
       note: j['note'] as String? ?? '',
       store: j['store'] as String?,
       price: (j['price'] as num?)?.toInt(),
@@ -821,36 +837,52 @@ class AppData {
   /// Hakt den Eintrag [id] am Tag von [at] ab bzw. wieder auf.
   ///
   /// Wiederholt er sich, entsteht beim Abhaken der nächste mit neuem Termin.
-  /// Beim Aufhaken verschwindet dieser wieder, solange er offen ist, und gibt
-  /// die Wiederholung zurück.
+  /// Beim Aufhaken verschwindet dieser wieder und gibt die Wiederholung
+  /// zurück, solange er offen und unverändert ist.
   void setDone(String id, bool done, {String? by, required DateTime at}) {
-    final item = table(Kind.item)[id] as ListItem?;
+    final item = _item(id);
     // Gelöscht oder schon auf einem anderen Gerät abgehakt.
     if (item == null || item.done == done) return;
-    ListItem? following(int skip) =>
-        table(Kind.item)[item._nextId(skip)] as ListItem?;
+    final changed = item.withDone(done, by: by, at: at);
     if (!done) {
-      final next = following(0);
-      final open = next != null && !next.done ? next : null;
-      if (open != null) table(Kind.item).remove(open.id);
-      put(item.withDone(false)._copy(repeat: () => open?.repeat));
+      final next = _item(item.next);
+      final undo = next != null && _untouched(item, next);
+      if (undo) table(Kind.item).remove(next.id);
+      put(undo ? changed._copy(repeat: () => next.repeat) : changed);
       return;
     }
-    put(item.withDone(true, by: by, at: at));
-    final repeat = item.repeat;
-    if (repeat == null) return;
+    if (item.repeat == null) {
+      put(changed);
+      return;
+    }
     var skip = 0;
-    while (following(skip)?.done ?? false) {
+    while (_item(item._nextId(skip))?.done ?? false) {
       skip++;
     }
+    final nextId = item._nextId(skip);
+    put(changed._copy(next: () => nextId));
     // Schon da: Ein anderes Gerät war beim Abhaken schneller.
-    if (following(skip) != null) return;
-    put(item._copy(
-      id: item._nextId(skip),
-      due: repeat.next(item.due!, dayOf(at)),
-      // Galt nur für das bisherige Angebot.
-      validUntil: () => null,
-    ));
+    if (_item(nextId) == null) put(_following(item, nextId, at));
+  }
+
+  ListItem? _item(String? id) => table(Kind.item)[id] as ListItem?;
+
+  /// Der Eintrag, der auf [item] folgt, wenn es am Tag von [at] abgehakt wird.
+  ListItem _following(ListItem item, String id, DateTime at) => item._copy(
+        id: id,
+        due: item.repeat!.next(item.due!, dayOf(at)),
+        // Galt nur für das bisherige Angebot.
+        validUntil: () => null,
+      );
+
+  /// Ist [next] noch so, wie es beim Abhaken von [item] entstanden ist?
+  bool _untouched(ListItem item, ListItem next) {
+    if (next.done || next.repeat == null) return false;
+    if (item.due == null || item.doneAt == null) return false;
+    final before = item.withDone(false)._copy(repeat: () => next.repeat);
+    final fresh = _following(before, next.id,
+        DateTime.fromMillisecondsSinceEpoch(item.doneAt!));
+    return jsonEncode(fresh.toJson()) == jsonEncode(next.toJson());
   }
 
   PastItem? past(String listId, String text) =>

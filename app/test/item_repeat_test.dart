@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tarno_link/ingredients.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
+import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/wall_time.dart';
 
 void main() {
@@ -49,6 +53,12 @@ void main() {
         ItemRepeat(RepeatUnit.week, weekdays: [1, 5]).startingAt(wed).weekdays,
         [1, 5]);
     expect(ItemRepeat(RepeatUnit.month).startingAt(wed).monthDay, 30);
+    // Verkürzter Monatsletzter: Es bleibt beim 31.
+    final last = ItemRepeat(RepeatUnit.month, monthDay: 31);
+    final two = ItemRepeat(RepeatUnit.month, every: 2);
+    expect(two.startingAt(parseWall('2027-02-28T09:00'), before: last).monthDay,
+        31);
+    expect(two.startingAt(parseWall('2027-02-27'), before: last).monthDay, 27);
     expect(ItemRepeat(RepeatUnit.week, weekdays: [1]).firstFrom(wed),
         parseWall('2027-01-04'));
   });
@@ -114,6 +124,69 @@ void main() {
       expect(item(d, 'a').repeat, isNull);
       expect(item(d, 'a~2').done, isFalse);
       expect(d.items, hasLength(3));
+    });
+
+    test('zurücknehmen geht auch, wenn eine Nummer schon vergeben war', () {
+      final d = data()
+        ..setDone('a', true, at: at)
+        ..setDone('a~1', true, at: at)
+        ..table(Kind.item).remove('a~2')
+        ..setDone('a', false, at: at);
+      final a = item(d, 'a').toJson();
+      d
+        ..put(ListItem.fromJson(
+            {...a, 'repeat': ItemRepeat(RepeatUnit.week).toJson()}))
+        ..setDone('a', true, at: at);
+      expect(item(d, 'a').next, 'a~2');
+      d.setDone('a', false, at: at);
+      expect(item(d, 'a').repeat, isNotNull);
+      expect(d.items.map((i) => i.id), ['a', 'a~1']);
+    });
+
+    test('zurücknehmen lässt einen geänderten nächsten stehen', () {
+      final d = data()..setDone('a', true, at: at);
+      d
+        ..put(ListItem.fromJson(
+            {...item(d, 'a~1').toJson(), 'note': 'Schlüssel'}))
+        ..setDone('a', false, at: at);
+      expect(item(d, 'a').repeat, isNull);
+      expect(item(d, 'a~1').note, 'Schlüssel');
+      expect(item(d, 'a~1').repeat, isNotNull);
+    });
+
+    test('Zutaten vergrößern keine wiederholte Menge', () {
+      final d = data();
+      d.put(ListItem.fromJson({...item(d, 'a').toJson(), 'text': '1 l Milch'}));
+      final milk = Ingredient.parse('500 ml Milch');
+      addToList(d, 'l', [ShoppingLine(milk, '500 ml Milch', {'Brei'})]);
+      expect(item(d, 'a').text, '1 l Milch');
+      expect(d.items, hasLength(2));
+    });
+
+    test('Spätes Abhaken ohne Netz öffnet nichts Erledigtes', () {
+      final a = data(), b = data();
+      SyncState sync() => SyncState(url: '', code: '');
+      final sa = sync()..diffLocal(recordsOf(a), at);
+      final sb = sync()..diffLocal(recordsOf(b), at);
+      a.setDone('a', true, at: at);
+      sa.diffLocal(recordsOf(a), at);
+      a.setDone('a~1', true, at: at);
+      sa.diffLocal(recordsOf(a), at);
+      final later = at.add(const Duration(days: 2));
+      b.setDone('a', true, at: later);
+      sb.diffLocal(recordsOf(b), later);
+      void send(SyncState from, SyncState to, AppData data) {
+        for (final e in from.records.entries.toList()) {
+          to.applyRemote(data, e.key, e.value.modified,
+              jsonDecode(e.value.content!),
+              deleted: false);
+        }
+      }
+
+      send(sb, sa, a);
+      send(sa, sb, b);
+      expect(recordsOf(b), recordsOf(a));
+      expect([for (final i in a.items) if (!i.done) i.id], ['a~2']);
     });
 
     test('Umzug der Liste erhält die Reihe', () {

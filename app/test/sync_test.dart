@@ -32,6 +32,7 @@ AppData fullData() => AppData()
       due: parseWall('2027-01-05T09:30'),
       dueHasTime: true,
       repeat: ItemRepeat(RepeatUnit.week, every: 2, weekdays: [2, 5]),
+      next: 'i~1',
       note: 'zwei',
       store: 'REWE',
       price: 199,
