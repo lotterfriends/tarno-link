@@ -5,6 +5,7 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/calendar.dart';
+import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/repository.dart';
@@ -98,6 +99,65 @@ void main() {
     expect(find.widgetWithText(ActionChip, 'Milch'), findsNothing);
     expect(find.widgetWithText(ActionChip, 'Brot'), findsOneWidget);
     expect(tester.testTextInput.isVisible, isTrue);
+  });
+
+  testWidgets('Wiederholten Eintrag anlegen, ändern und abhaken',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wiederholen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Täglich'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(InputChip, 'Heute'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Müll');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    // Gilt nur für diesen einen Eintrag.
+    expect(find.widgetWithText(InputChip, 'Wiederholen'), findsOneWidget);
+    expect(state.data.items.single.repeat!.label, 'Täglich');
+
+    await tester.tap(find.text('Müll'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Täglich').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Benutzerdefiniert'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tage'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wochen').last);
+    await tester.pumpAndSettle();
+    final other = today().weekday % 7 + 1;
+    await tester.tap(find.text(ItemRepeat.dayNames[other - 1]));
+    await tester.enterText(find.widgetWithText(TextField, 'Anzahl'), '');
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Fertig'))
+            .onPressed,
+        isNull);
+    await tester.enterText(find.widgetWithText(TextField, 'Anzahl'), '2');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fertig'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final repeat = state.data.items.single.repeat!;
+    expect((repeat.unit, repeat.every), (RepeatUnit.week, 2));
+    expect(repeat.weekdays, {today().weekday, other});
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(find.text('Müll'), findsNWidgets(2));
+    expect(state.data.items.where((i) => !i.done).single.due!.isAfter(today()),
+        isTrue);
   });
 
   testWidgets('Persönliche Liste: Schloss, erst nach Rückfrage für alle',

@@ -66,10 +66,8 @@ DateTime _nth(DateTime start, Repeat repeat, int n) {
       return addDays(start, 14 * n);
     case Repeat.monthly:
     case Repeat.yearly:
-      final month = start.month + (repeat == Repeat.yearly ? 12 * n : n);
-      final last = DateTime.utc(start.year, month + 1, 0).day;
-      return DateTime.utc(start.year, month, min(start.day, last), start.hour,
-          start.minute);
+      return inMonth(start,
+          start.month + (repeat == Repeat.yearly ? 12 * n : n), start.day);
   }
 }
 

@@ -150,7 +150,7 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 5;
+  static const schema = 6;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
@@ -178,8 +178,15 @@ class SyncState {
   int diffLocal(Map<String, String> current, [DateTime? now]) {
     var changed = 0;
     current.forEach((name, content) {
-      if (records[name]?.content != content) {
-        records[name] = SyncEntry(content, tick(now), pending: true);
+      final old = records[name];
+      if (old?.content != content) {
+        // Durch Wiederholung Entstandenes gilt zuerst als „uralt“: Auf einem
+        // anderen Gerät ist es womöglich längst abgehakt.
+        final fresh = old == null &&
+            name.startsWith('${Kind.item.prefix}:') &&
+            ListItem.isFollowUp(name);
+        records[name] =
+            SyncEntry(content, fresh ? 0 : tick(now), pending: true);
         changed++;
       }
     });

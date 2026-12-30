@@ -4,11 +4,13 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../item_repeat.dart';
 import '../models.dart';
 import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/repeat_picker.dart';
 import 'list_editors.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
@@ -39,6 +41,10 @@ class _ListScreenState extends State<ListScreen> {
   final _focus = FocusNode();
   String? _store;
 
+  /// Termin und Wiederholung für den nächsten neuen Eintrag.
+  DateTime? _due;
+  ItemRepeat? _repeat;
+
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
 
@@ -68,7 +74,10 @@ class _ListScreenState extends State<ListScreen> {
       listId: list.id,
       text: text,
       store: list.offers ? _store : null,
+      due: _due,
+      repeat: _repeat,
     );
+    setState(() => _due = _repeat = null);
     final key = PastItem.keyOf(text);
     await context.read<AppState>().update((d) {
       // Doppelt getippt, bevor der Vorschlag verschwunden ist.
@@ -77,6 +86,25 @@ class _ListScreenState extends State<ListScreen> {
         return;
       }
       d.put(item);
+    });
+  }
+
+  Future<void> _pickDue() async {
+    final d = await pickDay(context, _due ?? today());
+    if (d == null || d == _due || !mounted) return;
+    setState(() {
+      _due = d;
+      _repeat = _repeat?.startingAt(d);
+    });
+  }
+
+  Future<void> _pickRepeat(BuildContext chip) async {
+    final start = _due ?? today();
+    final r = await pickRepeat(chip, current: _repeat, start: start);
+    if (r == null || !mounted) return;
+    setState(() {
+      _due = r.firstFrom(start);
+      _repeat = r.startingAt(_due!, before: _repeat);
     });
   }
 
@@ -168,6 +196,7 @@ class _ListScreenState extends State<ListScreen> {
           formatDue(item.due!, item.dueHasTime),
           overdue
         ),
+      if (item.repeat != null) (Icons.repeat, item.repeat!.label, false),
       if (item.validUntil != null)
         (
           null,
@@ -347,6 +376,36 @@ class _ListScreenState extends State<ListScreen> {
                 ),
               ),
             ),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  InputChip(
+                    avatar: const Icon(Icons.event_outlined),
+                    label:
+                        Text(_due == null ? 'Termin' : formatDayName(_due!)),
+                    onPressed: _pickDue,
+                    deleteButtonTooltipMessage: 'Termin entfernen',
+                    onDeleted: _due == null
+                        ? null
+                        : () => setState(() => _due = _repeat = null),
+                  ),
+                  const SizedBox(width: 8),
+                  Builder(
+                    builder: (chip) => InputChip(
+                      avatar: const Icon(Icons.repeat),
+                      label: Text(_repeat?.label ?? 'Wiederholen'),
+                      onPressed: () => _pickRepeat(chip),
+                      deleteButtonTooltipMessage: 'Wiederholen entfernen',
+                      onDeleted: _repeat == null
+                          ? null
+                          : () => setState(() => _repeat = null),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       );
@@ -394,7 +453,10 @@ class _ListScreenState extends State<ListScreen> {
     final items = data.itemsOf(list.id);
     final open = items.where((i) => !i.done).toList();
     final done = items.where((i) => i.done).toList();
-    final expired = items.where((i) => i.expiredOn(today())).toList();
+    // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
+    final expired = items
+        .where((i) => i.repeat == null && i.expiredOn(today()))
+        .toList();
     final child = data.child(list.childId);
     final stores = {
       ..._defaultStores,
