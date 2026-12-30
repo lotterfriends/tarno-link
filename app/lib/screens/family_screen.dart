@@ -12,6 +12,7 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
+import '../widgets/item_tile.dart';
 import '../widgets/list_card.dart';
 import '../widgets/note_tile.dart';
 import 'diary_editors.dart';
@@ -203,6 +204,7 @@ class PersonScreen extends StatelessWidget {
     final entries = upcoming(data, personId);
     final notes = data.notesOf(personId);
     final diaries = data.diariesOf(personId);
+    final undated = data.undatedItemsOf(personId);
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -255,6 +257,10 @@ class PersonScreen extends StatelessWidget {
                             PersonEventsScreen(personId: personId))),
               ),
             ),
+            if (undated.isNotEmpty) ...[
+              const SectionTitle('Einträge ohne Termin'),
+              for (final i in undated) ItemTile(i, key: ValueKey(i.id)),
+            ],
             SectionTitle('Listen',
                 trailing: _add(context, 'Liste anlegen', ListEditor(personId: personId))),
             ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),

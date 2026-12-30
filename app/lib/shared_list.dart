@@ -28,7 +28,7 @@ String? shareCode(String link) {
 /// Was der Link von einer Liste zeigt.
 ///
 /// Nur, was für die Ansicht nötig ist: nicht, wer aus der Familie wann abgehakt
-/// hat, zu wem die Liste gehört und was früher darin stand. Neue Felder
+/// hat, zu wem die Liste und ihre Einträge gehören und was früher darin stand. Neue Felder
 /// erscheinen erst, wenn sie hier stehen.
 class SharedList {
   SharedList(this.list, this.items,

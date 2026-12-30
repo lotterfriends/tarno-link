@@ -107,6 +107,15 @@ void main() {
     expect((item('a').doneBy, item('a').guest), ('anna', null));
   });
 
+  test('Wem ein Eintrag zugeordnet ist, steht nicht in der Kopie', () {
+    final d = _data()
+      ..put(const ListItem(
+          id: 'c', sort: 3, listId: 'l', text: 'Zelt', personIds: ['anna']));
+    final shared = SharedList.decode(SharedList.encode(d, _list));
+    expect(shared.items.last.text, 'Zelt');
+    expect(shared.items.last.personIds, isEmpty);
+  });
+
   test('Merkliste: ohne Termine, und niemand hakt ab', () {
     const list = PlannerList(id: 'l', sort: 1, name: 'Ideen', memo: true);
     final d = _data()

@@ -107,6 +107,29 @@ void main() {
     expect(all.past.map((e) => e.title), ['vorab', 'beendet~1']);
   });
 
+  test('Alle Termine: Wechselt eine Wiederholung die Person, behält jede ihre',
+      () {
+    ListItem turn(String id, String person, {bool done = false}) => ListItem(
+        id: id,
+        sort: 1,
+        listId: 'l',
+        text: id,
+        done: done,
+        due: parseWall('2027-01-05'),
+        personIds: [person]);
+    final d = AppData()
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'tom', sort: 2, name: 'Tom'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Aufgaben'))
+      ..put(turn('i', 'mia', done: true))
+      ..put(turn('i~1', 'tom'));
+    final day = parseWall('2027-01-05');
+    final mia = allEntries(d, day, const CalendarFilter.person('mia'));
+    expect(mia.past.single.item!.id, 'i');
+    expect(mia.upcoming, isEmpty);
+    expect(allEntries(d, day).past, isEmpty);
+  });
+
   test('Monatlich am 31. gilt in kurzen Monaten der letzte Tag', () {
     final e = event('2027-01-31', '2027-01-31', repeat: Repeat.monthly);
     expect(days(e, '2027-02-01', '2027-04-30'),
@@ -162,6 +185,17 @@ void main() {
     expect(titles(const CalendarFilter.family()), ['familie']);
     expect(titles(const CalendarFilter.person('mia')), ['Heft kaufen', 'arzt']);
     expect(titles(const CalendarFilter.person('anna')), ['arzt', 'yoga']);
+    // Zugeordnet zählt, wer am Eintrag steht, nicht mehr die Liste.
+    d.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Heft kaufen',
+        due: parseWall('2027-01-05'),
+        personIds: const ['anna']));
+    expect(titles(const CalendarFilter.person('mia')), ['arzt']);
+    expect(titles(const CalendarFilter.person('anna')),
+        ['Heft kaufen', 'arzt', 'yoga']);
   });
 
   test('Überfällig ist nur Offenes von früheren Tagen, Ältestes zuerst', () {

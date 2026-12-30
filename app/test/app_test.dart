@@ -1164,6 +1164,98 @@ void main() {
     expect((saved.title, saved.by), ('Schwimmen', 'anna'));
   });
 
+  testWidgets('Einträge Personen zuordnen, beim Anlegen und danach',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Aufgaben')));
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.text('Aufgaben'));
+    await tap(find.byTooltip('Eintrag hinzufügen'));
+    await tester.scrollUntilVisible(
+        find.widgetWithText(InputChip, 'Person'), 100,
+        scrollable: find
+            .ancestor(
+                of: find.widgetWithText(InputChip, 'Termin'),
+                matching: find.byType(Scrollable))
+            .first);
+    await tap(find.widgetWithText(InputChip, 'Person'));
+    await tap(find.widgetWithText(FilterChip, 'Mia'));
+    await tap(find.text('Übernehmen'));
+    expect(find.widgetWithText(InputChip, 'Mia'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Müll rausbringen');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.personIds, ['k']);
+    expect(find.byTooltip('Für Mia'), findsOneWidget);
+    // Gilt nur für diesen einen Eintrag.
+    expect(find.widgetWithText(InputChip, 'Mia'), findsNothing);
+
+    await tap(find.text('Müll rausbringen'));
+    await tap(find.widgetWithText(FilterChip, 'Anna'));
+    await tap(find.text('Speichern'));
+    expect(state.data.items.single.personIds, ['k', 'a']);
+    expect(find.byTooltip('Für Mia, Anna'), findsOneWidget);
+
+    // Schließt erst die Eingabe, dann die Liste.
+    for (var i = 0; i < 2; i++) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    await tap(find.text('Familie').last);
+    await tap(find.text('Anna'));
+    expect(find.text('Einträge ohne Termin'), findsOneWidget);
+    await tap(find.byType(Checkbox));
+    expect(state.data.items.single.done, isTrue);
+    expect(find.text('Einträge ohne Termin'), findsNothing);
+  });
+
+  testWidgets('Zugeordnete Einträge auf schmalen Bildschirmen, Unbekannte bleiben',
+      (tester) async {
+    init();
+    await state.update((d) {
+      for (final (i, id) in ['a', 'b', 'c', 'e'].indexed) {
+        d.put(Member(id: id, sort: i, name: 'Name $id'));
+      }
+      d
+        ..put(const PlannerList(
+            id: 'l', sort: 1, name: 'Angebote', offers: true))
+        ..put(const ListItem(
+            id: 'i',
+            sort: 1,
+            listId: 'l',
+            text: 'Tee',
+            price: 1299,
+            links: ['https://example.org'],
+            personIds: ['a', 'b', 'c', 'e', 'fehlt']));
+    });
+    await start(tester);
+    tester.view.physicalSize = const Size(340, 850);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Angebote'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Tee')).height, lessThan(30));
+    expect(tester.takeException(), isNull);
+
+    // Die Person ist noch nicht abgeglichen.
+    await tester.tap(find.text('Tee'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.personIds, ['a', 'b', 'c', 'e', 'fehlt']);
+  });
+
   testWidgets('Termin für ein Elternteil anlegen und danach filtern',
       (tester) async {
     init();
