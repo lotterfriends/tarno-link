@@ -137,7 +137,8 @@ class _DiaryEditorState extends State<DiaryEditor> {
       return false;
     }
     if (!await confirmAudience(context,
-        from: _old?.audience, to: _audience, name: name)) {
+        from: _old?.audience, to: _audience,
+        what: '„$name“ mit allen Einträgen')) {
       return false;
     }
     final diary = Diary(

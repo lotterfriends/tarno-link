@@ -1706,6 +1706,48 @@ class AppData {
     return id;
   }
 
+  /// Verschiebt die Einträge [ids] in die Liste [to] und liefert ihre neuen IDs.
+  ///
+  /// Wie bei [setAudience] entstehen sie dort neu, und die alten werden
+  /// gelöscht: Ändert ein Gerät ohne Netz gerade den alten, ist er höchstens
+  /// doppelt da, nie ohne seine Bilder. Abgehaktes bleibt, wo es ist; andere
+  /// bekämen sonst gemeldet, es sei gerade abgehakt worden. Für die Vorschläge
+  /// der bisherigen Liste zählt Verschobenes nicht.
+  List<String> moveItems(Iterable<String> ids, String to) {
+    if (list(to) == null) return [];
+    final moved = <String>[];
+    for (final id in ids) {
+      final old = _item(id);
+      if (old == null || old.done || old.listId == to) continue;
+      final item = old._copy(id: newId(), listId: to);
+      put(item);
+      final images = <String, String>{};
+      for (final p in imagePartsOf(old)) {
+        put(ItemImagePart(
+            id: ItemImagePart.idOf(
+                images.putIfAbsent(p.imageId, newId), p.index),
+            sort: p.sort,
+            listId: to,
+            series: item.series,
+            count: p.count,
+            file: p.file));
+      }
+      _drop(old);
+      moved.add(item.id);
+    }
+    return moved;
+  }
+
+  /// Entfernt [item] und, wenn sie kein anderer Eintrag derselben Wiederholung
+  /// mehr zeigt, seine Bilder.
+  void _drop(ListItem item) {
+    table(Kind.item).remove(item.id);
+    if (itemsOf(item.listId).any((i) => i.series == item.series)) return;
+    for (final p in imagePartsOf(item)) {
+      table(Kind.image).remove(p.id);
+    }
+  }
+
   /// Ändert, wer das Tagebuch [old] sieht, wie [setAudience].
   String setDiaryAudience(Diary old, Audience audience) {
     if (old.audience == audience) return old.id;
@@ -1792,12 +1834,7 @@ class AppData {
             .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
       case ListItem():
         _remember(e);
-        // Andere Einträge derselben Wiederholung zeigen dieselben Bilder.
-        if (!itemsOf(e.listId).any((i) => i.series == e.series && i.id != e.id)) {
-          for (final p in imagePartsOf(e)) {
-            table(Kind.image).remove(p.id);
-          }
-        }
+        _drop(e);
       case ListCategory() ||
             CalendarEvent() ||
             Note() ||

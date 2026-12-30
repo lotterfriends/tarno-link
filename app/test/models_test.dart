@@ -217,6 +217,41 @@ void main() {
     expect(d.items.single.audience, Audience.parents);
   });
 
+  test('Einträge verschieben: Bilder kommen mit, Erledigtes bleibt', () {
+    final personal = newListId(Audience.personal);
+    final item = ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Tonne',
+        note: 'grün',
+        due: parseWall('2027-01-05'),
+        repeat: ItemRepeat(RepeatUnit.day));
+    final d = AppData()
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Müll'))
+      ..put(PlannerList(id: personal, sort: 2, name: 'Meins'))
+      ..put(item);
+    NewItemImage('A' * 100000).addTo(d, item);
+    d.setDone('i', true, at: DateTime(2027, 1, 5));
+    final next = d.items.firstWhere((i) => !i.done);
+
+    expect(d.moveItems(['i', next.id, 'weg'], 'fehlt'), isEmpty);
+    final id = d.moveItems(['i', next.id, 'weg'], personal).single;
+    final moved = d.itemsOf(personal).single;
+    expect(moved.toJson(),
+        {...next.toJson(), 'id': id, 'list': personal});
+    expect(d.imagesOf(moved), hasLength(1));
+    // Der erledigte Vorgänger behält seine.
+    expect(d.itemsOf('l').single.id, 'i');
+    expect(d.imagesOf(d.itemsOf('l').single), hasLength(1));
+    expect(d.table(Kind.past), isEmpty);
+
+    final back = d.moveItems([id], 'l').single;
+    expect(d.itemsOf(personal), isEmpty);
+    expect(d.part(Audience.personal).imageParts, isEmpty);
+    expect(d.imagesOf(d.items.firstWhere((i) => i.id == back)), hasLength(1));
+  });
+
   test('Bilder: wiederholen, umziehen, löschen, zurücknehmen', () {
     const l = PlannerList(id: 'l', sort: 1, name: 'Müll');
     final item = ListItem(

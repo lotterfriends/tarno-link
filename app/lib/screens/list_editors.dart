@@ -14,6 +14,7 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
+import '../widgets/move_items.dart';
 import 'page_images_screen.dart';
 import '../widgets/repeat_picker.dart';
 
@@ -78,12 +79,14 @@ class _ListEditorState extends State<ListEditor> {
       return false;
     }
     if (!await confirmAudience(context,
-        from: _old?.audience, to: _audience, name: name)) {
+        from: _old?.audience, to: _audience,
+        what: '„$name“ mit allen Einträgen')) {
       return false;
     }
     if (_old != null &&
         _old.audience != _audience &&
-        !await state.hasImages(_old)) {
+        !await state.hasImages(
+            state.data.imageParts.where((p) => p.listId == _old.id))) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Einige Bilder dieser Liste fehlen noch auf diesem '
@@ -448,6 +451,9 @@ class _ItemEditorState extends State<ItemEditor> {
   String? _chosen;
   bool _listMissing = false;
 
+  /// Liste, in die der Eintrag beim Speichern umzieht.
+  String? _moveTo;
+
   PlannerList? _target(AppData data) {
     if (widget.list != null) return widget.list;
     final lists = data.taskLists;
@@ -522,9 +528,22 @@ class _ItemEditorState extends State<ItemEditor> {
       showImagesLoading(context);
       return false;
     }
+    final moveTo = _moveTo == null ? null : state.data.list(_moveTo);
+    if (_moveTo != null && moveTo == null) {
+      setState(() => _moveTo = null);
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Die gewählte Liste gibt es nicht mehr. '
+              'Bitte wähle eine andere.')));
+      return false;
+    }
+    if (moveTo != null &&
+        !await confirmMove(context, [_old], moveTo, removed: _removed)) {
+      return false;
+    }
     final store = offer ? _store.text.trim() : '';
     final images = NewItemImage.all(_added.jpegs);
     var gone = false;
+    var moved = <String>[];
     await state.update(images: {
       for (final i in images) ...i.contents,
     }, (d) {
@@ -564,6 +583,10 @@ class _ItemEditorState extends State<ItemEditor> {
       for (final i in images) {
         i.addTo(d, item);
       }
+      if (moveTo != null) {
+        // Woanders gerade abgehakt: Dann zieht um, was darauf folgt.
+        moved = d.moveItems([_old.id, if (toggled) ?now.next], moveTo.id);
+      }
     });
     if (gone) {
       if (mounted) setState(() => _listMissing = true);
@@ -571,6 +594,10 @@ class _ItemEditorState extends State<ItemEditor> {
           content: Text('„${target.name}“ gibt es so nicht mehr. '
               'Bitte wähle eine andere Liste.')));
       return false;
+    }
+    if (moveTo != null) {
+      showMoved(messenger, state,
+          ids: moved, text: text, to: moveTo, from: _old.listId);
     }
     if (isNew) {
       _lastList = target.id;
@@ -608,6 +635,13 @@ class _ItemEditorState extends State<ItemEditor> {
       _loadingImages = false;
       _added.add(jpegs);
     });
+  }
+
+  Future<void> _pickMove() async {
+    final id = await pickTargetList(context,
+        what: '„${_old.text}“', selected: _moveTo ?? _old.listId);
+    if (id == null || !mounted) return;
+    setState(() => _moveTo = id == _old.listId ? null : id);
   }
 
   Future<void> _pickDue() async {
@@ -698,6 +732,12 @@ class _ItemEditorState extends State<ItemEditor> {
     final target = _target(data);
     final isNew = widget.point != null;
     final offers = target?.offers ?? false;
+    // Auch, was aus einer Angebotsliste hierher verschoben wurde.
+    final offer = offers ||
+        !isNew &&
+            (_old.store != null ||
+                _old.price != null ||
+                _old.validUntil != null);
     final memo = target?.memo ?? false;
     return EditorFrame(
       title: isNew
@@ -726,7 +766,14 @@ class _ItemEditorState extends State<ItemEditor> {
             onChanged: (id) => setState(() => _chosen = id),
           ),
         ],
-        if (offers) ...[
+        if (!isNew && !_old.done)
+          PickerField(
+            label: 'Liste',
+            icon: Icons.drive_file_move_outlined,
+            value: (data.list(_moveTo) ?? target)?.name,
+            onTap: _pickMove,
+          ),
+        if (offer) ...[
           TextField(
             controller: _store,
             textCapitalization: TextCapitalization.words,

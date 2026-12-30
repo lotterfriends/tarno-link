@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
 import '../widgets/item_text.dart';
+import '../widgets/move_items.dart';
 import '../widgets/repeat_picker.dart';
 import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
@@ -273,6 +274,8 @@ class _ListScreenState extends State<ListScreen> {
     final details = itemDetails(context, shown,
         checked: item.doneAt == null ? null : formatChecked(item, state.data),
         images: showImages ? 0 : images.length,
+        // In einer Angebotsliste steht er schon darüber.
+        store: !list.offers,
         maxLines: 2);
     final tile = Dismissible(
       key: ValueKey(item.id),
@@ -323,12 +326,28 @@ class _ListScreenState extends State<ListScreen> {
                 ],
               ),
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
+        onLongPress: item.done ? null : () => moveItems(context, [item]),
       ),
     );
     return Padding(
       key: ValueKey(item.id),
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(child: tile),
+    );
+  }
+
+  /// Verschiebt alle gültigen Angebote eines Marktes, etwa auf die
+  /// Einkaufsliste. Beim Suchen stehen hier nicht alle.
+  Widget? _moveStore(String store, List<ListItem> items) {
+    final valid = items.where((i) => !i.expiredOn(today())).toList();
+    if (_searching || valid.isEmpty) return null;
+    return Tooltip(
+      message: store.isEmpty
+          ? 'Angebote ohne Supermarkt verschieben'
+          : 'Alle Angebote von $store verschieben',
+      child: TextButton(
+          onPressed: () => moveItems(context, valid),
+          child: const Text('Verschieben')),
     );
   }
 
@@ -649,7 +668,8 @@ class _ListScreenState extends State<ListScreen> {
                               text: 'Diese Liste ist noch leer.'),
                         if (list.offers)
                           ...itemsByStore(
-                              open, (i) => _tile(context, i, list))
+                              open, (i) => _tile(context, i, list),
+                              action: _moveStore)
                         else
                           for (final i in open) _tile(context, i, list),
                         if (paused.isNotEmpty) ...[
