@@ -148,21 +148,30 @@ class _RecipeEditorState extends State<RecipeEditor> {
         ..._starters,
         ..._categories,
       ])
-        if (seen.add(c.toLowerCase())) c,
+        if (seen.add(c.toLowerCase()))
+          // Hier gewählt: in der Schreibweise, die gespeichert wird.
+          _categories
+                  .where((x) => x.toLowerCase() == c.toLowerCase())
+                  .firstOrNull ??
+              c,
     ];
   }
 
-  /// Wählt die eingetippte Kategorie, in der Schreibweise, die es schon gibt.
+  /// Wählt die eingetippte Kategorie, in der Schreibweise der anderen
+  /// Rezepte. Hat sie nur dieses, lässt sich die Schreibweise so ändern.
   void _addCategory() {
     final text = _category.text.trim();
     if (text.isEmpty) return;
     bool same(String c) => c.toLowerCase() == text.toLowerCase();
-    if (!_categories.any(same)) {
-      _categories.add(_choices(context.read<AppState>().data)
-              .where(same)
-              .firstOrNull ??
-          text);
-    }
+    final others = context
+        .read<AppState>()
+        .data
+        .recipes
+        .where((r) => r.id != _old?.id)
+        .expand((r) => r.categories);
+    final name = others.followedBy(_starters).where(same).firstOrNull ?? text;
+    final at = _categories.indexWhere(same);
+    at < 0 ? _categories.add(name) : _categories[at] = name;
     _category.clear();
   }
 

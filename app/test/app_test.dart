@@ -802,6 +802,19 @@ void main() {
     expect(state.data.recipe('b')!.categories, ['Backen', 'Ofen', 'Frühstück']);
     expect(state.data.recipeCategories, ['Backen', 'Frühstück', 'Ofen']);
 
+    // Nur dieses Rezept hat „Frühstück“: Die Schreibweise lässt sich ändern.
+    await tester.tap(find.byTooltip('Rezept bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'FRÜHSTÜCK');
+    await tester.tap(find.byTooltip('Kategorie hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, 'FRÜHSTÜCK'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'Frühstück'), findsNothing);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.recipe('b')!.categories, ['Backen', 'Ofen', 'FRÜHSTÜCK']);
+
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilterChip, 'Ofen'));
