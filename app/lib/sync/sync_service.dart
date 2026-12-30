@@ -271,6 +271,11 @@ class SyncService extends ChangeNotifier {
   /// von MAX_RECORD_BYTES).
   static const maxRecordBytes = 48 * 1024;
 
+  /// Passt [e] in einen Datensatz? Mit etwas Luft für Namen, Zeitstempel und
+  /// Verschlüsselung.
+  static bool fits(Entity e) =>
+      utf8.encode(jsonEncode(e.toJson())).length <= maxRecordBytes - 512;
+
   /// Hinweis zu Datensätzen, die zu groß für die Übertragung sind.
   @visibleForTesting
   static String tooLargeNotice(List<String> names) {
