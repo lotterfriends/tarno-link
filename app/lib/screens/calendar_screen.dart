@@ -26,6 +26,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   CalendarFilter _filter = const CalendarFilter.all();
   bool _showOverdue = true;
 
+  /// Zuerst nur die ältesten, damit der gewählte Tag sichtbar bleibt.
+  static const _fewOverdue = 3;
+  bool _allOverdue = false;
+
   void _moveMonth(int by) => setState(() {
         _month = DateTime.utc(_month.year, _month.month + by);
         final now = today();
@@ -115,6 +119,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
       if (overdue.isNotEmpty) ...[
         Semantics(
           header: true,
+          // Sonst lässt sich die Überschrift im Browser per Screenreader nicht
+          // betätigen.
+          button: true,
           expanded: _showOverdue,
           child: InkWell(
             borderRadius: cardRadius,
@@ -137,9 +144,18 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
           ),
         ),
-        if (_showOverdue)
-          for (final e in overdue)
+        if (_showOverdue) ...[
+          for (final e
+              in _allOverdue ? overdue : overdue.take(_fewOverdue))
             EntryTile.overdue(e, key: ValueKey(e.item!.id)),
+          if (overdue.length > _fewOverdue)
+            TextButton(
+              onPressed: () => setState(() => _allOverdue = !_allOverdue),
+              child: Text(_allOverdue
+                  ? 'Weniger anzeigen'
+                  : 'Alle ${overdue.length} anzeigen'),
+            ),
+        ],
       ],
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
