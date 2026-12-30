@@ -441,7 +441,10 @@ class CalendarEvent extends Entity {
   /// Einzeln gelöschte Wiederholungen (Tag des Beginns, `yyyy-MM-dd`).
   final List<String> skip;
 
-  CalendarEvent copyWith({List<String>? childIds, List<String>? skip}) =>
+  CalendarEvent copyWith(
+          {List<String>? childIds,
+          List<String>? parentIds,
+          List<String>? skip}) =>
       CalendarEvent(
         id: id,
         sort: sort,
@@ -450,7 +453,7 @@ class CalendarEvent extends Entity {
         end: end,
         allDay: allDay,
         childIds: childIds ?? this.childIds,
-        parentIds: parentIds,
+        parentIds: parentIds ?? this.parentIds,
         location: location,
         note: note,
         repeat: repeat,
@@ -893,6 +896,26 @@ class AppData {
   List<Member> accountsOf(String childId) =>
       members.where((m) => !m.removed && m.childId == childId).toList();
 
+  /// Darf das Konto [m] zum Kind [childId] gehören? Nur Kinderkonten, die es
+  /// noch gibt und die zu keinem anderen Kind gehören.
+  bool canLink(Member m, String? childId) =>
+      m.childRole &&
+      !m.removed &&
+      (m.childId == childId || child(m.childId) == null);
+
+  /// Verknüpft das Kind [childId] mit dem Konto [to] statt [from]. Was sich
+  /// inzwischen anderswo geändert hat, bleibt unberührt.
+  void relink(String childId, {String? from, String? to}) {
+    final old = member(from);
+    if (old != null && old.childId == childId) {
+      put(old.copyWith(childId: () => null));
+    }
+    final next = member(to);
+    if (next != null && canLink(next, childId)) {
+      put(next.copyWith(childId: () => childId));
+    }
+  }
+
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
       table(Kind.category)[id] as ListCategory?;
@@ -1040,16 +1063,30 @@ class AppData {
   void delete(Entity e) {
     switch (e) {
       case Child():
-        for (final l in lists.where((l) => l.personId == e.id)) {
+        // Auch, was über ein verknüpftes Konto bei diesem Kind steht.
+        final ids = {
+          e.id,
+          for (final m in members)
+            if (m.childId == e.id) m.id,
+        };
+        for (final l in lists.where((l) => ids.contains(l.personId))) {
           delete(l);
         }
-        table(Kind.note).removeWhere((_, n) => (n as Note).personId == e.id);
-        for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
-          final rest = ev.childIds.where((c) => c != e.id).toList();
+        table(Kind.note)
+            .removeWhere((_, n) => ids.contains((n as Note).personId));
+        List<String> without(List<String> all) =>
+            all.where((id) => !ids.contains(id)).toList();
+        for (final ev in events) {
+          final kids = without(ev.childIds);
+          final parents = without(ev.parentIds);
+          if (kids.length == ev.childIds.length &&
+              parents.length == ev.parentIds.length) {
+            continue;
+          }
           // Nicht zum Familientermin machen, was nur dieses Kind betraf.
-          rest.isEmpty && ev.parentIds.isEmpty
+          kids.isEmpty && parents.isEmpty
               ? delete(ev)
-              : put(ev.copyWith(childIds: rest));
+              : put(ev.copyWith(childIds: kids, parentIds: parents));
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);

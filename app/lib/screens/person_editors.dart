@@ -94,12 +94,8 @@ class _PersonEditorState extends State<PersonEditor> {
           color: _color,
           photo: _photo,
         ));
-        if (_account == _accountBefore) return;
-        for (final m in d.accountsOf(id)) {
-          d.put(m.copyWith(childId: () => null));
-        }
-        if (d.member(_account) case final m?) {
-          d.put(m.copyWith(childId: () => id));
+        if (_account != _accountBefore) {
+          d.relink(id, from: _accountBefore, to: _account);
         }
       });
     }
@@ -111,7 +107,8 @@ class _PersonEditorState extends State<PersonEditor> {
     if (!await confirmDelete(context,
         title: '${_old!.name} löschen?',
         text: 'Auch die Listen, Notizen und Termine von ${_old.name} werden '
-            'bei allen gelöscht. Termine mit anderen Personen bleiben.')) {
+            'bei allen gelöscht. Termine mit anderen Personen bleiben.'
+            '${state.data.accountsOf(_old.id).isEmpty ? '' : ' Das Konto bleibt bestehen.'}')) {
       return false;
     }
     await state.delete(_old);
@@ -126,9 +123,11 @@ class _PersonEditorState extends State<PersonEditor> {
     final accounts = [
       if (_old is! Member && state.sync.account != null)
         for (final m in data.members)
-          if (!m.removed &&
-              (m.id == _accountBefore ||
-                  m.childRole && data.child(m.childId) == null))
+          // Das gewählte bleibt in der Auswahl, auch wenn es sich
+          // inzwischen ändert.
+          if (m.id == _account ||
+              m.id == _accountBefore ||
+              data.canLink(m, _old?.id))
             m,
     ];
     final preview = Child(

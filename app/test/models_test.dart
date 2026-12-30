@@ -94,10 +94,33 @@ void main() {
     expect(entriesBetween(d, day, day).single.people(d).map((p) => p.id),
         ['k']);
 
-    // Ohne das Kind steht das Konto wieder für sich.
+    // Mit dem Kind verschwindet, was bei ihm stand; das Konto bleibt.
     d.delete(kid);
     expect(d.people.map((p) => p.id), ['o']);
-    expect(d.listsOf('o').single.id, 'l');
+    expect(d.lists, isEmpty);
+    expect(d.notes, isEmpty);
+    expect(d.events, isEmpty);
+  });
+
+  test('Verknüpfen lässt in Ruhe, was sich inzwischen geändert hat', () {
+    Member account(String id, {String? child, bool role = true}) => Member(
+        id: id, sort: 1, name: id, childId: child, childRole: role);
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'k2', sort: 2, name: 'Ben'))
+      ..put(account('a', child: 'k'))
+      ..put(account('b', child: 'k'))
+      ..put(account('elternteil', role: false))
+      ..put(account('bens', child: 'k2'))
+      ..put(account('frei'));
+    d.relink('k', from: 'a', to: 'elternteil');
+    d.relink('k', to: 'bens');
+    expect(d.member('a')!.childId, isNull);
+    expect(d.member('b')!.childId, 'k');
+    expect(d.member('elternteil')!.childId, isNull);
+    expect(d.member('bens')!.childId, 'k2');
+    d.relink('k', to: 'frei');
+    expect(d.member('frei')!.childId, 'k');
   });
 
   test('Kategorie löschen behält die Listen', () {
