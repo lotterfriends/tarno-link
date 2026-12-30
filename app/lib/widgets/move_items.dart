@@ -28,6 +28,7 @@ Future<String?> pickTargetList(BuildContext context,
                     ?data.category(l.categoryId)?.name,
                     ?data.person(l.personId)?.name,
                     if (l.memo) 'Merkliste',
+                    if (data.share(l.id) != null) 'Per Link freigegeben',
                   ].join(' · ')) {
                     '' => null,
                     final text => Text(text),
@@ -72,18 +73,44 @@ Future<bool> confirmMove(
           : '${items.length} Einträge')) {
     return false;
   }
-  if (await state.hasImages([
+  final data = state.data;
+  final parts = [
     for (final i in items)
-      for (final p in state.data.imagePartsOf(i))
+      for (final p in data.imagePartsOf(i))
         if (!removed.contains(p.imageId)) p,
-  ])) {
+  ];
+  // Von einem Bild können auch erst einige Teile angekommen sein.
+  final whole = {
+    for (final i in items)
+      for (final image in data.imagesOf(i)) image.id,
+  };
+  if (parts.every((p) => whole.contains(p.imageId)) &&
+      await state.hasImages(parts)) {
     return true;
   }
-  messenger.showSnackBar(const SnackBar(
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(
       content: Text('Einige Bilder fehlen noch auf diesem Gerät und gingen '
           'beim Verschieben verloren. Bitte starte die App neu, wenn sie '
           'online ist, oder entferne die Bilder.')));
   return false;
+}
+
+/// `false`, wenn sich [change] nicht speichern ließ.
+Future<bool> _move(ScaffoldMessengerState messenger, AppState state,
+    void Function(AppData d) change) async {
+  try {
+    await state.update(change);
+    return true;
+  } catch (e) {
+    debugPrint('Nicht verschoben: $e');
+    messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(
+        content: Text('Das hat nicht geklappt. Ist der Speicher voll?')));
+    return false;
+  }
 }
 
 /// Meldet, dass die Einträge [ids] jetzt in [to] stehen, und bietet an, sie
@@ -107,7 +134,8 @@ void showMoved(ScaffoldMessengerState messenger, AppState state,
           ? null
           : SnackBarAction(
               label: 'Rückgängig',
-              onPressed: () => state.update((d) => d.moveItems(ids, from)),
+              onPressed: () =>
+                  _move(messenger, state, (d) => d.moveItems(ids, from)),
             ),
     ));
 }
@@ -126,8 +154,10 @@ Future<void> moveItems(BuildContext context, List<ListItem> items) async {
   if (to == null || !context.mounted) return;
   if (!await confirmMove(context, items, to)) return;
   var ids = <String>[];
-  await state.update(
-      (d) => ids = d.moveItems([for (final i in items) i.id], to.id));
+  if (!await _move(messenger, state,
+      (d) => ids = d.moveItems([for (final i in items) i.id], to.id))) {
+    return;
+  }
   showMoved(messenger, state,
       ids: ids, text: items.first.text, to: to, from: from);
 }

@@ -623,6 +623,36 @@ void main() {
     expect(state.data.list(item.listId)!.name, 'Wohnzimmer');
     expect(find.text('„Stehlampe“ nach „Wohnzimmer“ verschoben'),
         findsOneWidget);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+
+    // Erst ein Teil des Bildes ist angekommen: noch nicht verschieben.
+    final back = state.data.items.single;
+    await state.put(ItemImagePart(
+        id: 'b.0',
+        sort: 1,
+        listId: personal,
+        series: back.series,
+        count: 2,
+        file: 'b.0'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Stehlampe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sichtbar machen'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Einige Bilder fehlen'), findsOneWidget);
+    expect(state.data.items.single.listId, personal);
+
+    // Verschiebt ihn jemand, während er hier offen ist, entsteht kein zweiter.
+    await tester.tap(find.text('Stehlampe'));
+    await tester.pumpAndSettle();
+    await state.update((d) => d.moveItems([back.id], 'l'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.listId, 'l');
+    expect(find.textContaining('inzwischen jemand verschoben'), findsWidgets);
   });
 
   testWidgets('Lässt sich ein Bild nicht speichern, bleibt die Eingabe',

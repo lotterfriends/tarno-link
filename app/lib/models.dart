@@ -1733,6 +1733,10 @@ class AppData {
             file: p.file));
       }
       _drop(old);
+      // Kommt er zurück, lässt sich das Abhaken davor weiter zurücknehmen.
+      for (final i in items.where((i) => i.next == id)) {
+        put(i._copy(next: () => item.id));
+      }
       moved.add(item.id);
     }
     return moved;

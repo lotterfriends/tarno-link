@@ -543,6 +543,7 @@ class _ItemEditorState extends State<ItemEditor> {
     final store = offer ? _store.text.trim() : '';
     final images = NewItemImage.all(_added.jpegs);
     var gone = false;
+    var lost = false;
     var moved = <String>[];
     await state.update(images: {
       for (final i in images) ...i.contents,
@@ -552,6 +553,9 @@ class _ItemEditorState extends State<ItemEditor> {
       if (gone) return;
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
+      // Verschoben oder gelöscht: Sonst stünde er danach doppelt da.
+      lost = !isNew && now == null;
+      if (lost) return;
       final toggled = now != null && now.done != _old.done;
       // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
       final missed = toggled && _pause != null;
@@ -593,6 +597,13 @@ class _ItemEditorState extends State<ItemEditor> {
       messenger.showSnackBar(SnackBar(
           content: Text('„${target.name}“ gibt es so nicht mehr. '
               'Bitte wähle eine andere Liste.')));
+      return false;
+    }
+    if (lost) {
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Diesen Eintrag hat inzwischen jemand verschoben oder '
+              'gelöscht. Deine Änderung ist nicht gespeichert.')));
       return false;
     }
     if (moveTo != null) {

@@ -250,6 +250,11 @@ void main() {
     expect(d.itemsOf(personal), isEmpty);
     expect(d.part(Audience.personal).imageParts, isEmpty);
     expect(d.imagesOf(d.items.firstWhere((i) => i.id == back)), hasLength(1));
+
+    // Danach lässt sich auch das Abhaken noch zurücknehmen.
+    d.setDone('i', false, at: DateTime(2027, 1, 5));
+    expect(d.items.single.id, 'i');
+    expect(d.items.single.repeat, isNotNull);
   });
 
   test('Bilder: wiederholen, umziehen, löschen, zurücknehmen', () {
