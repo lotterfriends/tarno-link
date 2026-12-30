@@ -41,7 +41,7 @@ Die Rechte an Konten setzt auch der Server durch, die übrigen Rechte nur die Ap
 
 **Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
 
-**Persönliche Listen** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar.
+**Persönliche Listen** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar. Wer auf einem Gerät ein anderes Konto anmeldet, entfernt dort die persönlichen Listen des vorigen, nach einer Rückfrage.
 
 **Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
 

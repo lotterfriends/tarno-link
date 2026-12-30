@@ -2,12 +2,15 @@ import 'models.dart';
 
 /// Einträge, die ein anderes Mitglied als [me] zwischen [before] und [after]
 /// abgehakt hat. Was vor [since] (ms) geschah, zählt nicht: Nach dem Anmelden
-/// kommt der ganze Verlauf der Familie auf einmal.
+/// kommt der ganze Verlauf der Familie auf einmal. Ebenso wenig zählt eine
+/// Liste, die es hier vorher nicht gab: Macht jemand eine persönliche Liste
+/// sichtbar, ist darin womöglich längst Abgehaktes.
 List<ListItem> newlyChecked(AppData before, AppData after,
         {required String me, required int since}) =>
     after.items.where((i) {
       if (!i.done || i.doneBy == null || i.doneBy == me) return false;
       if ((i.doneAt ?? 0) < since) return false;
+      if (before.list(i.listId) == null) return false;
       final old = before.table(Kind.item)[i.id] as ListItem?;
       return old == null || !old.done;
     }).toList();

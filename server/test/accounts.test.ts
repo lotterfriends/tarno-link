@@ -357,6 +357,14 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       conn.ws.send(encodePush(1, [{ key: Buffer.alloc(16, 1), data: Buffer.from('geheim') }]));
       assert.equal((await conn.next())[0], Op.ack);
       assert.equal(await store.vaultCount(), before);
+      // Er wird keine neue Familie.
+      const found = await call({ op: 'register', user: newUser(), auth: b64(32), vault, box: 'QUFB' });
+      assert.equal(found['error'], ErrorCode.forbidden);
+      // Er läuft nicht ab, solange es das Konto gibt.
+      const own = vaultHash(Buffer.from(vault, 'base64'));
+      await new Promise((r) => setTimeout(r, 1100));
+      await store.expire(new Date(Date.now() + 5000), (v) => !v.equals(own));
+      assert.equal((await store.head(own)).seq, 1);
       assert.equal((await sync(vault, b.token)).reply['error'], ErrorCode.sessionInvalid);
       assert.equal((await sync(vault)).reply['error'], ErrorCode.sessionInvalid);
       // Auch in der Familie taucht nichts davon auf.

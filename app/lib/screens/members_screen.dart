@@ -139,9 +139,12 @@ class _MembersScreenState extends State<MembersScreen> {
                 'Server und auf diesem Gerät.'
             : self
                 ? 'Du verlierst den Zugang zur Familie, und die Daten werden '
-                    'von diesem Gerät entfernt. Die anderen behalten sie.'
+                    'von diesem Gerät entfernt. Die anderen behalten sie. '
+                    'Deine persönlichen Listen werden endgültig gelöscht.'
                 : 'Das Konto wird gelöscht und bekommt keine Änderungen mehr. '
-                    'Was schon auf den Geräten liegt, bleibt dort.'),
+                    'Was schon auf den Geräten liegt, bleibt dort. Persönliche '
+                    'Listen des Kontos werden auf dem Server endgültig '
+                    'gelöscht.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c),

@@ -59,6 +59,11 @@ class AppState extends ChangeNotifier {
   bool _rolesChecked = false;
   bool _openingPersonal = false;
   Timer? _personalRetry;
+  bool _disposed = false;
+
+  /// Warum sich der persönliche Bereich nicht öffnen lässt; solange liegen
+  /// persönliche Listen nur auf diesem Gerät.
+  String? personalError;
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
@@ -99,13 +104,19 @@ class AppState extends ChangeNotifier {
   /// Merkt sich, dass die persönlichen Listen auf diesem Gerät dem Konto
   /// [accountId] gehören. Meldet sich jemand anderes an, verschwinden sie.
   Future<void> claimPersonal(String accountId) async {
-    final owner = await _repo.loadPersonalOwner();
-    if (owner == accountId) return;
-    if (owner != null) await _clearPersonal();
+    if (await _repo.loadPersonalOwner() == accountId) return;
+    // Auch ohne bekannten Besitzer: Was hier liegt, gehört dann jemand anderem.
+    await _clearPersonal();
     await _repo.savePersonalOwner(accountId);
   }
 
+  /// Liegen hier persönliche Listen, die nicht dem Konto [accountId] gehören?
+  Future<bool> holdsForeignPersonal(String? accountId) async =>
+      data.lists.any((l) => l.personal) &&
+      (accountId == null || await _repo.loadPersonalOwner() != accountId);
+
   Future<void> _clearPersonal() async {
+    personalError = null;
     await personalSync.disable();
     await _repo.exclusive(() => _repo.personal.saveAll(AppData()));
     await _repo.savePersonalOwner(null);
@@ -120,11 +131,22 @@ class AppState extends ChangeNotifier {
       return;
     }
     _openingPersonal = true;
-    unawaited(accounts.openPersonal().then((_) {}, onError: (Object e) {
+    unawaited(accounts.openPersonal().then((_) {
+      if (_disposed) return;
+      _openingPersonal = false;
+      personalError = null;
+      notifyListeners();
+      // Inzwischen kann sich ein anderes Konto angemeldet haben.
+      _openPersonal();
+    }, onError: (Object e) {
+      if (_disposed) return;
+      _openingPersonal = false;
+      personalError = '$e';
+      notifyListeners();
       _personalRetry?.cancel();
       _personalRetry = Timer(const Duration(minutes: 1), _openPersonal);
       debugPrint('Persönliche Listen nicht abgeglichen: $e');
-    }).whenComplete(() => _openingPersonal = false));
+    }));
   }
 
   void _onSyncChanged() {
@@ -255,6 +277,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _tabs.cancel();
     _personalRetry?.cancel();
     sync

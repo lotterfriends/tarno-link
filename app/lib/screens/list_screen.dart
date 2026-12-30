@@ -42,6 +42,13 @@ class _ListScreenState extends State<ListScreen> {
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
 
+  void _onSaved(String id) {
+    if (!mounted || id == _listId) return;
+    // „Rückgängig“ bezöge sich noch auf die alte Liste.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _listId = id);
+  }
+
   @override
   void dispose() {
     _text.dispose();
@@ -418,7 +425,7 @@ class _ListScreenState extends State<ListScreen> {
                   context,
                   ListEditor(
                       list: list,
-                      onSaved: (id) => setState(() => _listId = id))),
+                      onSaved: _onSaved)),
             ),
             if (expired.isNotEmpty)
               PopupMenuButton<void>(

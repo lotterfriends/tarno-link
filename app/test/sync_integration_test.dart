@@ -364,9 +364,28 @@ void main() {
         ListItem(id: newId(), sort: 4, listId: id, text: 'Buch'));
     await waitFor(() => a2.state.data.items.length == 3, 'Buch');
 
-    // Meldet sich Ben auf Andreas Gerät an, sieht er ihre Listen nicht.
+    // Dieselbe Anmeldung unter anderer Adresse nimmt den Bereich mit.
+    final other = url.replaceFirst('127.0.0.1', 'localhost');
     await a2.state.accounts.login(
-        server: server, user: 'ben$suffix', password: 'noch ein passwort');
+        server: (url: other, key: null),
+        user: 'andrea$suffix',
+        password: 'neues passwort');
+    await waitFor(
+        () =>
+            a2.state.personalSync.url == other &&
+            a2.state.personalSync.status == SyncStatus.online,
+        'andere Adresse');
+    expect(a2.state.data.items, hasLength(3));
+
+    // Meldet sich Ben auf Andreas Gerät an, sieht er ihre Listen nicht.
+    Future<void> asBen(bool discard) => a2.state.accounts.login(
+        server: server,
+        user: 'ben$suffix',
+        password: 'noch ein passwort',
+        confirmDiscard: () async => discard);
+    await expectLater(asBen(false), throwsA(isA<AccountException>()));
+    expect(a2.state.data.items, hasLength(3));
+    await asBen(true);
     expect(a2.state.data.lists.map((l) => l.name), ['Einkauf']);
     expect(await a2.stored(), isNot(contains('Halskette')));
     await waitFor(() => a2.state.personalSync.status == SyncStatus.online,
@@ -378,6 +397,31 @@ void main() {
         .update((d) => id = d.setPersonal(d.list(id)!, false));
     await waitFor(() => b.state.data.items.length == 3, 'Ben sieht alles');
     expect(b.state.data.list(id)!.personal, isFalse);
+    // Längst Abgehaktes meldet sich dabei nicht.
+    expect(b.shown, isEmpty);
+
+    // Wechsel zu einer anderen Familie: Danach gehört das Gerät dem neuen
+    // Konto, das nächste sieht dessen persönliche Listen nicht.
+    await a2.state.accounts.register(
+        server: server,
+        user: 'cora$suffix',
+        password: 'langes passwort',
+        name: 'Cora',
+        invite: parseInvite(await a.state.accounts.invite(Role.parent))!.code);
+    await a2.state
+        .put(PlannerList(id: newPersonalListId(), sort: 1, name: 'Cora'));
+    final c = await FakePhone.start();
+    await c.state.accounts.register(
+        server: server,
+        user: 'dora$suffix',
+        password: 'langes passwort',
+        name: 'Dora');
+    await a2.state.accounts.login(
+        server: server, user: 'dora$suffix', password: 'langes passwort');
+    expect(a2.state.data.lists, isEmpty);
+    await a2.state
+        .put(PlannerList(id: newPersonalListId(), sort: 1, name: 'Dora'));
+    expect(await a2.repo.loadPersonalOwner(), a2.state.sync.account!.id);
 
     await a.state.accounts.logout();
     expect(a.state.personalSync.enabled, isFalse);

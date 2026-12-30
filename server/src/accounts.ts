@@ -652,7 +652,12 @@ export class Accounts {
         const box = boxOf(req);
         const inviteId = req['invite'] === undefined ? null : sha256(bytes(req, 'invite', 16));
         const vault = this.hooks.vaultHash(bytes(req, 'vault', 16));
-        if (!inviteId) await this.hooks.checkCapacity(vault);
+        if (!inviteId) {
+          await this.hooks.checkCapacity(vault);
+          if (await this.store.personalOwner(vault)) {
+            throw fail(ErrorCode.forbidden, 'Ein persönlicher Bereich kann keine Familie werden');
+          }
+        }
         const account: Account = {
           id: randomBytes(8).toString('hex'),
           user,

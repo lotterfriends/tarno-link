@@ -465,8 +465,10 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   bool _missing = false;
   late final _on = {...widget.lines};
 
-  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol.
-  static PlannerList? _default(List<PlannerList> lists) {
+  /// Vorgabe: die zuletzt gewählte Liste, sonst eine mit Einkaufssymbol. Nie
+  /// eine persönliche, dort sähen die anderen die Zutaten nicht.
+  static PlannerList? _default(List<PlannerList> all) {
+    final lists = all.where((l) => !l.personal).toList();
     bool shopping(PlannerList l) =>
         const {'basket', 'cart', 'bag', 'store'}.contains(l.icon);
     return lists.where((l) => l.id == _lastList).firstOrNull ??
@@ -499,7 +501,9 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
     final lines = widget.lines.where(_on.contains).toList();
     await state.update((d) {
       addToList(d, list.id, lines);
-      for (final m in widget.meals) {
+      // Der Kochplan ist gemeinsam: Was nur auf einer persönlichen Liste
+      // steht, gilt für die anderen nicht als eingekauft.
+      for (final m in list.personal ? const <Meal>[] : widget.meals) {
         // Womöglich gerade woanders geändert oder gelöscht: Für ein anderes
         // Gericht ist noch nichts eingekauft.
         if (d.meal(m.id) case final now?

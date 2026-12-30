@@ -46,10 +46,13 @@ class Repository {
       family: await family.load(), personal: await personal.load());
 
   Future<void> saveAll(AppData data) async {
-    // Persönliches zuerst: Bricht es dazwischen ab, ist eine eben persönlich
-    // gewordene Liste doppelt da statt verloren.
-    await personal.saveAll(data);
-    await family.saveAll(data);
+    // Zuerst der Teil, in den eine Liste umzieht: Bricht es dazwischen ab, ist
+    // sie doppelt da statt verloren.
+    final before = await personal.load();
+    final leaves = before.lists.any((l) => data.list(l.id) == null);
+    for (final part in leaves ? [family, personal] : [personal, family]) {
+      await part.saveAll(data);
+    }
   }
 
   Future<String?> loadPersonalOwner() => _prefs.getString(_kPersonalOwner);

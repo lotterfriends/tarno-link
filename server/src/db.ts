@@ -55,9 +55,9 @@ function schema(d: Dialect): string[] {
   });
 }
 
-const COUNT_VAULTS =
-  'SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE ' +
-  'AND NOT EXISTS (SELECT 1 FROM personal_vaults p WHERE p.vault = vaults.id)';
+/** Persönliche Bereiche gehören zu einem Konto, nicht zu den Familien. */
+const NOT_PERSONAL = 'NOT EXISTS (SELECT 1 FROM personal_vaults p WHERE p.vault = vaults.id)';
+const COUNT_VAULTS = `SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE AND ${NOT_PERSONAL}`;
 
 /** So lange gilt die zwischengespeicherte Gesamtbelegung des Servers. */
 const TOTAL_TTL_MS = 10_000;
@@ -273,9 +273,10 @@ export class Database implements Store {
     const age = Math.round((Date.now() - before.getTime()) / 1000);
     let removed = 0;
     for (;;) {
-      const { rows } = await this.sql.query(`SELECT id FROM vaults WHERE active_at < ${ago} LIMIT ${EXPIRE_BATCH}`, [
-        age,
-      ]);
+      const { rows } = await this.sql.query(
+        `SELECT id FROM vaults WHERE active_at < ${ago} AND ${NOT_PERSONAL} LIMIT ${EXPIRE_BATCH}`,
+        [age],
+      );
       let hits = 0;
       for (const { id } of rows) {
         if (keep?.(id as Buffer)) continue;

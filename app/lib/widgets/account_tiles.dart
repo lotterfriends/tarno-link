@@ -37,6 +37,13 @@ class AccountTiles extends StatelessWidget {
                   ),
                 ),
             if (sync.enabled) ..._connection(context, sync),
+            if (state.personalError case final error?)
+              ValueTile(
+                leading: Icon(Icons.error_outline,
+                    color: Theme.of(context).colorScheme.error),
+                title: const Text('Persönliche Listen nur auf diesem Gerät'),
+                subtitle: Text('Der Server nimmt sie noch nicht an: $error'),
+              ),
             if (sync.problem == null)
               if (state.personalSync.problem case final problem?)
                 ValueTile(

@@ -108,7 +108,9 @@ export interface Store {
   vaultCount(): Promise<number>;
   /**
    * Entfernt Vaults (auch gelöschte), die seit [before] nicht benutzt wurden,
-   * samt Konten vollständig. Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
+   * samt Konten vollständig. Persönliche Bereiche bleiben, solange es ihr
+   * Konto gibt, und laufen danach ab.
+   * Kommt ein Gerät später zurück, lädt es seine Daten neu hoch.
    * Vaults, für die [keep] `true` liefert, bleiben. Gibt die Zahl der
    * entfernten Vaults zurück.
    */
@@ -198,6 +200,7 @@ export class MemoryStore implements Store {
   async expire(before: Date, keep?: (vault: Buffer) => boolean) {
     let n = 0;
     for (const [k, v] of this.vaults) {
+      if (await this.accounts.personalOwner(Buffer.from(k, 'hex'))) continue;
       if (v.activeAt < before.getTime() && !keep?.(Buffer.from(k, 'hex'))) {
         this.vaults.delete(k);
         await this.accounts.dropVault(Buffer.from(k, 'hex'));
