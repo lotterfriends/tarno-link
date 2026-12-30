@@ -238,6 +238,16 @@ void main() {
     expect(b.state.data.recipes, hasLength(1));
     await a.state.put(ModuleSwitch(AppModule.cooking, sort: 1, on: true));
     await waitFor(() => cooking(b), 'bei B wieder an');
+
+    // Dieselbe Familie unter anderer Adresse: Noch nicht Übertragenes bleibt.
+    a.state.pauseSync();
+    await a.state.put(off);
+    await a.state.accounts.login(
+        server: (url: '$url/', key: null),
+        user: 'modul$suffix',
+        password: 'langes passwort');
+    expect(cooking(a), isFalse);
+    await waitFor(() => !cooking(b), 'bei B wieder aus');
     a.stop();
     b.stop();
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);

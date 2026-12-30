@@ -206,7 +206,11 @@ class SyncState {
       }
     });
     records.forEach((name, e) {
-      if (e.content != null && !current.containsKey(name)) {
+      // Unbekannte Arten stammen aus einem Tab mit neuerer App-Version: Dass
+      // sie hier fehlen, heißt nicht, dass sie jemand gelöscht hat.
+      if (e.content != null &&
+          !current.containsKey(name) &&
+          _split(name) != null) {
         e
           ..content = null
           ..modified = tick(now)

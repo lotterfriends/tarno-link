@@ -240,7 +240,9 @@ class Accounts {
     }
     await _state.claimPersonal(account.id);
     // Sonst schaltete, wer mit eigenen Daten dazukommt, der Familie etwas ab.
-    if (!founding && _state.data.table(Kind.module).isNotEmpty) {
+    if (!founding &&
+        _sync.code != code &&
+        _state.data.table(Kind.module).isNotEmpty) {
       await _state.update((d) => d.table(Kind.module).clear());
     }
     // Unter der neuen Adresse öffnen sich die Bereiche neu, die Listen
