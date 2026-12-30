@@ -467,7 +467,7 @@ class _ListScreenState extends State<ListScreen> {
     final expired = items
         .where((i) => i.repeat == null && i.expiredOn(today()))
         .toList();
-    final child = data.child(list.childId);
+    final person = data.person(list.personId);
     final stores = {
       ..._defaultStores,
       for (final i in data.items) ?i.store,
@@ -517,10 +517,10 @@ class _ListScreenState extends State<ListScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                 child: Row(
                   children: [
-                    child == null
+                    person == null
                         ? ListIcon(list.icon,
                             size: 30, color: theme.colorScheme.primary)
-                        : ChildAvatar(child, radius: 16),
+                        : PersonAvatar(person, radius: 16),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Semantics(

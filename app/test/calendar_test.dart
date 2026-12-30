@@ -84,7 +84,7 @@ void main() {
   test('Kalender zeigt Termine und Listeneinträge, gefiltert nach Person', () {
     final d = AppData()
       ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
-      ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule', childId: 'mia'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule', personId: 'mia'))
       ..put(ListItem(
           id: 'i',
           sort: 1,
@@ -108,8 +108,8 @@ void main() {
     expect(titles(const CalendarFilter.all()),
         ['Heft kaufen', 'arzt', 'familie', 'yoga', 'früher']);
     expect(titles(const CalendarFilter.family()), ['familie']);
-    expect(titles(const CalendarFilter.child('mia')), ['Heft kaufen', 'arzt']);
-    expect(titles(const CalendarFilter.parent('anna')), ['arzt', 'yoga']);
+    expect(titles(const CalendarFilter.person('mia')), ['Heft kaufen', 'arzt']);
+    expect(titles(const CalendarFilter.person('anna')), ['arzt', 'yoga']);
   });
 
   test('Monatsraster: ganze Wochen von Montag bis Sonntag', () {

@@ -88,21 +88,13 @@ class EntryTile extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 4),
                     child: AudienceIcon(audience),
                   ),
-                for (final (name, avatar) in [
-                  for (final m in e.parents(data))
-                    (
-                      m.name,
-                      MemberAvatar(
-                          name: m.name,
-                          color: memberColor(context, data, m.id),
-                          radius: 14)
-                    ),
-                  for (final c in e.children(data))
-                    (c.name, ChildAvatar(c, radius: 14)),
-                ])
+                for (final p in e.people(data))
                   Padding(
                     padding: const EdgeInsets.only(left: 4),
-                    child: Center(child: Tooltip(message: name, child: avatar)),
+                    child: Center(
+                        child: Tooltip(
+                            message: p.name,
+                            child: PersonAvatar(p, radius: 14))),
                   ),
                 const SizedBox(width: 12),
               ],
