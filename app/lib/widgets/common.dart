@@ -144,8 +144,8 @@ class PeopleAvatars extends StatelessWidget {
     final shown = people.length > _shown + 1 ? _shown : people.length;
     return Tooltip(
       message: 'Für ${people.map((p) => p.name).join(', ')}',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final p in people.take(shown))
             Padding(

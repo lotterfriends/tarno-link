@@ -52,9 +52,20 @@ class ItemTile extends StatelessWidget {
                       onChanged: (v) => setItemDone(context, item, v),
                     ),
           title: ItemTitle(shown),
-          subtitle: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
+              // Neben den Knöpfen bliebe sonst kaum Platz für den Text.
+              if (people.length > 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: PeopleAvatars(people),
+                ),
+            ],
+          ),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (people.isNotEmpty) PeopleAvatars(people),
+            if (people.length == 1) PeopleAvatars(people),
             if (list.audience != Audience.family) AudienceIcon(list.audience),
             if (list.memo && !item.done) TaskButton(item),
             IconButton(

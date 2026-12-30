@@ -1217,6 +1217,42 @@ void main() {
     expect(find.text('Einträge ohne Termin'), findsNothing);
   });
 
+  testWidgets('Zugeordnete Einträge auf schmalen Bildschirmen, Unbekannte bleiben',
+      (tester) async {
+    init();
+    await state.update((d) {
+      for (final (i, id) in ['a', 'b', 'c', 'e'].indexed) {
+        d.put(Member(id: id, sort: i, name: 'Name $id'));
+      }
+      d
+        ..put(const PlannerList(
+            id: 'l', sort: 1, name: 'Angebote', offers: true))
+        ..put(const ListItem(
+            id: 'i',
+            sort: 1,
+            listId: 'l',
+            text: 'Tee',
+            price: 1299,
+            links: ['https://example.org'],
+            personIds: ['a', 'b', 'c', 'e', 'fehlt']));
+    });
+    await start(tester);
+    tester.view.physicalSize = const Size(340, 850);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Angebote'));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.text('Tee')).height, lessThan(30));
+    expect(tester.takeException(), isNull);
+
+    // Die Person ist noch nicht abgeglichen.
+    await tester.tap(find.text('Tee'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.personIds, ['a', 'b', 'c', 'e', 'fehlt']);
+  });
+
   testWidgets('Termin für ein Elternteil anlegen und danach filtern',
       (tester) async {
     init();

@@ -526,7 +526,9 @@ class _ItemEditorState extends State<ItemEditor> {
       _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
   late Set<String> _people = {
-    for (final p in context.read<AppState>().data.assignedTo(_old)) p.id,
+    // Unbekannte bleiben: Die Person kann noch im Abgleich fehlen.
+    for (final id in _old.personIds)
+      context.read<AppState>().data.person(id)?.id ?? id,
   };
 
   /// Gewählter Tag je Liste, solange nicht der bisherige gilt: Beim Verschieben

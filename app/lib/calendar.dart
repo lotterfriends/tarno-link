@@ -193,9 +193,11 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
       ...items.where((i) => i.done).toList()
         ..sort((a, b) => (b.doneAt ?? b.sort).compareTo(a.doneAt ?? a.sort)),
     ])
-      if (series.add((i.listId, i.series)))
-        if (data.list(i.listId) case final list? when !list.memo)
-          CalendarEntry.item(i, list),
+      if (data.list(i.listId) case final list? when !list.memo)
+        if (CalendarEntry.item(i, list) case final e
+            // Zuerst der Filter: Eine Wiederholung kann die Person wechseln.
+            when filter.matches(e, data) && series.add((i.listId, i.series)))
+          e,
   ]) {
     if (!filter.matches(e, data)) continue;
     final over = switch (e.item) {

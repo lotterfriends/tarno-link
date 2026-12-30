@@ -285,6 +285,9 @@ class _ListScreenState extends State<ListScreen> {
     final point = list.memo && !item.done;
     final showImages = list.showImages && images.isNotEmpty;
     final people = state.data.assignedTo(item);
+    // Neben Preis und Knöpfen bliebe sonst kaum Platz für den Text.
+    final peopleBelow = people.length > 1 &&
+        (item.price != null || item.links.isNotEmpty || point);
     final details = itemDetails(context, shown,
         checked: item.doneAt == null ? null : formatChecked(item, state.data),
         images: showImages ? 0 : images.length,
@@ -315,12 +318,17 @@ class _ListScreenState extends State<ListScreen> {
                     onChanged: (v) => setItemDone(context, item, v),
                   ),
         title: ItemTitle(shown),
-        subtitle: details == null && !showImages
+        subtitle: details == null && !showImages && !peopleBelow
             ? null
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ?details,
+                  if (peopleBelow)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: PeopleAvatars(people),
+                    ),
                   if (showImages)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -330,7 +338,7 @@ class _ListScreenState extends State<ListScreen> {
               ),
         trailing: item.price == null &&
                 item.links.isEmpty &&
-                people.isEmpty &&
+                (people.isEmpty || peopleBelow) &&
                 !point
             ? null
             : Row(
@@ -339,7 +347,8 @@ class _ListScreenState extends State<ListScreen> {
                   if (item.price != null)
                     Text(formatPrice(item.price!),
                         style: Theme.of(context).textTheme.titleMedium),
-                  if (people.isNotEmpty) PeopleAvatars(people),
+                  if (people.isNotEmpty && !peopleBelow)
+                    PeopleAvatars(people),
                   if (item.links.isNotEmpty) OpenLinksButton(item),
                   if (point) TaskButton(item),
                 ],
