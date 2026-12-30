@@ -1196,6 +1196,38 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Persönliche Notiz: Schloss, erst nach Rückfrage für alle',
+      (tester) async {
+    init();
+    await state.put(Note(
+        id: newListId(Audience.personal), sort: 1, title: 'Geschenke', text: 'Ring'));
+    expect((await Repository().load()).notes.single.text, 'Ring');
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Familie').last);
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tap(find.text('Geschenke'));
+    expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+    await tap(find.byTooltip('Notiz bearbeiten'));
+    expect(find.text('Wer sieht die Notiz?'), findsOneWidget);
+    await tap(find.widgetWithText(ChoiceChip, 'Familie'));
+    await tap(find.text('Speichern'));
+    await tap(find.text('Abbrechen').last);
+    expect(state.data.notes.single.audience, Audience.personal);
+    await tap(find.text('Speichern'));
+    await tap(find.text('Sichtbar machen'));
+    expect(state.data.notes.single.audience, Audience.family);
+    // Die Notiz bleibt offen, obwohl sie umgezogen ist.
+    expect(find.text('Ring'), findsOneWidget);
+    expect(find.byIcon(Icons.lock_outline), findsNothing);
+    final saved = (await Repository().load()).notes.single;
+    expect((saved.title, saved.audience), ('Geschenke', Audience.family));
+  });
+
   testWidgets('Notizen öffnen zum Lesen, bearbeiten über den Stift',
       (tester) async {
     init();
