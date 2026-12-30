@@ -630,6 +630,23 @@ void main() {
     expect(state.data.lists.single.personId, 'a');
     expect(state.data.notes.single.personId, 'a');
 
+    // Notiz für die ganze Familie: nur in der Übersicht, bei niemandem.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Familiennotiz anlegen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'WLAN');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('WLAN'), findsOneWidget);
+    expect(find.text('Schuhgröße'), findsNothing);
+    await tester.tap(find.widgetWithText(ListTile, 'Anna'));
+    await tester.pumpAndSettle();
+    expect(find.text('WLAN'), findsNothing);
+    final saved = (await Repository().load()).notesOf(null).single;
+    expect((saved.title, saved.personId, saved.toJson()['child']),
+        ('WLAN', null, ''));
+
     await tester.tap(find.byTooltip('Anna bearbeiten'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Löschen'), findsNothing);

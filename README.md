@@ -24,7 +24,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
-- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen, Notizen und Tagebücher. Wer ein Konto hat, erscheint von selbst. Gibt es das Kind schon als Eintrag, verknüpft man das Konto beim Bearbeiten des Kindes, dann bleibt es bei einem Eintrag.
+- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen, Notizen und Tagebücher. Dazu gibt es Notizen für die ganze Familie. Wer ein Konto hat, erscheint von selbst. Gibt es das Kind schon als Eintrag, verknüpft man das Konto beim Bearbeiten des Kindes, dann bleibt es bei einem Eintrag.
 - **Tagebücher** je Person, zum Beispiel für Bauchschmerzen, mit eigenem Icon. Ein Eintrag hat ein Datum, auf Wunsch Uhrzeit und Notiz, dazu frei angelegte Felder (Text, Zahl, Ja/Nein, Auswahl). Die Übersicht zeigt, wie lange der letzte Eintrag her ist. Als PDF exportierbar, zum Beispiel für den Arztbesuch. Sichtbar für die Familie, nur für Eltern oder nur für das eigene Konto.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.

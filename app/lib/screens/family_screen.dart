@@ -31,7 +31,7 @@ List<CalendarEntry> upcoming(AppData data, String personId) {
       .toList();
 }
 
-/// Übersicht der Familie: Eltern und Kinder.
+/// Übersicht der Familie: Eltern, Kinder und gemeinsame Notizen.
 class FamilyScreen extends StatelessWidget {
   const FamilyScreen({super.key});
 
@@ -40,6 +40,7 @@ class FamilyScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final data = state.data;
     final people = data.people;
+    final notes = data.notesOf(null);
     final manage = state.can(Permission.managePeople);
     return Scaffold(
       appBar: AppBar(
@@ -82,16 +83,26 @@ class FamilyScreen extends StatelessWidget {
                     child: _card(context, p, data),
                   ),
               ],
-            if (data.orphanDiaries case final diaries when diaries.isNotEmpty) ...[
-              const SectionTitle('Tagebücher gelöschter Personen'),
-              for (final d in diaries) DiaryTile(d),
-            ],
             if (data.children.isEmpty && manage)
               const EmptyHint(
                 icon: Icons.child_care,
                 text: 'Leg deine Kinder mit Name und Bild an. Jedes bekommt '
                     'eigene Termine, Listen, Notizen und Tagebücher.',
               ),
+            SectionTitle('Familiennotizen',
+                trailing: _add(
+                    context, 'Familiennotiz anlegen', const NoteEditor())),
+            if (notes.isEmpty)
+              _none(context, 'Noch keine Notizen für die ganze Familie.'),
+            for (final n in notes) _NoteTile(n),
+            if (data.orphanNotes case final orphans when orphans.isNotEmpty) ...[
+              const SectionTitle('Notizen gelöschter Personen'),
+              for (final n in orphans) _NoteTile(n, personId: n.personId),
+            ],
+            if (data.orphanDiaries case final diaries when diaries.isNotEmpty) ...[
+              const SectionTitle('Tagebücher gelöschter Personen'),
+              for (final d in diaries) DiaryTile(d),
+            ],
           ],
         ),
       ),
@@ -124,6 +135,43 @@ class FamilyScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _add(BuildContext context, String tooltip, Widget editor) => IconButton(
+      tooltip: tooltip,
+      icon: const Icon(Icons.add),
+      onPressed: () => showEditor(context, editor),
+    );
+
+Widget _none(BuildContext context, String text) => Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(text,
+          style:
+              TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+    );
+
+/// Eine Notiz, zum Ändern antippen.
+class _NoteTile extends StatelessWidget {
+  const _NoteTile(this.note, {this.personId});
+
+  final Note note;
+  final String? personId;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: rowGap),
+        child: Card(
+          child: ListTile(
+            title: note.title.isEmpty ? null : Text(note.title),
+            subtitle: note.text.isEmpty
+                ? null
+                : Text(note.text,
+                    maxLines: 4, overflow: TextOverflow.ellipsis),
+            onTap: () =>
+                showEditor(context, NoteEditor(note: note, personId: personId)),
+          ),
+        ),
+      );
 }
 
 /// Eine Person mit ihren Terminen, Listen, Tagebüchern und Notizen.
@@ -168,17 +216,6 @@ class PersonScreen extends StatelessWidget {
     final entries = upcoming(data, personId);
     final notes = data.notesOf(personId);
     final diaries = data.diariesOf(personId);
-    Widget add(String tooltip, Widget editor) => IconButton(
-          tooltip: tooltip,
-          icon: const Icon(Icons.add),
-          onPressed: () => showEditor(context, editor),
-        );
-    Widget none(String text) => Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: Text(text,
-              style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
-        );
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -208,40 +245,26 @@ class PersonScreen extends StatelessWidget {
                       color: Theme.of(context).colorScheme.onSurfaceVariant)),
             SectionTitle('Termine',
                 trailing:
-                    add('Termin anlegen', EventEditor(personId: personId))),
+                    _add(context, 'Termin anlegen', EventEditor(personId: personId))),
             if (entries.isEmpty)
-              none('Keine Termine in den nächsten $_upcomingDays Tagen.'),
+              _none(context, 'Keine Termine in den nächsten $_upcomingDays Tagen.'),
             for (final e in entries)
               EntryTile(
                   entry: e,
                   day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
                   showDay: true),
             SectionTitle('Listen',
-                trailing: add('Liste anlegen', ListEditor(personId: personId))),
+                trailing: _add(context, 'Liste anlegen', ListEditor(personId: personId))),
             ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),
             SectionTitle('Tagebücher',
                 trailing:
-                    add('Tagebuch anlegen', DiaryEditor(personId: personId))),
-            if (diaries.isEmpty) none('Noch keine Tagebücher.'),
+                    _add(context, 'Tagebuch anlegen', DiaryEditor(personId: personId))),
+            if (diaries.isEmpty) _none(context, 'Noch keine Tagebücher.'),
             for (final d in diaries) DiaryTile(d),
             SectionTitle('Notizen',
-                trailing: add('Notiz anlegen', NoteEditor(personId: personId))),
-            if (notes.isEmpty) none('Noch keine Notizen.'),
-            for (final n in notes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: rowGap),
-                child: Card(
-                  child: ListTile(
-                    title: n.title.isEmpty ? null : Text(n.title),
-                    subtitle: n.text.isEmpty
-                        ? null
-                        : Text(n.text,
-                            maxLines: 4, overflow: TextOverflow.ellipsis),
-                    onTap: () => showEditor(
-                        context, NoteEditor(note: n, personId: personId)),
-                  ),
-                ),
-              ),
+                trailing: _add(context, 'Notiz anlegen', NoteEditor(personId: personId))),
+            if (notes.isEmpty) _none(context, 'Noch keine Notizen.'),
+            for (final n in notes) _NoteTile(n, personId: personId),
           ],
         ),
       ),
