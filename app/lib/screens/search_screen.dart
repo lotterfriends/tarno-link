@@ -185,6 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final details = [
       list.name,
       ?item.store,
+      ?data.tagOf(item),
       if (shown.due case final due? when shown.pause?.until != null ||
           !shown.pausedOn(today()))
         formatDue(due, shown.dueHasTime),

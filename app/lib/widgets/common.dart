@@ -465,6 +465,43 @@ Future<bool> confirm(BuildContext context,
   return ok ?? false;
 }
 
+/// Fragt nach einem Namen, einzeilig und ohne überflüssige Leerzeichen.
+/// `null` = abgebrochen oder leer.
+Future<String?> askName(BuildContext context,
+    {required String title,
+    int? maxLength,
+    TextCapitalization capitalization = TextCapitalization.words}) async {
+  var text = '';
+  final name = await showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        autofocus: true,
+        maxLength: maxLength,
+        textCapitalization: capitalization,
+        decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+        onChanged: (v) => text = v,
+        onSubmitted: (v) => Navigator.pop(c, v),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c), child: const Text('Abbrechen')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, text),
+            child: const Text('Übernehmen')),
+      ],
+    ),
+  );
+  final clean = name?.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+  return clean.isEmpty ? null : clean;
+}
+
+Future<String?> askTag(BuildContext context) => askName(context,
+    title: 'Neuer Tag',
+    maxLength: ListTag.maxLength,
+    capitalization: TextCapitalization.sentences);
+
 /// Auswahl eines Symbols für Listen, Kategorien und Tagebücher.
 class IconPicker extends StatelessWidget {
   const IconPicker({super.key, required this.value, required this.onChanged});
@@ -505,6 +542,54 @@ class IconPicker extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Fragt nach dem Icon des Tags [tag]; `null` = abgebrochen, sonst das neue,
+/// womöglich keins.
+Future<({String? icon})?> pickTagIcon(
+        BuildContext context, String tag, String? current) =>
+    showDialog<({String? icon})>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Icon für „$tag“'),
+        scrollable: true,
+        content: IconPicker(
+            value: current ?? '',
+            onChanged: (icon) => Navigator.pop(c, (icon: icon))),
+        actions: [
+          if (current != null)
+            TextButton(
+                onPressed: () => Navigator.pop(c, (icon: null)),
+                child: const Text('Ohne Icon')),
+          TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Abbrechen')),
+        ],
+      ),
+    );
+
+/// [ChoiceChip], auf Wunsch mit einem Icon statt des Hakens.
+class IconChoiceChip extends StatelessWidget {
+  const IconChoiceChip(
+      {super.key,
+      required this.label,
+      this.icon,
+      required this.selected,
+      required this.onSelected});
+
+  final String label;
+  final String? icon;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+        avatar: icon == null ? null : ListIcon(icon!),
+        showCheckmark: icon == null,
+        label: Text(label),
+        selected: selected,
+        onSelected: onSelected,
+      );
 }
 
 /// Emoji aus den Vorschlägen antippen oder über die Tastatur eingeben.

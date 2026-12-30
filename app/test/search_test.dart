@@ -177,6 +177,19 @@ void main() {
     ]);
   });
 
+  test('Tags nur, wo sie gelten', () {
+    final d = AppData()
+      ..put(const PlannerList(
+          id: 'l', sort: 1, name: 'A', tagged: true))
+      ..addTag('l', 'Obst')
+      ..put(const PlannerList(id: 'm', sort: 2, name: 'B'))
+      ..put(const ListItem(
+          id: 'a', sort: 1, listId: 'l', text: 'Birnen', tag: 'Obst'))
+      ..put(const ListItem(
+          id: 'b', sort: 2, listId: 'm', text: 'Äpfel', tag: 'Obst'));
+    expect(search(d, 'obst').items.map((i) => i.text), ['Birnen']);
+  });
+
   test('Ausschnitt um den Treffer', () {
     final q = SearchQuery('ziel');
     expect(q.excerpt('Das Ziel\nist nah'), 'Das Ziel ist nah');

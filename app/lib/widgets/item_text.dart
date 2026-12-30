@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
+import '../icons.dart';
 import '../models.dart';
 import '../wall_time.dart';
 import 'common.dart';
@@ -26,7 +27,7 @@ class ItemTitle extends StatelessWidget {
 /// es nichts zu sagen gibt. [checked]: wer wann abgehakt hat, [images]: Anzahl der
 /// Bilder, die nur erwähnt werden.
 Widget? itemDetails(BuildContext context, ListItem item,
-    {String? checked, int images = 0, bool store = false, int? maxLines}) {
+    {String? checked, int images = 0, bool store = false, String? tag, int? maxLines}) {
   final scheme = Theme.of(context).colorScheme;
   final expired = item.expiredOn(today());
   final paused = item.pausedOn(today());
@@ -35,6 +36,7 @@ Widget? itemDetails(BuildContext context, ListItem item,
     if (checked != null) (null, checked, false),
     if (store && item.store != null)
       (Icons.storefront_outlined, item.store!, false),
+    if (tag != null) (Icons.sell_outlined, tag, false),
     if (paused) (Icons.pause, formatPause(item.pause!), false),
     if (item.due != null && !(paused && item.pause!.until == null))
       (
@@ -79,28 +81,45 @@ Widget? itemDetails(BuildContext context, ListItem item,
   );
 }
 
-/// Einträge einer Angebotsliste, je Markt ein Abschnitt. [action] steht neben
-/// dem Namen des Marktes.
-List<Widget> itemsByStore(
-    List<ListItem> items, Widget Function(ListItem item) tile,
-    {Widget? Function(String store, List<ListItem> items)? action}) {
+/// Einträge einer Liste, bei Angeboten je Markt ein Abschnitt, sonst je Tag,
+/// wenn die Liste welche hat; [tagOf] liefert ihn, [tagIcon] sein Icon. [action] steht neben dem
+/// Namen des Abschnitts.
+List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
+    Widget Function(ListItem item) tile,
+    {required String? Function(ListItem item) tagOf,
+    required String? Function(String tag) tagIcon,
+    Widget? Function(String group, List<ListItem> items)? action}) {
   final groups = <String, List<ListItem>>{};
   for (final i in items) {
-    (groups[i.store ?? ''] ??= []).add(i);
+    (groups[(list.offers ? i.store : tagOf(i)) ?? ''] ??= []).add(i);
   }
   final names = groups.keys.toList()
-    // Ohne Markt ans Ende.
+    // Ohne Markt oder Tag ans Ende.
     ..sort((a, b) => a.isEmpty
         ? 1
         : b.isEmpty
             ? -1
             : a.toLowerCase().compareTo(b.toLowerCase()));
+  // Solange nichts einen Tag hat, braucht es keine Überschrift.
+  if (!list.offers && names.every((n) => n.isEmpty)) {
+    return [for (final i in items) tile(i)];
+  }
   return [
     for (final n in names) ...[
       Padding(
         padding: const EdgeInsets.only(left: 4),
-        child: SectionTitle(n.isEmpty ? 'Ohne Supermarkt' : n,
-            leading: const Icon(Icons.storefront_outlined, size: 20),
+        child: SectionTitle(
+            n.isNotEmpty
+                ? n
+                : list.offers
+                    ? 'Ohne Supermarkt'
+                    : 'Ohne Tag',
+            leading: list.offers
+                ? const Icon(Icons.storefront_outlined, size: 20)
+                : switch (n.isEmpty ? null : tagIcon(n)) {
+                    final icon? => ListIcon(icon, size: 20),
+                    null => const Icon(Icons.sell_outlined, size: 20),
+                  },
             trailing: action?.call(n, groups[n]!)),
       ),
       for (final i in groups[n]!) tile(i),

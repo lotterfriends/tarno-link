@@ -103,7 +103,8 @@ void main() {
         ListEditor(list: state.data.list('l')));
     await tester.pumpAndSettle();
     Future<void> open() async {
-      await tester.ensureVisible(find.byTooltip('Emoji wählen'));
+      await tester.dragUntilVisible(find.byTooltip('Emoji wählen'),
+          find.byType(ListView).last, const Offset(0, -100));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Emoji wählen'));
       await tester.pumpAndSettle();
@@ -604,6 +605,166 @@ void main() {
     await tester.pumpAndSettle();
     expect(texts('e'), isEmpty);
     expect(texts('a'), ['Butter', 'Käse', 'Kaffee', 'Nudeln']);
+  });
+
+  testWidgets('Tags einschalten, vergeben, gruppieren, entfernen',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'))
+      ..put(const PlannerList(
+          id: 'z', sort: 2, name: 'Haus', tagged: true))
+      ..addTag('z', 'Bad')
+      ..put(const ListItem(id: 'm', sort: 1, listId: 'l', text: 'Milch')));
+    ListItem item(String text) =>
+        state.data.items.singleWhere((i) => i.text == text);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> newTag(String name) async {
+      await tap(find.widgetWithText(ActionChip, 'Neuer Tag'));
+      await tester.enterText(find.widgetWithText(TextField, 'Name').last, name);
+      await tester.tap(find.text('Übernehmen'));
+      await tester.pumpAndSettle();
+    }
+
+    await start(tester);
+    await tap(find.text('Listen').last);
+    await tap(find.text('Supermarkt'));
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.widgetWithText(SwitchListTile, 'Tags'));
+    await newTag('Obst');
+    // Legt inzwischen jemand anderes einen an, bleibt er.
+    await state.update((d) => d.addTag('l', 'Brot'));
+    await tap(find.text('Speichern'));
+    expect(state.data.tagsOf('l'), ['Brot', 'Obst']);
+    // Ohne vergebene Tags keine Überschrift.
+    expect(find.text('Ohne Tag'), findsNothing);
+
+    await tap(find.byTooltip('Eintrag hinzufügen'));
+    expect(find.widgetWithText(ChoiceChip, 'Bad'), findsNothing);
+    await tap(find.widgetWithText(ChoiceChip, 'Obst'));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Eintrag mit „Obst“ hinzufügen'),
+        'Äpfel');
+    await tap(find.byTooltip('Hinzufügen'));
+    expect(item('Äpfel').tag, 'Obst');
+    expect(find.text('Ohne Tag'), findsOneWidget);
+    await newTag('  Tief  kühl ');
+    expect(state.data.tagsOf('l'), ['Brot', 'Obst', 'Tief kühl']);
+    expect(find.text('Eintrag mit „Tief kühl“ hinzufügen'), findsOneWidget);
+    await tap(find.byTooltip('Eingabe schließen'));
+
+    // Neuer Tag beim Bearbeiten.
+    await tap(find.text('Milch'));
+    await newTag('Kühlregal');
+    expect(state.data.tagNamed('l', 'Kühlregal'), isNull);
+    await tap(find.text('Speichern'));
+    expect(item('Milch').tag, 'Kühlregal');
+    expect(state.data.tagsOf('l'), contains('Kühlregal'));
+
+    // Alle eines Tags verschieben; er gilt dort nicht.
+    await tap(find.descendant(
+        of: find.byTooltip('Alle Einträge mit „Obst“ verschieben'),
+        matching: find.text('Verschieben')));
+    await tap(find.text('Haus'));
+    expect(item('Äpfel').listId, 'z');
+    expect(state.data.tagsOf('z'), ['Bad']);
+    await tap(find.text('Rückgängig'));
+    expect(find.byTooltip('Alle Einträge mit „Obst“ verschieben'),
+        findsOneWidget);
+
+    // Icon geben, ändern lassen und wieder entfernen.
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.byTooltip('Icon für „Obst“ wählen'));
+    await tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.byTooltip('Essen')));
+    await tap(find.byTooltip('Icon für „Brot“ wählen'));
+    await tap(find.text('Abbrechen').last);
+    await tap(find.text('Speichern'));
+    expect(state.data.tagIcon('l', 'Obst'), 'food');
+    expect(state.data.tagIcon('l', 'Brot'), isNull);
+    expect(find.byIcon(listIcons['food']!.$1), findsOneWidget);
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.byTooltip('Icon für „Obst“ wählen'));
+    await tap(find.text('Ohne Icon'));
+    await tap(find.text('Speichern'));
+    expect(state.data.tagIcon('l', 'Obst'), isNull);
+
+    // Entfernen und ausschalten lassen die Einträge stehen.
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.byTooltip('Tag „Obst“ entfernen'));
+    await tap(find.text('Speichern'));
+    expect(state.data.tagsOf('l'), isNot(contains('Obst')));
+    expect(find.text('Äpfel'), findsOneWidget);
+    expect(find.text('Obst'), findsNothing);
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.widgetWithText(SwitchListTile, 'Tags'));
+    await tap(find.text('Speichern'));
+    expect(find.text('Kühlregal'), findsNothing);
+    expect(find.text('Milch'), findsOneWidget);
+  });
+
+  testWidgets('Beim Verschieben stehen die Tags der neuen Liste zur Wahl',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(
+          id: 'l', sort: 1, name: 'Markt', tagged: true))
+      ..addTag('l', 'Obst')
+      ..put(const PlannerList(
+          id: 'z', sort: 2, name: 'Haus', tagged: true))
+      ..addTag('z', 'Bad')
+      ..put(const ListItem(
+          id: 'i', sort: 1, listId: 'l', text: 'Seife', tag: 'Obst')));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Markt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Seife'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PickerField, 'Markt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haus'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'Obst'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Bad'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final item = state.data.items.single;
+    expect((item.listId, item.tag), ('z', 'Bad'));
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    final back = state.data.items.single;
+    expect((back.listId, back.tag), ('l', 'Obst'));
+
+    // Neuer Tag hier, danach die andere Liste: Er gilt nach „Rückgängig“.
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.tap(find.text('Seife'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Neuer Tag'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Neu');
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PickerField, 'Markt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haus'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'Neu'), findsNothing);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.tagsOf('z'), ['Bad']);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(state.data.tagOf(state.data.items.single), 'Neu');
+    expect(state.data.tagsOf('l'), ['Neu', 'Obst']);
   });
 
   testWidgets('Eintrag verschieben: lange drücken oder beim Bearbeiten',

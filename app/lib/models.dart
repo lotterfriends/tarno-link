@@ -21,7 +21,8 @@ enum Kind {
   diaryEntry('t'),
   share('s'),
   image('b'),
-  favorite('f');
+  favorite('f'),
+  tag('a');
 
   const Kind(this.prefix);
   final String prefix;
@@ -45,6 +46,7 @@ enum Kind {
         share => ListShare.fromJson(j),
         image => ItemImagePart.fromJson(j),
         favorite => Favorite.fromJson(j),
+        tag => ListTag.fromJson(j),
       };
 }
 
@@ -79,6 +81,7 @@ enum Audience {
     Kind.diaryEntry,
     Kind.share,
     Kind.image,
+    Kind.tag,
   ];
 
   static Audience of(String listId) =>
@@ -168,6 +171,10 @@ class Child extends Person {
       );
 }
 
+/// Alphabetisch, ohne auf Groß- und Kleinschreibung zu achten.
+List<String> sortedByName(Iterable<String> names) => names.toList()
+  ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
 /// Gruppe von Listen, z. B. „Einkaufen“.
 class ListCategory extends Entity {
   const ListCategory({
@@ -206,6 +213,7 @@ class PlannerList extends Entity {
     this.offers = false,
     this.showImages = false,
     this.memo = false,
+    this.tagged = false,
   });
 
   final String name;
@@ -230,6 +238,12 @@ class PlannerList extends Entity {
   /// Termin, ruht er, siehe [ListItem.asPoint].
   final bool memo;
 
+  /// Einträge nach Tags gruppieren, siehe [ListTag]. In einer Angebotsliste
+  /// ruht es, dort gruppiert der Markt, siehe [hasTags].
+  final bool tagged;
+
+  bool get hasTags => tagged && !offers;
+
   /// Was nicht alle sehen, wird getrennt gespeichert und abgeglichen, siehe
   /// [AppData.part]. Ändern mit [AppData.setAudience].
   @override
@@ -249,6 +263,7 @@ class PlannerList extends Entity {
         if (offers) 'offers': true,
         if (showImages) 'images': true,
         if (memo) 'memo': true,
+        if (tagged) 'tagged': true,
       };
 
   factory PlannerList.fromJson(Map<String, dynamic> j) => PlannerList(
@@ -261,6 +276,7 @@ class PlannerList extends Entity {
         offers: j['offers'] == true,
         showImages: j['images'] == true,
         memo: j['memo'] == true,
+        tagged: j['tagged'] == true,
       );
 }
 
@@ -284,6 +300,7 @@ class ListItem extends Entity {
     this.store,
     this.price,
     this.validUntil,
+    this.tag,
   });
 
   final String listId;
@@ -327,6 +344,10 @@ class ListItem extends Entity {
   final int? price;
   final DateTime? validUntil;
 
+  /// Gilt nur, solange die Liste diesen Tag hat, siehe [AppData.tagOf].
+  /// Beim Verschieben bleibt er stehen, damit es sich zurücknehmen lässt.
+  final String? tag;
+
   bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
   /// Offen, nicht pausiert, und der Tag des Termins ist vorbei.
@@ -368,6 +389,8 @@ class ListItem extends Entity {
 
   ListItem withText(String text) => _copy(text: text);
 
+  ListItem withTag(String? tag) => _copy(tag: () => tag);
+
   /// So, wie eine Merkliste ihn zeigt: ohne Termin und Wiederholung.
   ListItem get asPoint => due == null
       ? this
@@ -393,6 +416,7 @@ class ListItem extends Entity {
     ItemPause? Function()? pause,
     String? Function()? next,
     DateTime? Function()? validUntil,
+    String? Function()? tag,
   }) =>
       ListItem(
         id: id ?? this.id,
@@ -413,6 +437,7 @@ class ListItem extends Entity {
         store: store,
         price: price,
         validUntil: validUntil == null ? this.validUntil : validUntil(),
+        tag: tag == null ? this.tag : tag(),
       );
 
   @override
@@ -440,6 +465,7 @@ class ListItem extends Entity {
         if (store != null) 'store': store,
         if (price != null) 'price': price,
         if (validUntil != null) 'until': formatDay(validUntil!),
+        if (tag != null) 'tag': tag,
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) {
@@ -465,6 +491,7 @@ class ListItem extends Entity {
       store: j['store'] as String?,
       price: (j['price'] as num?)?.toInt(),
       validUntil: until == null ? null : parseWall(until),
+      tag: j['tag'] as String?,
     );
   }
 }
@@ -903,6 +930,56 @@ class Meal extends Entity {
         servings: (j['servings'] as num?)?.toInt(),
         shopped: j['shopped'] == true,
         stocked: j['stocked'] == true,
+      );
+}
+
+/// Tag, den es in einer Liste gibt, auch wenn ihn gerade kein Eintrag hat.
+/// Groß- und Kleinschreibung unterscheidet Tags nicht.
+///
+/// Ein eigener Datensatz aus demselben Grund wie [Favorite]: Legen zwei Geräte
+/// ohne Netz je einen an, bleiben beide.
+class ListTag extends Entity {
+  ListTag({
+    String? id,
+    required super.sort,
+    required this.listId,
+    required this.name,
+    this.icon,
+  }) : super(id: id ?? idOf(listId, name));
+
+  static const maxLength = 40;
+
+  /// Aus dem Inhalt, damit alle Geräte denselben Datensatz verwenden.
+  static String idOf(String listId, String name) =>
+      '$listId:${name.toLowerCase()}';
+
+  final String listId;
+  final String name;
+
+  /// Symbol oder Emoji wie bei [PlannerList.icon]; `null` = keins gewählt.
+  final String? icon;
+
+  @override
+  Audience get audience => Audience.of(listId);
+
+  @override
+  Kind get kind => Kind.tag;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'list': listId,
+        'name': name,
+        if (icon != null) 'icon': icon,
+      };
+
+  factory ListTag.fromJson(Map<String, dynamic> j) => ListTag(
+        id: j['id'] as String,
+        sort: _sortOf(j),
+        listId: j['list'] as String,
+        name: j['name'] as String,
+        icon: j['icon'] as String?,
       );
 }
 
@@ -1452,6 +1529,40 @@ class AppData {
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
 
+  /// Alle Tags der Liste, alphabetisch.
+  List<String> tagsOf(String listId) => sortedByName([
+        for (final t in table(Kind.tag).values.cast<ListTag>())
+          if (t.listId == listId) t.name,
+      ]);
+
+  /// Der Tag [name] in der Schreibweise der Liste; `null` = gibt es dort nicht.
+  String? tagNamed(String listId, String? name) =>
+      name == null ? null : _tag(listId, name)?.name;
+
+  ListTag? _tag(String listId, String name) =>
+      table(Kind.tag)[ListTag.idOf(listId, name)] as ListTag?;
+
+  String? tagIcon(String listId, String name) => _tag(listId, name)?.icon;
+
+  void setTagIcon(String listId, String name, String? icon) {
+    final old = _tag(listId, name);
+    if (old == null || old.icon == icon) return;
+    put(ListTag(sort: old.sort, listId: listId, name: old.name, icon: icon));
+  }
+
+  /// Der Tag von [item], sofern er in seiner Liste gilt.
+  String? tagOf(ListItem item) => (list(item.listId)?.hasTags ?? false)
+      ? tagNamed(item.listId, item.tag)
+      : null;
+
+  void addTag(String listId, String name) {
+    if (list(listId) == null || tagNamed(listId, name) != null) return;
+    put(ListTag(sort: newSort(), listId: listId, name: name));
+  }
+
+  void removeTag(String listId, String name) =>
+      table(Kind.tag).remove(ListTag.idOf(listId, name));
+
   Iterable<ItemImagePart> get imageParts =>
       table(Kind.image).values.cast<ItemImagePart>();
 
@@ -1683,7 +1794,12 @@ class AppData {
         personId: old.personId,
         offers: old.offers,
         showImages: old.showImages,
-        memo: old.memo));
+        memo: old.memo,
+        tagged: old.tagged));
+    for (final t in tagsOf(old.id)) {
+      addTag(id, t);
+      setTagIcon(id, t, tagIcon(old.id, t));
+    }
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
       put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));
@@ -1748,6 +1864,12 @@ class AppData {
       moved.add(item.id);
     }
     return moved;
+  }
+
+  void tagItems(Iterable<String> ids, String? tag) {
+    for (final id in ids) {
+      if (_item(id) case final item?) put(item.withTag(tag));
+    }
   }
 
   /// Entfernt [item] und, wenn sie kein anderer Eintrag derselben Wiederholung
@@ -1836,6 +1958,7 @@ class AppData {
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+        table(Kind.tag).removeWhere((_, t) => (t as ListTag).listId == e.id);
         table(Kind.share).remove(e.id);
         table(Kind.image)
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
@@ -1856,7 +1979,8 @@ class AppData {
             DiaryEntry() ||
             ListShare() ||
             ItemImagePart() ||
-            Favorite():
+            Favorite() ||
+            ListTag():
         break;
     }
     table(e.kind).remove(e.id);
