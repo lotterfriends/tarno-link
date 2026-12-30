@@ -10,6 +10,7 @@ import 'package:tarno_link/wall_time.dart';
 
 /// Von jeder Art ein Eintrag mit allen Feldern.
 AppData fullData() => AppData()
+  ..put(ModuleSwitch(AppModule.cooking, sort: 12, on: false))
   ..put(PastItem(sort: 9, listId: 'l', text: 'Frische  Milch', count: 3, hidden: 7))
   ..put(const Child(id: 'k', sort: 1, name: 'Mia', color: 3, photo: 'AAAA'))
   ..put(const ListCategory(id: 'g', sort: 2, name: 'Einkaufen', icon: 'cart'))
@@ -107,6 +108,13 @@ SyncState state() =>
     SyncState(url: 'http://x', code: SyncCrypto.generateCode());
 
 void main() {
+  test('Arten einer neueren Version in einem anderen Tab bleiben', () {
+    final st = SyncState(url: 'u', code: 'c')
+      ..records['?:neu'] = SyncEntry('{"id":"neu"}', 5);
+    expect(st.diffLocal(const {}), 0);
+    expect(st.records['?:neu']!.content, isNotNull);
+  });
+
   test('Codes: gültig und tolerant lesbar', () {
     final code = SyncCrypto.generateCode();
     expect(
@@ -150,7 +158,7 @@ void main() {
     final records = recordsOf(fullData());
     expect(records.keys, {
       'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'f:r', 'c:p', //
-      'p:l:frische milch', 'd:d', 't:t',
+      'p:l:frische milch', 'd:d', 't:t', 'o:cooking',
     });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));

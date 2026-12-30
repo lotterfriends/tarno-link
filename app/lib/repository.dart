@@ -69,7 +69,8 @@ class Repository {
       final before = await part.load();
       if (before.lists.any((l) => data.list(l.id) == null) ||
           before.items.any((i) => !data.table(Kind.item).containsKey(i.id)) ||
-          before.diaries.any((d) => data.diary(d.id) == null)) {
+          before.diaries.any((d) => data.diary(d.id) == null) ||
+          before.notes.any((n) => data.note(n.id) == null)) {
         last.add(part);
       } else {
         await part.saveAll(data);

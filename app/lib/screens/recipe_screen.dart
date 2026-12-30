@@ -60,13 +60,17 @@ class _RecipeScreenState extends State<RecipeScreen> {
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
     final recipe = data.recipe(widget.recipeId);
-    if (recipe == null) {
+    // Beides kann auf einem anderen Gerät passiert sein.
+    final on = data.isOn(AppModule.cooking);
+    if (recipe == null || !on) {
       return Scaffold(
         appBar: AppBar(),
-        body: const Center(
+        body: Center(
             child: EmptyHint(
-                icon: Icons.delete_outline,
-                text: 'Dieses Rezept gibt es nicht mehr.')),
+                icon: on ? Icons.delete_outline : Icons.visibility_off_outlined,
+                text: on
+                    ? 'Dieses Rezept gibt es nicht mehr.'
+                    : '„Kochen“ ist ausgeschaltet.')),
       );
     }
     final meal = data.meal(widget.mealId);

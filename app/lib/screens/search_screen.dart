@@ -103,8 +103,11 @@ class _SearchScreenState extends State<SearchScreen> {
                     : person != null
                         ? 'Findet Listen, Einträge, Termine, Notizen und '
                             'Tagebücher von ${person.name}.'
-                        : 'Findet Listen, Einträge, Termine, Notizen, Rezepte, '
-                            'Geplantes und Tagebücher.',
+                        : data.isOn(AppModule.cooking)
+                            ? 'Findet Listen, Einträge, Termine, Notizen, '
+                                'Rezepte, Geplantes und Tagebücher.'
+                            : 'Findet Listen, Einträge, Termine, Notizen und '
+                                'Tagebücher.',
               )
             else if (found.isEmpty)
               const EmptyHint(

@@ -43,13 +43,13 @@ Zum Prüfen: Der Code `0123456789ABCDEFGHJKMNPQR` ergibt die ID `0c1e94e5c5e9660
 
 ## Bereiche für Eltern und einzelne Konten
 
-Was hier über Listen steht, gilt genauso für Tagebücher.
+Was hier über Listen steht, gilt genauso für Tagebücher und Notizen.
 
 Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgeglichen über eine zweite Verbindung wie der der Familie. Der Server lässt nur das Konto hinein, dem er gehört. `box` enthält den Sync-Code, verschlüsselt wie oben; der Schlüssel entsteht per HKDF-SHA256 aus dem Sync-Code der Familie mit dem Salt `tarno-link-personal-v1` und der Info `box`.
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b` und `s`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b`, `s`, `a` und `v`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht. Ändert ein Gerät ohne Netz gerade die alte Notiz, taucht sie im alten Vault mit dieser Änderung wieder auf, neben der umgezogenen; verloren geht nichts.
 
 
 ## Freigaben per Link
@@ -100,6 +100,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos, `home-assistant` für Home Assistant), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?`, dazu `tag?` (gilt nur, wenn die Liste `tagged` ist und es ihn dort als `a` gibt, ohne Groß- und Kleinschreibung zu unterscheiden) |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage), `by?` (wer ihn eingetragen hat: ID des Kontos oder `home-assistant`; wann, steht in `sort`) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds; leer = ganze Familie), `title`, `text`: je Zeile auf Wunsch mit `# ` (Überschrift, bis `###`), `- ` oder `1. ` (Listen) am Anfang, darin `**fett**`, `*kursiv*` und `~~durchgestrichen~~`. Die Zeichen zählen nur am Rand von Wörtern, siehe `app/lib/note_format.dart` |
+| `v` | Notiz nur für Eltern oder persönlich | wie `n`. Eine eigene Art, weil App-Versionen vor 0.37.0 `n` nur im Vault der Familie kennen: Anderswo würden sie den Datensatz verwerfen und als gelöscht zurückmelden |
 | `m` | Familienmitglied | `name`, `color?` (Platz in der Palette; fehlt = ergibt sich aus der Reihenfolge), `accent?` (selbst gewählte Akzentfarbe der App als Zahl 0xRRGGBB; fehlt = die übliche), `photo?` (JPEG, base64), `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos. Zeigt `child` auf ein vorhandenes Kind, gilt alles, was dem Mitglied zugeordnet ist, als dem Kind zugeordnet |
 | `r` | Rezept | `name`, `servings` (Portionen, für die die Mengen gelten), `minutes?`, `ingredients?` (Liste von Texten wie „500 g Mehl“; endet einer mit `:`, ist er eine Überschrift), `steps?` (ein Schritt je Zeile), `note?` (eigene Anmerkung), `categories?` (Namen der Kategorien, Groß- und Kleinschreibung egal), `source?` (Webseite), `photo?` (JPEG, base64) |
 | `c` | Mahlzeit im Kochplan | `day?` (`yyyy-MM-dd`, fehlt = noch ohne Tag), `name`, `recipe?` (ID des Rezepts), `time?` (`breakfast`, `lunch`, `dinner`), `servings?` (fehlt = wie im Rezept), `shopped?` (Zutaten stehen auf einer Liste), `stocked?` (Zutaten sind zu Hause) |
@@ -110,6 +111,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 | `f` | Lieblingsrezept der Familie | nur `id` (dieselbe wie beim Rezept) und `sort`. Eigener Datensatz, damit ein Herz keine gleichzeitige Änderung am Rezept überschreibt |
 | `a` | Tag einer Liste | `list`, `name` (höchstens 40 Zeichen), `icon?` (wie bei `g`). `id` ist `<Liste>:<Name>`, der Name klein geschrieben. Eigener Datensatz, damit gleichzeitig angelegte Tags erhalten bleiben |
+| `o` | Schalter eines Moduls | `on` (Wahrheitswert). `id` ist der Name des Moduls, bisher nur `cooking` („Kochen“). Fehlt der Datensatz, ist das Modul an. Ist es aus, zeigt der Client dessen Einträge (`r`, `c`, `f`) nirgends an und findet sie nicht in der Suche, gleicht sie aber weiter ab |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

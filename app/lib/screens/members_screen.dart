@@ -140,12 +140,12 @@ class _MembersScreenState extends State<MembersScreen> {
             : self
                 ? 'Du verlierst den Zugang zur Familie, und die Daten werden '
                     'von diesem Gerät entfernt. Die anderen behalten sie. '
-                    'Deine persönlichen Listen und Tagebücher werden '
-                    'endgültig gelöscht.'
+                    'Deine persönlichen Listen, Tagebücher und Notizen '
+                    'werden endgültig gelöscht.'
                 : 'Das Konto wird gelöscht und bekommt keine Änderungen mehr. '
                     'Was schon auf den Geräten liegt, bleibt dort. Persönliche '
-                    'Listen und Tagebücher des Kontos werden auf dem Server endgültig '
-                    'gelöscht.'),
+                    'Listen, Tagebücher und Notizen des Kontos werden auf '
+                    'dem Server endgültig gelöscht.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(c),
@@ -297,9 +297,11 @@ class _RoleDialogState extends State<_RoleDialog> {
               const SizedBox(height: 12),
               Text(_role == Role.parent
                   ? 'Darf Kinder anlegen und die Konten der Familie verwalten. '
-                      'Sieht auch Listen und Tagebücher nur für Eltern.'
+                      'Sieht auch Listen, Tagebücher und Notizen nur für '
+                      'Eltern.'
                   : 'Darf keine Kinder anlegen und keine Konten verwalten. '
-                      'Sieht keine Listen und Tagebücher nur für Eltern.'),
+                      'Sieht keine Listen, Tagebücher und Notizen nur für '
+                      'Eltern.'),
               if (_role == Role.child) ...[
                 const SizedBox(height: 16),
                 PersonDropdown(

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../models.dart';
+import '../permissions.dart';
 import '../widgets/accent_picker.dart';
 import '../widgets/account_tiles.dart';
 import '../widgets/common.dart';
@@ -24,6 +26,28 @@ class SettingsScreen extends StatelessWidget {
             if (state.sync.enabled) ...const [
               SectionTitle('Benachrichtigungen'),
               Card(child: NotifyTiles()),
+            ],
+            if (state.can(Permission.manageModules)) ...[
+              const SectionTitle('Module'),
+              Card(
+                child: Column(children: [
+                  for (final m in AppModule.values)
+                    SwitchListTile(
+                      secondary: Icon(switch (m) {
+                        AppModule.cooking => Icons.restaurant_outlined,
+                      }),
+                      title: Text(m.label),
+                      subtitle: Text(state.sync.account == null
+                          ? '${m.description}. Beim Ausschalten bleiben die '
+                              'Daten erhalten.'
+                          : '${m.description}, für die ganze Familie. Beim '
+                              'Ausschalten bleiben die Daten erhalten.'),
+                      value: state.data.isOn(m),
+                      onChanged: (on) =>
+                          state.put(ModuleSwitch(m, sort: newSort(), on: on)),
+                    ),
+                ]),
+              ),
             ],
             const SectionTitle('Darstellung'),
             Align(

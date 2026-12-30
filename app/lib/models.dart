@@ -22,7 +22,13 @@ enum Kind {
   share('s'),
   image('b'),
   favorite('f'),
-  tag('a');
+  tag('a'),
+  module('o'),
+
+  /// Notiz, die nicht die ganze Familie sieht. Eine eigene Art, weil App-
+  /// Versionen vor 0.37.0 [note] nur im gemeinsamen Teil kennen: Sie würden
+  /// solche Notizen verwerfen und das als Löschung an alle Geräte verteilen.
+  privateNote('v');
 
   const Kind(this.prefix);
   final String prefix;
@@ -36,7 +42,7 @@ enum Kind {
         list => PlannerList.fromJson(j),
         item => ListItem.fromJson(j),
         event => CalendarEvent.fromJson(j),
-        note => Note.fromJson(j),
+        note || privateNote => Note.fromJson(j),
         member => Member.fromJson(j),
         recipe => Recipe.fromJson(j),
         meal => Meal.fromJson(j),
@@ -47,19 +53,20 @@ enum Kind {
         image => ItemImagePart.fromJson(j),
         favorite => Favorite.fromJson(j),
         tag => ListTag.fromJson(j),
+        module => ModuleSwitch.fromJson(j),
       };
 }
 
 final _rnd = Random.secure();
 
-/// Wer eine Liste oder ein Tagebuch sieht, vom weitesten zum engsten Kreis.
+/// Wer eine Liste, ein Tagebuch oder eine Notiz sieht, vom weitesten zum
+/// engsten Kreis.
 ///
 /// Es steht in der ID der Liste, nicht in einem Feld: So ist es bei jedem
 /// Eintrag für sich allein klar, auch wenn seine Liste noch fehlt, und eine
-/// Liste kann nicht zugleich in zwei Bereichen sein. Für Tagebücher gilt
-/// dasselbe. [newId] enthält nie einen
-/// Bindestrich. Die Namen und [prefix] stehen auch im Speicher und im
-/// Protokoll, nicht mehr ändern.
+/// Liste kann nicht zugleich in zwei Bereichen sein. Für Tagebücher
+/// und Notizen gilt dasselbe. [newId] enthält nie einen Bindestrich. Die Namen
+/// und [prefix] stehen auch im Speicher und im Protokoll, nicht mehr ändern.
 enum Audience {
   family(''),
 
@@ -82,6 +89,7 @@ enum Audience {
     Kind.share,
     Kind.image,
     Kind.tag,
+    Kind.privateNote,
   ];
 
   static Audience of(String listId) =>
@@ -91,7 +99,7 @@ enum Audience {
       family;
 }
 
-/// ID für eine neue Liste oder ein neues Tagebuch.
+/// ID für eine neue Liste, ein neues Tagebuch oder eine neue Notiz.
 String newListId(Audience audience) => '${audience.prefix}${newId()}';
 
 /// Neue zufällige ID (16 Zeichen, 80 Bit).
@@ -112,8 +120,8 @@ sealed class Entity {
 
   Kind get kind;
 
-  /// Wer den Eintrag sieht: die Familie, außer er gehört zu einer Liste oder
-  /// einem Tagebuch mit engerem Kreis.
+  /// Wer den Eintrag sieht: die Familie, außer er ist oder gehört zu etwas mit
+  /// engerem Kreis.
   Audience get audience => Audience.family;
   Map<String, dynamic> toJson();
 }
@@ -633,8 +641,13 @@ class Note extends Entity {
   final String title;
   final String text;
 
+  /// Wie bei [PlannerList.audience]. Ändern mit [AppData.setNoteAudience].
   @override
-  Kind get kind => Kind.note;
+  Audience get audience => Audience.of(id);
+
+  @override
+  Kind get kind =>
+      audience == Audience.family ? Kind.note : Kind.privateNote;
 
   @override
   Map<String, dynamic> toJson() =>
@@ -843,6 +856,40 @@ class Favorite extends Entity {
 
   factory Favorite.fromJson(Map<String, dynamic> j) =>
       Favorite(id: j['id'] as String, sort: _sortOf(j));
+}
+
+/// Bereiche der App, die sich für die ganze Familie abschalten lassen. Die Daten
+/// bleiben dabei erhalten und werden weiter abgeglichen, sind aber nirgends zu
+/// sehen. Der Name steht im Datensatz, nicht mehr ändern.
+///
+/// Ein neues Modul braucht seinen Reiter in main.dart, und was es zur Suche
+/// beiträgt, hängt dort an [AppData.isOn].
+enum AppModule {
+  cooking('Kochen', 'Rezepte und Kochplan');
+
+  const AppModule(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+/// Schalter eines [AppModule]; die ID ist dessen Name.
+class ModuleSwitch extends Entity {
+  ModuleSwitch(AppModule module, {required super.sort, required this.on})
+      : super(id: module.name);
+
+  const ModuleSwitch._(
+      {required super.id, required super.sort, required this.on});
+
+  final bool on;
+
+  @override
+  Kind get kind => Kind.module;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort, 'on': on};
+
+  factory ModuleSwitch.fromJson(Map<String, dynamic> j) => ModuleSwitch._(
+      id: j['id'] as String, sort: _sortOf(j), on: j['on'] as bool);
 }
 
 enum MealTime {
@@ -1418,8 +1465,10 @@ class AppData {
     }
   }
 
-  List<T> _sorted<T extends Entity>(Kind kind) =>
-      table(kind).values.cast<T>().toList()
+  List<T> _sorted<T extends Entity>(Kind kind, [Kind? other]) =>
+      [...table(kind).values, if (other != null) ...table(other).values]
+          .cast<T>()
+          .toList()
         ..sort((a, b) {
           final c = a.sort.compareTo(b.sort);
           return c != 0 ? c : a.id.compareTo(b.id);
@@ -1430,7 +1479,7 @@ class AppData {
   List<PlannerList> get lists => _sorted(Kind.list);
   List<ListItem> get items => _sorted(Kind.item);
   List<CalendarEvent> get events => _sorted(Kind.event);
-  List<Note> get notes => _sorted(Kind.note);
+  List<Note> get notes => _sorted(Kind.note, Kind.privateNote);
   List<Member> get members => _sorted(Kind.member);
 
   /// Rezepte nach Name.
@@ -1445,6 +1494,10 @@ class AppData {
             ..sort((a, b) => a.key.compareTo(b.key)))
           .map((e) => e.value)
           .toList();
+
+  /// Ohne Schalter sind Module eingeschaltet.
+  bool isOn(AppModule m) =>
+      (table(Kind.module)[m.name] as ModuleSwitch?)?.on ?? true;
 
   bool isFavorite(Recipe r) => table(Kind.favorite).containsKey(r.id);
 
@@ -1527,7 +1580,8 @@ class AppData {
       table(Kind.category)[id] as ListCategory?;
   PlannerList? list(String? id) => table(Kind.list)[id] as PlannerList?;
   CalendarEvent? event(String? id) => table(Kind.event)[id] as CalendarEvent?;
-  Note? note(String? id) => table(Kind.note)[id] as Note?;
+  Note? note(String? id) =>
+      (table(Kind.note)[id] ?? table(Kind.privateNote)[id]) as Note?;
   Member? member(String? id) => table(Kind.member)[id] as Member?;
 
   Recipe? recipe(String? id) => table(Kind.recipe)[id] as Recipe?;
@@ -1910,6 +1964,20 @@ class AppData {
     return id;
   }
 
+  /// Ändert, wer die Notiz [old] sieht, wie [setAudience].
+  String setNoteAudience(Note old, Audience audience) {
+    if (old.audience == audience) return old.id;
+    final id = newListId(audience);
+    put(Note(
+        id: id,
+        sort: old.sort,
+        personId: old.personId,
+        title: old.title,
+        text: old.text));
+    delete(old);
+    return id;
+  }
+
   Iterable<(DiaryEntry, Diary)> get _lateEntries {
     final now = {
       for (final d in diaries)
@@ -1947,8 +2015,7 @@ class AppData {
         for (final l in lists.where((l) => ids.contains(l.personId))) {
           delete(l);
         }
-        table(Kind.note)
-            .removeWhere((_, n) => ids.contains((n as Note).personId));
+        notes.where((n) => ids.contains(n.personId)).forEach(delete);
         diaries.where((d) => ids.contains(d.personId)).forEach(delete);
         List<String> without(List<String> all) =>
             all.where((id) => !ids.contains(id)).toList();
@@ -1989,7 +2056,8 @@ class AppData {
             ListShare() ||
             ItemImagePart() ||
             Favorite() ||
-            ListTag():
+            ListTag() ||
+            ModuleSwitch():
         break;
     }
     table(e.kind).remove(e.id);
