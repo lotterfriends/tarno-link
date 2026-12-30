@@ -29,9 +29,7 @@ Widget? itemDetails(BuildContext context, ListItem item,
   final scheme = Theme.of(context).colorScheme;
   final expired = item.expiredOn(today());
   final paused = item.pausedOn(today());
-  final overdue = !paused &&
-      !item.done &&
-      item.due != null && dayOf(item.due!).isBefore(today());
+  final overdue = item.overdueOn(today());
   final details = <(IconData?, String, bool)>[
     if (checked != null) (null, checked, false),
     if (paused) (Icons.pause, formatPause(item.pause!), false),

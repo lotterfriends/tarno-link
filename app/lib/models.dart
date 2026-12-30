@@ -300,6 +300,13 @@ class ListItem extends Entity {
 
   bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
+  /// Offen, nicht pausiert, und der Tag des Termins ist vorbei.
+  bool overdueOn(DateTime today) =>
+      !done &&
+      !pausedOn(today) &&
+      due != null &&
+      dayOf(due!).isBefore(today);
+
   bool expiredOn(DateTime today) =>
       validUntil != null && validUntil!.isBefore(today);
 

@@ -379,6 +379,51 @@ void main() {
     expect(find.text('Kalender'), findsOneWidget);
   });
 
+  testWidgets('Kalender zeigt Überfälliges, bis es abgehakt ist',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll rausbringen',
+        due: addDays(today(), -40)));
+    await start(tester);
+    expect(find.text('Überfällig (1)'), findsOneWidget);
+    expect(find.text('Müll rausbringen'), findsOneWidget);
+    await tester.tap(find.text('Überfällig (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Müll rausbringen'), findsNothing);
+    await tester.tap(find.text('Überfällig (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.done, isTrue);
+    expect(find.textContaining('Überfällig'), findsNothing);
+  });
+
+  testWidgets('Von viel Überfälligem erst nur das Älteste', (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    for (var n = 1; n <= 5; n++) {
+      await state.put(ListItem(
+          id: 'i$n',
+          sort: n,
+          listId: 'l',
+          text: 'Alt $n',
+          due: addDays(today(), -40 - n)));
+    }
+    await start(tester);
+    expect(find.text('Alt 3'), findsOneWidget);
+    expect(find.text('Alt 2'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Alle 5 anzeigen'), 100,
+        scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Alle 5 anzeigen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alt 2'), findsOneWidget);
+  });
+
   testWidgets('Einzelne Wiederholung löschen lässt die anderen stehen',
       (tester) async {
     init();
