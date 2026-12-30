@@ -130,6 +130,11 @@ jobs:
       # über eine vorhandene App.
       - run: flutter build apk --release --build-number=$(( $(date -u +%s) - 1735689600 ))
         working-directory: app
+      # Nur aus Dart benutzte Symbole entfernt der Release-Build sonst (keep.xml)
+      - name: Symbol für Benachrichtigungen im APK prüfen
+        run: |
+          unzip -p app/build/app/outputs/flutter-apk/app-release.apk resources.arsc > "$RUNNER_TEMP/resources.arsc"
+          grep -qa ic_stat_notify "$RUNNER_TEMP/resources.arsc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
