@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -318,6 +319,75 @@ class SectionTitle extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Überschrift über den [count] erledigten Einträgen einer Liste; Antippen
+/// klappt sie auf und zu. Ohne [onToggle] stehen sie immer da.
+class DoneTitle extends StatelessWidget {
+  const DoneTitle(
+      {super.key,
+      required this.count,
+      required this.expanded,
+      required this.onToggle,
+      this.trailing});
+
+  final int count;
+  final bool expanded;
+  final VoidCallback? onToggle;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: MergeSemantics(
+              child: Semantics(
+                header: true,
+                button: onToggle != null,
+                expanded: onToggle == null ? null : expanded,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onToggle,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 8),
+                        if (onToggle != null) ...[
+                          Icon(
+                              expanded
+                                  ? Icons.keyboard_arrow_down
+                                  : Icons.keyboard_arrow_right,
+                              color: color),
+                          const SizedBox(width: 8),
+                        ],
+                        Flexible(
+                          child: Text('Erledigt',
+                              style: theme.textTheme.titleMedium
+                                  ?.copyWith(color: color)),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(formatNumber(count),
+                            style: theme.textTheme.titleSmall
+                                ?.copyWith(color: color)),
+                        const SizedBox(width: 8),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
 }
 
 /// Fragt vor dem Löschen nach.
