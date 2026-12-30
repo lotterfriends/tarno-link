@@ -20,14 +20,28 @@ import '../widgets/item_images.dart';
 Future<List<String>> pickPageImages(
     BuildContext context, String link, VoidCallback onLoading) async {
   final state = context.read<AppState>();
+  final messenger = ScaffoldMessenger.of(context);
   final files = await Navigator.of(context).push<List<Uint8List>>(
       MaterialPageRoute(
           fullscreenDialog: true,
           builder: (_) => PageImagesScreen(Uri.parse(link),
-              fetch: (url, kind) => pageFetch(state)(url, kind))));
+              fetch: (url, kind, {page}) async =>
+                  pageFetch(state)(url, kind, page: page))));
   if (files == null || files.isEmpty) return const [];
   onLoading();
-  return [for (final f in files) ?await preparePhoto(f, itemPhoto)];
+  final images = <String>[];
+  for (final f in files) {
+    try {
+      if (await preparePhoto(f, itemPhoto) case final image?) images.add(image);
+    } catch (e) {
+      debugPrint('Bild nicht lesbar: $e');
+    }
+  }
+  if (images.length < files.length) {
+    messenger.showSnackBar(const SnackBar(
+        content: Text('Ein Bild konnte nicht gelesen werden.')));
+  }
+  return images;
 }
 
 /// Sucht auf [url] nach Bildern und zeigt sie zur Auswahl.
@@ -72,22 +86,29 @@ class _PageImagesScreenState extends State<PageImagesScreen> {
             .take(_maxFetched)
             .toList();
         var next = 0;
+        ImportException? limit;
         Future<void> work() async {
-          while (mounted && next < images.length && _found.length < _maxShown) {
+          while (mounted &&
+              limit == null &&
+              next < images.length &&
+              _found.length < _maxShown) {
             final i = next++;
             try {
-              final image = await widget.fetch(images[i], FetchKind.image);
+              final image = await widget.fetch(images[i], FetchKind.image,
+                  page: page.url);
               if (image.bytes case final bytes?) await _show(i, bytes);
             } on ImportException catch (e) {
               debugPrint('Bild der Seite: $e');
+              if (e.limited) limit = e;
             }
           }
         }
 
         await Future.wait([for (var i = 0; i < 4; i++) work()]);
+        _error = limit?.message;
       }
       if (_found.isEmpty) {
-        _error = 'Auf dieser Seite waren keine passenden Bilder zu finden. '
+        _error ??= 'Auf dieser Seite waren keine passenden Bilder zu finden. '
             'Manche Seiten sperren die Suche.';
       }
     } on ImportException catch (e) {

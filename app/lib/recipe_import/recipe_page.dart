@@ -34,6 +34,61 @@ Uri? webUrl(String text) {
   return url == null || url.host.isEmpty ? null : url;
 }
 
+/// Name eines Servers, wie ihn das Netz kennt: `müller.de` heißt dort
+/// `xn--mller-kva.de` (Punycode, RFC 3492). [Uri] liefert ihn mit
+/// Prozentzeichen kodiert.
+String asciiHost(String host) {
+  if (!host.contains('%') && host.codeUnits.every((c) => c < 128)) return host;
+  try {
+    host = Uri.decodeComponent(host).toLowerCase();
+  } on ArgumentError {
+    return host;
+  }
+  return host
+      .split('.')
+      .map((l) => l.codeUnits.every((c) => c < 128) ? l : 'xn--${_punycode(l)}')
+      .join('.');
+}
+
+String _punycode(String label) {
+  String digit(int d) => String.fromCharCode(d < 26 ? 97 + d : 22 + d);
+  final runes = label.runes.toList();
+  final basic = runes.where((c) => c < 128).toList();
+  final out = StringBuffer(String.fromCharCodes(basic));
+  if (basic.isNotEmpty) out.write('-');
+  var (n, delta, bias, done) = (128, 0, 72, basic.length);
+  while (done < runes.length) {
+    final next = runes.where((c) => c >= n).reduce(min);
+    delta += (next - n) * (done + 1);
+    n = next;
+    for (final c in runes) {
+      if (c < n) delta++;
+      if (c != n) continue;
+      var q = delta;
+      for (var k = 36;; k += 36) {
+        final t = (k - bias).clamp(1, 26);
+        if (q < t) break;
+        out.write(digit(t + (q - t) % (36 - t)));
+        q = (q - t) ~/ (36 - t);
+      }
+      out.write(digit(q));
+      // Neue Schwelle (adapt).
+      delta = done == basic.length ? delta ~/ 700 : delta ~/ 2;
+      delta += delta ~/ (done + 1);
+      var k = 0;
+      for (; delta > 455; k += 36) {
+        delta ~/= 35;
+      }
+      bias = k + 36 * delta ~/ (delta + 38);
+      delta = 0;
+      done++;
+    }
+    delta++;
+    n++;
+  }
+  return '$out';
+}
+
 /// Liest das Rezept aus den JSON-LD-Blöcken einer Seite; `null` = keins da.
 /// [image] ist die Adresse des Bildes.
 ({Recipe recipe, Uri? image})? readRecipe(List<String> blocks, Uri page) {

@@ -42,11 +42,13 @@ test('JSON-LD-Blöcke finden, auch in kaputten Seiten zügig', () => {
 
 test('Tags mit Bildern finden, auch in kaputten Seiten zügig', () => {
   const html = `<META property="og:image" content="/a.jpg"><meta name="description" content="geheim"><p>x</p>
-    <img\nsrc=b.png><image src=c><img src="data:${'A'.repeat(9000)}"><base href="/x/">`;
-  assert.deepEqual(imageTags(html), ['<META property="og:image" content="/a.jpg">', '<img\nsrc=b.png>', '<base href="/x/">']);
+    <img\nsrc=b.png><image src=c><img alt="A > B" src='d.png'><img src="data:${'A'.repeat(9000)}"><base href="/x/">`;
+  assert.deepEqual(imageTags(html), ['<META property="og:image" content="/a.jpg">', '<img\nsrc=b.png>', `<img alt="A > B" src='d.png'>`, '<base href="/x/">']);
   const start = Date.now();
   imageTags('<img '.repeat(1_000_000));
   imageTags(`<img ${'a'.repeat(5_000_000)}`);
+  imageTags('<img a="'.repeat(1_000_000));
+  imageTags(`<img ${'='.repeat(1_000_000)}`);
   assert.ok(Date.now() - start < 2000);
 });
 

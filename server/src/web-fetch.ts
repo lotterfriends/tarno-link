@@ -153,20 +153,39 @@ export function jsonLdBlocks(html: string): string[] {
 
 /**
  * Tags, in denen eine Seite ihre Bilder nennt. Auswerten muss sie die App
- * (app/lib/recipe_import/page_images.dart). `[^<>]` hält die Suche auch bei
- * kaputten Seiten linear.
+ * (app/lib/recipe_import/page_images.dart). Jede Stelle wird höchstens einmal
+ * gelesen, auch bei kaputten Seiten.
  */
 export function imageTags(html: string): string[] {
   const out: string[] = [];
+  const start = /<(?:img|meta|base)\s/gi;
   let size = 0;
-  for (const [tag] of html.matchAll(/<(?:img|meta|base)\s[^<>]*>/gi)) {
+  for (let m = start.exec(html); m; m = start.exec(html)) {
+    const end = tagEnd(html, start.lastIndex);
+    if (end < 0) break;
+    start.lastIndex = end;
     // Sehr lange enthalten das Bild selbst (data:).
-    if (tag.length > 8000 || (/^<meta/i.test(tag) && !/image/i.test(tag))) continue;
+    if (end - m.index > 8000) continue;
+    const tag = html.slice(m.index, end);
+    if (/^<meta/i.test(tag) && !/image/i.test(tag)) continue;
     size += tag.length;
     if (size > MAX_TAG_CHARS) break;
     out.push(tag);
   }
   return out;
+}
+
+/** Hinter das `>` des Tags; eines in Anführungszeichen beendet ihn nicht. */
+function tagEnd(html: string, from: number): number {
+  const part = />|=\s*(["'])/g;
+  part.lastIndex = from;
+  for (let m = part.exec(html); m; m = part.exec(html)) {
+    if (!m[1]) return part.lastIndex;
+    const close = html.indexOf(m[1], part.lastIndex);
+    if (close < 0) return -1;
+    part.lastIndex = close + 1;
+  }
+  return -1;
 }
 
 function decode(body: Buffer, contentType: string): string {

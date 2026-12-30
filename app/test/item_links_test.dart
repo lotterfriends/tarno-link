@@ -13,12 +13,14 @@ import 'package:tarno_link/models.dart';
 import 'package:tarno_link/recipe_import/page_fetch.dart';
 import 'package:tarno_link/recipe_import/page_images.dart';
 import 'package:tarno_link/recipe_import/recipe_import.dart';
+import 'package:tarno_link/recipe_import/recipe_page.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/list_screen.dart';
 import 'package:tarno_link/screens/page_images_screen.dart';
 import 'package:tarno_link/theme.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/item_images.dart';
+import 'package:tarno_link/widgets/item_links.dart';
 
 final page = Uri.parse('https://shop.example/regale/billy');
 
@@ -92,9 +94,38 @@ void main() {
         ['https://cdn.example/x/a.jpg']);
   });
 
+  test('Größerzeichen im Text, leere Angaben und Platzhalter', () {
+    expect(found('<img alt="Wohnen > Regale" src="/a.jpg">'),
+        ['https://shop.example/a.jpg']);
+    expect(found('<img data-src="" src="/a.jpg">'),
+        ['https://shop.example/a.jpg']);
+    expect(found('<img srcset="ph.gif 1w" data-src="/a.jpg">'),
+        ['https://shop.example/a.jpg']);
+    expect(found('<img srcset="/a.jpg 320w,/b.jpg 640w , /c.jpg 1x">'),
+        ['https://shop.example/b.jpg']);
+  });
+
+  test('Umlaute im Namen der Seite', () {
+    // Werte wie von `new URL` in Node.
+    for (final (name, ascii) in [
+      ('müller.de', 'xn--mller-kva.de'),
+      ('www.bücher.example', 'www.xn--bcher-kva.example'),
+      ('中华人民共和国', 'xn--fiq4mp3eqscr2bfxgex2c'),
+      ('österreich-größe.at', 'xn--sterreich-gre-mdb64ama.at'),
+      ('ελλάδα', 'xn--hxakic4aa'),
+      ('ikea.com', 'ikea.com'),
+    ]) {
+      expect(asciiHost(Uri.parse('https://$name/').host), ascii);
+    }
+    expect(linkName('${webUrl('https://www.müller.de/x')}'), 'müller.de');
+  });
+
   test('Kaputte Seiten halten die Suche nicht auf', () {
     final watch = Stopwatch()..start();
     imageTags('<img ' * 500000);
+    imageTags('<img a="' * 500000);
+    pageImages(const [], imageTags('<img ${'a' * 7900}>' * 1000), page);
+    pageImages(const [], imageTags('<img srcset="${'a,' * 3900}">' * 1000), page);
     pageImages(const [], ['<img srcset="${'a' * 7900}">'], page);
     pageImages(const [], ['<img ${'a' * 7900}>'], page);
     expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
@@ -142,7 +173,7 @@ void main() {
       '/zweites.png': png(150, 3),
       '/kaputt.png': Uint8List.fromList([1, 2, 3]),
     };
-    final picked = await openPicker(tester, (url, kind) async {
+    final picked = await openPicker(tester, (url, kind, {page}) async {
       if (kind == FetchKind.images) {
         return (
           url: url,
@@ -167,9 +198,27 @@ void main() {
     ]);
   });
 
+  testWidgets('Zu viele Abrufe steht da, statt „keine Bilder“', (tester) async {
+    var fetched = 0;
+    await openPicker(tester, (url, kind, {page}) async {
+      if (kind == FetchKind.image) {
+        fetched++;
+        throw const ImportException('Zu viele Abrufe.', limited: true);
+      }
+      return (
+        url: url,
+        blocks: const <String>[],
+        tags: [for (var i = 0; i < 20; i++) '<img src="$i.jpg">'],
+        bytes: null
+      );
+    });
+    expect(find.text('Zu viele Abrufe.'), findsOneWidget);
+    expect(fetched, lessThanOrEqualTo(4));
+  });
+
   testWidgets('Fehler beim Suchen steht auf der Seite', (tester) async {
     await openPicker(
-        tester, (_, _) async => throw const ImportException('Gesperrt'));
+        tester, (_, _, {page}) async => throw const ImportException('Gesperrt'));
     expect(find.text('Gesperrt'), findsOneWidget);
   });
 

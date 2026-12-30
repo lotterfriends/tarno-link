@@ -219,5 +219,25 @@ void main() {
     expect(found.tags, ['<img src="a.jpg">']);
     expect((await fetchDirect(base.resolve('bild'), FetchKind.images)).bytes,
         [1, 2]);
+    // Eine Seite aus dem Internet erreicht damit nichts im eigenen Netz.
+    await expectLater(
+        fetchDirect(base.resolve('bild'), FetchKind.image,
+            page: Uri.parse('https://93.184.216.34/')),
+        throwsA(isA<ImportException>()));
+    expect(
+        (await fetchDirect(base.resolve('bild'), FetchKind.image, page: base))
+            .bytes,
+        [1, 2]);
+  });
+
+  test('Adressen im eigenen Netz', () {
+    for (final a in ['10.1.2.3', '172.31.0.1', '192.168.1.1', '127.0.0.1',
+        '169.254.1.1', '100.64.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1',
+        '::ffff:192.168.1.1']) {
+      expect(isLocalAddress(InternetAddress(a)), isTrue, reason: a);
+    }
+    for (final a in ['93.184.216.34', '172.32.0.1', '100.128.0.1', '2606:4700::1111']) {
+      expect(isLocalAddress(InternetAddress(a)), isFalse, reason: a);
+    }
   });
 }

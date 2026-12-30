@@ -12,8 +12,11 @@ import 'recipe_page.dart';
 
 /// Fehler beim Übernehmen, mit Text für die Anzeige.
 class ImportException implements Exception {
-  const ImportException(this.message);
+  const ImportException(this.message, {this.limited = false});
   final String message;
+
+  /// Der Server nimmt gerade keine weiteren Abrufe an.
+  final bool limited;
 
   @override
   String toString() => message;
@@ -32,7 +35,7 @@ Future<Recipe> importRecipe(AppState state, Uri url) async {
   String? photo;
   if (image != null) {
     try {
-      final bytes = (await fetch(image, FetchKind.image)).bytes;
+      final bytes = (await fetch(image, FetchKind.image, page: page.url)).bytes;
       photo = bytes == null ? null : await preparePhoto(bytes, recipePhoto);
     } on ImportException catch (e) {
       // Ohne Bild ist das Rezept immer noch nützlich.
@@ -66,7 +69,7 @@ PageFetch _viaServer(AppState state) {
   }
   final client = AccountClient(state.sync.url!,
       serverKey: state.sync.serverKey, token: account.token);
-  return (url, kind) async {
+  return (url, kind, {page}) async {
     try {
       final r = await client.call({
         'op': switch (kind) {
@@ -83,9 +86,11 @@ PageFetch _viaServer(AppState state) {
         bytes: r['data'] == null ? null : base64Decode(r['data'] as String),
       );
     } on AccountException catch (e) {
-      throw ImportException(e.code == SyncErrorCode.badRequest
-          ? 'Der Server kann das noch nicht. Bitte aktualisieren.'
-          : e.message);
+      throw ImportException(
+          e.code == SyncErrorCode.badRequest
+              ? 'Der Server kann das noch nicht. Bitte aktualisieren.'
+              : e.message,
+          limited: e.code == SyncErrorCode.rateLimited);
     }
   };
 }

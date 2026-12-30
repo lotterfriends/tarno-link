@@ -9,7 +9,13 @@ const _maxLength = 2000;
 
 /// Name der Webseite, z. B. `ikea.com`.
 String linkName(String link) {
-  final host = Uri.tryParse(link)?.host ?? '';
+  var host = Uri.tryParse(link)?.host ?? '';
+  try {
+    // Umlaute
+    host = Uri.decodeComponent(host);
+  } on ArgumentError {
+    // Dann eben so.
+  }
   return host.isEmpty ? link : host.replaceFirst(RegExp(r'^www\.'), '');
 }
 

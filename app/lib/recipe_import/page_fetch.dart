@@ -17,4 +17,6 @@ typedef Fetched = ({
   Uint8List? bytes
 });
 
-typedef PageFetch = Future<Fetched> Function(Uri url, FetchKind kind);
+/// [page] ist die Seite, die ein Bild nennt.
+typedef PageFetch = Future<Fetched> Function(Uri url, FetchKind kind,
+    {Uri? page});
