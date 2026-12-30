@@ -186,11 +186,14 @@ class _ListScreenState extends State<ListScreen> {
     final state = context.read<AppState>();
     final scheme = Theme.of(context).colorScheme;
     final expired = item.expiredOn(today());
-    final overdue =
-        !item.done && item.due != null && dayOf(item.due!).isBefore(today());
+    final paused = item.pausedOn(today());
+    final overdue = !paused &&
+        !item.done &&
+        item.due != null && dayOf(item.due!).isBefore(today());
     final details = <(IconData?, String, bool)>[
       if (item.doneAt != null) (null, formatChecked(item, state.data), false),
-      if (item.due != null)
+      if (paused) (Icons.pause, formatPause(item.pause!), false),
+      if (item.due != null && !(paused && item.pause!.until == null))
         (
           Icons.calendar_today_outlined,
           formatDue(item.due!, item.dueHasTime),
@@ -220,18 +223,22 @@ class _ListScreenState extends State<ListScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
-        leading: DoneCheckbox(
-          label: '${item.text} erledigt',
-          value: item.done,
-          onChanged: (v) => state.setDone(item, v),
-        ),
+        leading: paused
+            ? ResumeButton(item)
+            : DoneCheckbox(
+                label: '${item.text} erledigt',
+                value: item.done,
+                onChanged: (v) => state.setDone(item, v),
+              ),
         title: Text(
           item.text,
           style: item.done
               ? TextStyle(
                   decoration: TextDecoration.lineThrough,
                   color: scheme.onSurfaceVariant)
-              : null,
+              : paused
+                  ? TextStyle(color: scheme.onSurfaceVariant)
+                  : null,
         ),
         subtitle: details.isEmpty
             ? null
@@ -451,7 +458,10 @@ class _ListScreenState extends State<ListScreen> {
       );
     }
     final items = data.itemsOf(list.id);
-    final open = items.where((i) => !i.done).toList();
+    final paused =
+        items.where((i) => !i.done && i.pausedOn(today())).toList();
+    final open =
+        items.where((i) => !i.done && !i.pausedOn(today())).toList();
     final done = items.where((i) => i.done).toList();
     // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
     final expired = items
@@ -565,6 +575,13 @@ class _ListScreenState extends State<ListScreen> {
                           ..._byStore(context, open, list)
                         else
                           for (final i in open) _tile(context, i, list),
+                        if (paused.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: SectionTitle('Pausiert'),
+                          ),
+                          for (final i in paused) _tile(context, i, list),
+                        ],
                         if (done.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.only(left: 4),

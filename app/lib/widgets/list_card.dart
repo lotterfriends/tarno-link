@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../wall_time.dart';
 import '../screens/list_screen.dart';
 import '../theme.dart';
 import 'common.dart';
@@ -42,7 +43,7 @@ class ListGrid extends StatelessWidget {
   }
 
   Widget _card(BuildContext context, PlannerList list, AppData data) {
-    final open = data.itemsOf(list.id).where((i) => !i.done).length;
+    final open = data.itemsOf(list.id).where((i) => !i.done && !i.pausedOn(today())).length;
     return Card(
       child: ListTile(
         leading: ListIcon(list.icon,

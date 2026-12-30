@@ -241,6 +241,7 @@ class ListItem extends Entity {
     this.due,
     this.dueHasTime = false,
     this.repeat,
+    this.pause,
     this.next,
     this.note = '',
     this.store,
@@ -268,6 +269,9 @@ class ListItem extends Entity {
   /// Eintrag über, siehe [AppData.setDone].
   final ItemRepeat? repeat;
 
+  /// Nur mit [repeat]. Bleibt nach ihrem Ende stehen, siehe [pausedOn].
+  final ItemPause? pause;
+
   /// Abgehakt und wiederholt: ID des Eintrags, der dabei folgte.
   final String? next;
   final String note;
@@ -276,6 +280,8 @@ class ListItem extends Entity {
   final String? store;
   final int? price;
   final DateTime? validUntil;
+
+  bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
   bool expiredOn(DateTime today) =>
       validUntil != null && validUntil!.isBefore(today);
@@ -301,6 +307,7 @@ class ListItem extends Entity {
         doneBy: () => done ? by : null,
         doneAt: () => done ? at?.millisecondsSinceEpoch : null,
         repeat: done ? () => null : null,
+        pause: () => null,
         next: () => null,
       );
 
@@ -322,6 +329,7 @@ class ListItem extends Entity {
     int? Function()? doneAt,
     DateTime? due,
     ItemRepeat? Function()? repeat,
+    ItemPause? Function()? pause,
     String? Function()? next,
     DateTime? Function()? validUntil,
   }) =>
@@ -336,6 +344,7 @@ class ListItem extends Entity {
         due: due ?? this.due,
         dueHasTime: dueHasTime,
         repeat: repeat == null ? this.repeat : repeat(),
+        pause: pause == null ? this.pause : pause(),
         next: next == null ? this.next : next(),
         note: note,
         store: store,
@@ -360,6 +369,7 @@ class ListItem extends Entity {
         if (doneAt != null) 'doneAt': doneAt,
         if (due != null) 'due': dueHasTime ? formatWall(due!) : formatDay(due!),
         if (repeat != null) 'repeat': repeat!.toJson(),
+        if (pause != null) 'pause': pause!.toJson(),
         if (next != null) 'next': next,
         if (note.isNotEmpty) 'note': note,
         if (store != null) 'store': store,
@@ -370,6 +380,7 @@ class ListItem extends Entity {
   factory ListItem.fromJson(Map<String, dynamic> j) {
     final due = j['due'] as String?;
     final until = j['until'] as String?;
+    final repeat = due == null ? null : ItemRepeat.fromJson(j['repeat']);
     return ListItem(
       id: j['id'] as String,
       sort: _sortOf(j),
@@ -380,7 +391,8 @@ class ListItem extends Entity {
       doneAt: (j['doneAt'] as num?)?.toInt(),
       due: due == null ? null : parseWall(due),
       dueHasTime: due != null && due.contains('T'),
-      repeat: due == null ? null : ItemRepeat.fromJson(j['repeat']),
+      repeat: repeat,
+      pause: repeat == null ? null : ItemPause.fromJson(j['pause']),
       next: j['next'] as String?,
       note: j['note'] as String? ?? '',
       store: j['store'] as String?,
@@ -968,12 +980,31 @@ class AppData {
     if (_item(nextId) == null) put(_following(item, nextId, at));
   }
 
+  /// Pausiert die Wiederholung des offenen Eintrags [id].
+  void pause(String? id, DateTime? until) {
+    final item = _item(id);
+    if (item == null || item.done || item.repeat == null) return;
+    final pause = ItemPause(from: item.due!, until: until);
+    put(item._copy(
+        due: pause.dueIn(item.repeat!, item.due!), pause: () => pause));
+  }
+
+  /// Setzt die pausierte Wiederholung des Eintrags [id] von Hand fort.
+  void resume(String id, DateTime today) {
+    final item = _item(id);
+    if (item == null || !item.pausedOn(today)) return;
+    put(item._copy(
+        due: item.pause!.dueAfter(item.repeat!, item.due!, today),
+        pause: () => null));
+  }
+
   ListItem? _item(String? id) => table(Kind.item)[id] as ListItem?;
 
   /// Der Eintrag, der auf [item] folgt, wenn es am Tag von [at] abgehakt wird.
   ListItem _following(ListItem item, String id, DateTime at) => item._copy(
         id: id,
         due: item.repeat!.next(item.due!, dayOf(at)),
+        pause: () => null,
         // Galt nur für das bisherige Angebot.
         validUntil: () => null,
       );

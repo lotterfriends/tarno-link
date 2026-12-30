@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/ingredients.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
@@ -187,6 +188,55 @@ void main() {
       send(sa, sb, b);
       expect(recordsOf(b), recordsOf(a));
       expect([for (final i in a.items) if (!i.done) i.id], ['a~2']);
+    });
+
+    ListItem paused(String? until) {
+      final from = parseWall('2026-12-30');
+      final pause = ItemPause(
+          from: from, until: until == null ? null : parseWall(until));
+      final repeat = ItemRepeat(RepeatUnit.week, every: 2, weekdays: [3]);
+      return ListItem(
+          id: 'a',
+          sort: 1,
+          listId: 'l',
+          text: 'Müll',
+          due: pause.dueIn(repeat, from.add(const Duration(hours: 8))),
+          dueHasTime: true,
+          repeat: repeat,
+          pause: pause);
+    }
+
+    test('Pause bis zu einem Datum endet von selbst, im Takt', () {
+      final i = paused('2027-02-01');
+      expect(i.due, parseWall('2027-02-10T08:00'));
+      expect(i.pausedOn(parseWall('2027-01-31')), isTrue);
+      expect(i.pausedOn(parseWall('2027-02-01')), isFalse);
+      final d = data()..put(i);
+      d.setDone('a', true, at: DateTime(2027, 2, 10));
+      expect(item(d, 'a').pause, isNull);
+      expect(item(d, 'a~1').pause, isNull);
+      expect(item(d, 'a~1').due, parseWall('2027-02-24T08:00'));
+    });
+
+    test('Pause von Hand fortsetzen, auch vor dem Datum', () {
+      for (final until in [null, '2027-06-01']) {
+        final d = data()..put(paused(until));
+        d.resume('a', parseWall('2027-01-14'));
+        expect(item(d, 'a').pause, isNull);
+        expect(item(d, 'a').due, parseWall('2027-01-27T08:00'));
+      }
+      // Noch vor dem Termin: Er bleibt.
+      final d = data()..put(paused(null));
+      d.resume('a', parseWall('2026-12-29'));
+      expect(item(d, 'a').due, parseWall('2026-12-30T08:00'));
+    });
+
+    test('Im Kalender steht nur eine Pause mit Datum', () {
+      List<CalendarEntry> shown(ListItem i) => entriesBetween(data()..put(i),
+          parseWall('2026-12-01'), parseWall('2027-12-31'));
+      expect(shown(paused(null)), isEmpty);
+      expect(shown(paused('2027-02-01')).single.start,
+          parseWall('2027-02-10T08:00'));
     });
 
     test('Umzug der Liste erhält die Reihe', () {

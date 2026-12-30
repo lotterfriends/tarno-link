@@ -8,6 +8,7 @@ import '../models.dart';
 import '../screens/event_editor.dart';
 import '../screens/list_editors.dart';
 import '../theme.dart';
+import '../wall_time.dart';
 import 'common.dart';
 
 /// Ein Kalendereintrag in der Tagesliste. Listeneinträge lassen sich hier
@@ -36,6 +37,7 @@ class EntryTile extends StatelessWidget {
       if (event != null && event.location.isNotEmpty) event.location,
       if (event != null && event.repeat != Repeat.none) event.repeat.label,
       ?e.item?.repeat?.label,
+      if (e.item case final i? when i.pausedOn(today())) formatPause(i.pause!),
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.only(bottom: rowGap),
@@ -51,7 +53,9 @@ class EntryTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(width: 5, color: entryColor(context, e, data)),
-                if (e.item case final item?)
+                if (e.item case final item? when item.pausedOn(today()))
+                  ResumeButton(item)
+                else if (e.item case final item?)
                   DoneCheckbox(
                     label: '${item.text} erledigt',
                     value: item.done,
