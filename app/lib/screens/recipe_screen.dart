@@ -6,8 +6,10 @@ import '../app_state.dart';
 import '../format.dart';
 import '../ingredients.dart';
 import '../models.dart';
+import '../recipe_pdf.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/save_pdf.dart';
 import 'cooking_editors.dart';
 
 Future<void> openRecipe(BuildContext context, String id, {String? mealId}) =>
@@ -31,12 +33,30 @@ class RecipeScreen extends StatefulWidget {
 
 class _RecipeScreenState extends State<RecipeScreen> {
   int? _servings;
+  bool _exporting = false;
 
   void _copySource(String source) {
     Clipboard.setData(ClipboardData(text: source));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('Link kopiert')));
+  }
+
+  Future<void> _export(Recipe recipe, int servings) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _exporting = true);
+    String? message;
+    try {
+      final bytes = await recipePdf(recipe, servings: servings);
+      if (await savePdf([recipe.name], bytes)) message = 'PDF gespeichert';
+    } catch (e) {
+      debugPrint('PDF nicht gespeichert: $e');
+      message = 'Das PDF konnte nicht gespeichert werden.';
+    }
+    if (message != null) {
+      messenger.showSnackBar(SnackBar(content: Text(message)));
+    }
+    if (mounted) setState(() => _exporting = false);
   }
 
   Future<void> _shop(Recipe recipe, int servings, Meal? meal) async {
@@ -87,6 +107,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
       appBar: AppBar(
         actions: [
           FavoriteButton(recipe),
+          IconButton(
+            tooltip: 'Als PDF exportieren',
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            onPressed: _exporting ? null : () => _export(recipe, servings),
+          ),
           IconButton(
             tooltip: 'Rezept bearbeiten',
             icon: const Icon(Icons.edit_outlined),
@@ -212,11 +237,6 @@ class _RecipeScreenState extends State<RecipeScreen> {
     );
   }
 }
-
-/// Dauer und Kategorien in einer Zeile.
-String recipeDetails(Recipe r) =>
-    [if (r.minutes case final m?) formatMinutes(m), ...r.categories]
-        .join(' · ');
 
 /// Herz, das ein Rezept für alle zum Lieblingsrezept macht.
 class FavoriteButton extends StatelessWidget {

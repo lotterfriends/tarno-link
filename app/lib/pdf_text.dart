@@ -125,6 +125,25 @@ class PdfText {
     );
   }
 
+  /// Eintrag einer Liste: [mark] in einer Spalte von [width], daneben [parts].
+  Future<pw.Widget> marked(String mark, List<PdfPart> parts,
+      {double width = 12, double left = 0}) async {
+    final length = parts.fold(0, (sum, p) => sum + p.text.length);
+    return pw.Padding(
+      padding: pw.EdgeInsets.only(left: left, bottom: 2),
+      // Eine Zeile aus Spalten passt nur ganz auf eine Seite.
+      child: length > 1500
+          ? await build([PdfPart('$mark '), ...parts])
+          : pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.SizedBox(width: width, child: await build([PdfPart(mark)])),
+                pw.Expanded(child: await build(parts)),
+              ],
+            ),
+    );
+  }
+
   /// Schreibt [content] auf A4-Seiten mit Seitenzahlen.
   Future<Uint8List> save(String title, List<pw.Widget> content) {
     final [regular, bold, italic, boldItalic] = [

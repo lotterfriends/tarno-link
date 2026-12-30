@@ -160,6 +160,11 @@ String formatWeek(DateTime monday) {
   return '${f.format(monday)} – ${f.format(addDays(monday, 6))}';
 }
 
+/// Dauer und Kategorien in einer Zeile.
+String recipeDetails(Recipe r) =>
+    [if (r.minutes case final m?) formatMinutes(m), ...r.categories]
+        .join(' · ');
+
 /// „45 min“, „1 h 30 min“
 String formatMinutes(int minutes) => [
       if (minutes >= 60) '${minutes ~/ 60} h',
