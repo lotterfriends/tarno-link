@@ -26,13 +26,15 @@ class ItemTitle extends StatelessWidget {
 /// es nichts zu sagen gibt. [checked]: wer wann abgehakt hat, [images]: Anzahl der
 /// Bilder, die nur erwähnt werden.
 Widget? itemDetails(BuildContext context, ListItem item,
-    {String? checked, int images = 0, int? maxLines}) {
+    {String? checked, int images = 0, bool store = false, int? maxLines}) {
   final scheme = Theme.of(context).colorScheme;
   final expired = item.expiredOn(today());
   final paused = item.pausedOn(today());
   final overdue = item.overdueOn(today());
   final details = <(IconData?, String, bool)>[
     if (checked != null) (null, checked, false),
+    if (store && item.store != null)
+      (Icons.storefront_outlined, item.store!, false),
     if (paused) (Icons.pause, formatPause(item.pause!), false),
     if (item.due != null && !(paused && item.pause!.until == null))
       (
@@ -77,9 +79,11 @@ Widget? itemDetails(BuildContext context, ListItem item,
   );
 }
 
-/// Einträge einer Angebotsliste, je Markt ein Abschnitt.
+/// Einträge einer Angebotsliste, je Markt ein Abschnitt. [action] steht neben
+/// dem Namen des Marktes.
 List<Widget> itemsByStore(
-    List<ListItem> items, Widget Function(ListItem item) tile) {
+    List<ListItem> items, Widget Function(ListItem item) tile,
+    {Widget? Function(String store, List<ListItem> items)? action}) {
   final groups = <String, List<ListItem>>{};
   for (final i in items) {
     (groups[i.store ?? ''] ??= []).add(i);
@@ -96,7 +100,8 @@ List<Widget> itemsByStore(
       Padding(
         padding: const EdgeInsets.only(left: 4),
         child: SectionTitle(n.isEmpty ? 'Ohne Supermarkt' : n,
-            leading: const Icon(Icons.storefront_outlined, size: 20)),
+            leading: const Icon(Icons.storefront_outlined, size: 20),
+            trailing: action?.call(n, groups[n]!)),
       ),
       for (final i in groups[n]!) tile(i),
     ],

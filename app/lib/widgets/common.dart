@@ -410,11 +410,11 @@ class AudiencePicker extends StatelessWidget {
   }
 }
 
-/// Fragt nach, bevor mehr Leute als bisher [name] sehen.
+/// Fragt nach, bevor mehr Leute als bisher [what] sehen.
 Future<bool> confirmAudience(BuildContext context,
         {required Audience? from,
         required Audience to,
-        required String name}) async =>
+        required String what}) async =>
     from == null ||
     to.index >= from.index ||
     await confirm(context,
@@ -422,7 +422,7 @@ Future<bool> confirmAudience(BuildContext context,
             ? 'Für alle sichtbar machen?'
             : 'Für Eltern sichtbar machen?',
         text: '${to == Audience.family ? 'Die ganze Familie sieht' : 'Alle Elternteile sehen'} '
-            'dann „$name“ mit allen Einträgen.',
+            'dann $what.',
         action: 'Sichtbar machen');
 
 /// Zeichen an dem, was nicht die ganze Familie sieht.

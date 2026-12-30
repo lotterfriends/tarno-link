@@ -58,13 +58,14 @@ class Repository {
       });
 
   Future<void> saveAll(AppData data) async {
-    // Zuletzt der Teil, aus dem eine Liste wegzieht: Bricht es dazwischen ab,
-    // ist sie doppelt da statt verloren.
+    // Zuletzt der Teil, aus dem etwas wegzieht: Bricht es dazwischen ab, ist
+    // es doppelt da statt verloren.
     final last = <SyncStore>[parts[Audience.family]!];
     for (final a in [Audience.parents, Audience.personal]) {
       final part = parts[a]!;
       final before = await part.load();
       if (before.lists.any((l) => data.list(l.id) == null) ||
+          before.items.any((i) => !data.table(Kind.item).containsKey(i.id)) ||
           before.diaries.any((d) => data.diary(d.id) == null)) {
         last.add(part);
       } else {

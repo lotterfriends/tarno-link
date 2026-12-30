@@ -188,12 +188,9 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// Sind die Inhalte aller Bilder von [list] auf diesem Gerät?
-  Future<bool> hasImages(PlannerList list) async {
-    final needed = {
-      for (final p in data.imageParts)
-        if (p.listId == list.id) p.file,
-    };
+  /// Sind die Inhalte aller [parts] auf diesem Gerät?
+  Future<bool> hasImages(Iterable<ItemImagePart> parts) async {
+    final needed = {for (final p in parts) p.file};
     if (needed.isEmpty) return true;
     try {
       return (await _repo.images.files()).containsAll(needed);
