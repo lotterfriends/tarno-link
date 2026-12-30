@@ -4,13 +4,15 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
+import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/month_grid.dart';
 import 'event_editor.dart';
 
-/// Familienkalender: Monat mit den Terminen des gewählten Tages.
+/// Familienkalender: Monat mit den Terminen des gewählten Tages, dazu alles
+/// Überfällige.
 class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
 
@@ -22,6 +24,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
   DateTime _day = today();
   late DateTime _month = DateTime.utc(_day.year, _day.month);
   CalendarFilter _filter = const CalendarFilter.all();
+  bool _showOverdue = true;
 
   void _moveMonth(int by) => setState(() {
         _month = DateTime.utc(_month.year, _month.month + by);
@@ -106,14 +109,45 @@ class _CalendarScreenState extends State<CalendarScreen> {
           );
 
     final onDay = entries.where((e) => e.isOn(_day)).toList();
+    final overdue = overdueEntries(data, today(), _filter);
+    final scheme = Theme.of(context).colorScheme;
     final agenda = [
+      if (overdue.isNotEmpty) ...[
+        Semantics(
+          header: true,
+          expanded: _showOverdue,
+          child: InkWell(
+            borderRadius: cardRadius,
+            onTap: () => setState(() => _showOverdue = !_showOverdue),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('Überfällig (${overdue.length})',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(color: scheme.error)),
+                  ),
+                  Icon(_showOverdue ? Icons.expand_less : Icons.expand_more,
+                      color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_showOverdue)
+          for (final e in overdue)
+            EntryTile.overdue(e, key: ValueKey(e.item!.id)),
+      ],
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
         child: Text(formatDateLong(_day),
             style: Theme.of(context)
                 .textTheme
                 .titleMedium
-                ?.copyWith(color: Theme.of(context).colorScheme.primary)),
+                ?.copyWith(color: scheme.primary)),
       ),
       if (onDay.isEmpty)
         const EmptyHint(

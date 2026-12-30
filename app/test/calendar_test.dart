@@ -112,6 +112,36 @@ void main() {
     expect(titles(const CalendarFilter.person('anna')), ['arzt', 'yoga']);
   });
 
+  test('Überfällig ist nur Offenes von früheren Tagen, Ältestes zuerst', () {
+    ListItem item(String id, String? due,
+            {bool done = false, String list = 'l'}) =>
+        ListItem(
+            id: id,
+            sort: 1,
+            listId: list,
+            text: id,
+            done: done,
+            due: due == null ? null : parseWall(due),
+            dueHasTime: due != null && due.contains('T'));
+    final d = AppData()
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'))
+      ..put(const PlannerList(id: 'm', sort: 2, name: 'Schule', personId: 'mia'))
+      ..put(item('gestern', '2027-01-04T18:00'))
+      ..put(item('voriges Jahr', '2026-11-02', list: 'm'))
+      ..put(item('erledigt', '2027-01-03', done: true))
+      ..put(item('heute früh', '2027-01-05T00:01'))
+      ..put(item('morgen', '2027-01-06'))
+      ..put(item('ohne Termin', null))
+      ..put(event('2027-01-02', '2027-01-02'));
+    List<String> titles([CalendarFilter f = const CalendarFilter.all()]) => [
+          for (final e in overdueEntries(d, parseWall('2027-01-05'), f)) e.title,
+        ];
+    expect(titles(), ['voriges Jahr', 'gestern']);
+    expect(titles(const CalendarFilter.family()), ['gestern']);
+    expect(titles(const CalendarFilter.person('mia')), ['voriges Jahr']);
+  });
+
   test('Monatsraster: ganze Wochen von Montag bis Sonntag', () {
     for (var m = 1; m <= 24; m++) {
       final days = monthDays(DateTime.utc(2026, m));

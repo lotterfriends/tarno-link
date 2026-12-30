@@ -277,6 +277,10 @@ class ListItem extends Entity {
   final int? price;
   final DateTime? validUntil;
 
+  /// Offen, und der Tag des Termins ist vorbei.
+  bool overdueOn(DateTime today) =>
+      !done && due != null && dayOf(due!).isBefore(today);
+
   bool expiredOn(DateTime today) =>
       validUntil != null && validUntil!.isBefore(today);
 

@@ -14,13 +14,21 @@ import 'common.dart';
 /// auch abhaken.
 class EntryTile extends StatelessWidget {
   const EntryTile(
-      {super.key, required this.entry, required this.day, this.showDay = false});
+      {super.key, required this.entry, required this.day, this.showDay = false})
+      : overdue = false;
+
+  /// Ein überfälliger Listeneintrag, mit dem Termin in Rot.
+  EntryTile.overdue(this.entry, {super.key})
+      : day = entry.firstDay,
+        showDay = false,
+        overdue = true;
 
   final CalendarEntry entry;
   final DateTime day;
 
   /// Den Tag mit anzeigen (Übersicht über mehrere Tage).
   final bool showDay;
+  final bool overdue;
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +39,7 @@ class EntryTile extends StatelessWidget {
     final data = state.data;
     final details = [
       if (showDay && !(e.allDay && e.firstDay != e.lastDay)) formatDayName(day),
-      if (e.item == null || !e.allDay) formatEntryTime(e, day),
+      if (!overdue && (e.item == null || !e.allDay)) formatEntryTime(e, day),
       if (e.list != null) e.list!.name,
       if (event != null && event.location.isNotEmpty) event.location,
       if (event != null && event.repeat != Repeat.none) event.repeat.label,
@@ -71,7 +79,15 @@ class EntryTile extends StatelessWidget {
                                 decoration: e.done
                                     ? TextDecoration.lineThrough
                                     : null)),
-                        Text(details,
+                        Text.rich(
+                            TextSpan(children: [
+                              if (overdue)
+                                TextSpan(
+                                    text: formatDue(e.start, !e.allDay),
+                                    style: TextStyle(
+                                        color: theme.colorScheme.error)),
+                              TextSpan(text: overdue ? ' · $details' : details),
+                            ]),
                             style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.onSurfaceVariant)),
                       ],
