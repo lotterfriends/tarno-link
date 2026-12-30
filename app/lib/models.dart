@@ -1382,6 +1382,7 @@ class DiaryField {
     required this.name,
     this.type = FieldType.text,
     this.options = const [],
+    this.help = '',
   });
 
   final String id;
@@ -1392,11 +1393,15 @@ class DiaryField {
   /// Wird die Auswahl geändert, bleibt Altes lesbar.
   final List<String> options;
 
+  /// Beschreibung, die beim Ausfüllen am Feld steht.
+  final String help;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'type': type.name,
         if (options.isNotEmpty) 'options': options,
+        if (help.isNotEmpty) 'help': help,
       };
 
   factory DiaryField.fromJson(Map<String, dynamic> j) => DiaryField(
@@ -1404,6 +1409,7 @@ class DiaryField {
         name: j['name'] as String,
         type: FieldType.values.asNameMap()[j['type']] ?? FieldType.text,
         options: (j['options'] as List?)?.cast<String>().toList() ?? const [],
+        help: j['help'] as String? ?? '',
       );
 }
 

@@ -1859,6 +1859,58 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Tagebuch: lange Texte, zu lange werden nicht gespeichert',
+      (tester) async {
+    init();
+    await state.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    final name = 'Was genau ist passiert ' * 8;
+    await state.put(Diary(
+        id: 'd',
+        sort: 1,
+        personId: 'k',
+        name: 'Bauch',
+        fields: [
+          for (var i = 0; i < 6; i++) DiaryField(id: 'f$i', name: '$i $name'),
+        ]));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mia'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('Neuer Eintrag in Bauch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Neuer Eintrag in Bauch'));
+    await tester.pumpAndSettle();
+    final long = 'Lang genug. ' * 800;
+    await tester.enterText(find.byType(TextField).first, long);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final saved = state.data.diaryEntriesOf('d').single;
+    expect(saved.values['f0'], long.trim());
+
+    // Zusammen mehr als ein Datensatz fasst (48 KB).
+    await state.put(DiaryEntry(
+        id: saved.id,
+        sort: saved.sort,
+        diaryId: 'd',
+        at: saved.at,
+        values: {'f1': 'ä' * 10000, 'f2': 'ä' * 10000}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Bauch'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(find.byType(ListTile).first) +
+        const Offset(30, 20));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'ä' * 10000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Der Eintrag ist zu lang. Bitte kürze die Texte.'),
+        findsWidgets);
+    expect(state.data.diaryEntriesOf('d').single.values['f0'], isNull);
+  });
+
   testWidgets('Tagebuch mit eigenen Feldern anlegen und Eintrag schreiben',
       (tester) async {
     init();
@@ -1883,15 +1935,19 @@ void main() {
         find.widgetWithText(TextField, 'Name des Felds'), 'Stärke');
     await tap(find.text('Auswahl'));
     await tap(find.text('Speichern'));
-    expect(find.text('Mindestens zwei, mit Komma getrennt'), findsOneWidget);
+    expect(find.text('Mindestens zwei, eine je Zeile oder mit Komma getrennt'), findsOneWidget);
     await tester.enterText(
         find.widgetWithText(TextField, 'Zur Auswahl'), 'leicht, stark');
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Beschreibung (optional)'),
+        'Stark heißt: Hinlegen nötig.');
     await tap(find.text('Speichern'));
     expect(state.data.diaries.single.fields.single.options,
         ['leicht', 'stark']);
     expect(find.text('Noch keine Einträge'), findsOneWidget);
 
     await tap(find.byTooltip('Neuer Eintrag in Bauchschmerzen'));
+    expect(find.text('Stark heißt: Hinlegen nötig.'), findsOneWidget);
     await tap(find.text('stark'));
     await tap(find.text('Speichern'));
     final entry = state.data.diaryEntriesOf(state.data.diaries.single.id).single;
@@ -1899,6 +1955,15 @@ void main() {
     expect(entry.hasTime, isTrue);
     expect(find.text('Letzter Eintrag gerade eben'), findsOneWidget);
     await tap(find.text('Bauchschmerzen'));
+    // Über mehrere Zeilen gehören Kommas zum Text.
+    await tap(find.byTooltip('Tagebuch bearbeiten'));
+    await tester.enterText(find.widgetWithText(TextField, 'Zur Auswahl'),
+        'leicht, spielt noch\nstark');
+    await tap(find.text('Speichern'));
+    await tap(find.byTooltip('Tagebuch bearbeiten'));
+    await tap(find.text('Speichern'));
+    expect(state.data.diaries.single.fields.single.options,
+        ['leicht, spielt noch', 'stark']);
     expect(find.textContaining('Stärke: stark', findRichText: true),
         findsOneWidget);
     await state.put(DiaryEntry(

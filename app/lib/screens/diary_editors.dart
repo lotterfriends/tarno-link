@@ -5,21 +5,34 @@ import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../sync/sync_service.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 
-/// Grenzen, damit ein Eintrag verschlüsselt in einen Datensatz passt (48 KB).
+/// Grenzen je Eingabe. Ob alles zusammen in einen Datensatz passt, prüft beim
+/// Speichern [_fits].
 const _maxFields = 20;
 const _maxOptions = 20;
-const _maxText = 300;
-const _maxNote = 5000;
+const _maxFieldName = 200;
+const _maxHelp = 2000;
+const _maxOptionsText = 3000;
+const _maxText = 10000;
+
+/// Passt [e] in einen Datensatz? Sonst steht unten, dass [what] zu lang ist.
+bool _fits(BuildContext context, Entity e, String what) {
+  if (SyncService.fits(e)) return true;
+  ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$what ist zu lang. Bitte kürze die Texte.')));
+  return false;
+}
 
 /// Eingaben zu einem Feld im [DiaryEditor].
 class _FieldDraft {
   _FieldDraft([this.old])
       : id = old?.id ?? newId(),
         name = TextEditingController(text: old?.name),
-        options = TextEditingController(text: old?.options.join(', ')),
+        options = TextEditingController(text: old?.options.join('\n')),
+        help = TextEditingController(text: old?.help),
         type = old?.type ?? FieldType.text;
 
   /// Schon gespeichert: Die Art bleibt dann, sonst passten vorhandene
@@ -28,12 +41,16 @@ class _FieldDraft {
   final String id;
   final TextEditingController name;
   final TextEditingController options;
+  final TextEditingController help;
   FieldType type;
   String? nameError;
   String? optionsError;
 
+  /// Je Zeile eine. In nur einer Zeile trennen Kommas, sonst gehören sie zum
+  /// Text.
   List<String> get optionList => {
-        for (final o in options.text.split(RegExp('[,\n]')))
+        for (final o in options.text.trim().split(
+            options.text.trim().contains('\n') ? '\n' : ','))
           if (o.trim().isNotEmpty) o.trim(),
       }.toList();
 
@@ -43,7 +60,7 @@ class _FieldDraft {
     optionsError = type != FieldType.choice
         ? null
         : count < 2
-            ? 'Mindestens zwei, mit Komma getrennt'
+            ? 'Mindestens zwei, eine je Zeile oder mit Komma getrennt'
             : count > _maxOptions
                 ? 'Höchstens $_maxOptions'
                 : null;
@@ -52,14 +69,17 @@ class _FieldDraft {
 
   DiaryField get field => DiaryField(
         id: id,
-        name: name.text.trim(),
+        // Mehrzeilig eingeben lässt er sich nur, damit man ihn ganz sieht.
+        name: name.text.trim().replaceAll(RegExp(r'\s+'), ' '),
         type: type,
         options: type == FieldType.choice ? optionList : const [],
+        help: help.text.trim(),
       );
 
   void dispose() {
     name.dispose();
     options.dispose();
+    help.dispose();
   }
 }
 
@@ -128,6 +148,16 @@ class _DiaryEditorState extends State<DiaryEditor> {
     setState(() => _error = name.isEmpty ? 'Bitte einen Namen eingeben' : null);
     if (_error != null || fieldsOk.contains(false)) return false;
     final state = context.read<AppState>();
+    final diary = Diary(
+      id: _old?.id ?? newListId(_audience),
+      sort: _old?.sort ?? newSort(),
+      personId: widget.personId,
+      name: name,
+      icon: _icon,
+      fields: [for (final f in _fields) f.field],
+      former: _old?.former ?? const [],
+    );
+    if (!_fits(context, diary, 'Das Tagebuch')) return false;
     if (!state.canUse(_audience)) {
       // Das Konto ist inzwischen ein Kinderkonto.
       setState(() => _audience = Audience.personal);
@@ -141,15 +171,6 @@ class _DiaryEditorState extends State<DiaryEditor> {
         what: '„$name“ mit allen Einträgen')) {
       return false;
     }
-    final diary = Diary(
-      id: _old?.id ?? newListId(_audience),
-      sort: _old?.sort ?? newSort(),
-      personId: widget.personId,
-      name: name,
-      icon: _icon,
-      fields: [for (final f in _fields) f.field],
-      former: _old?.former ?? const [],
-    );
     String? id;
     // In einem Schritt, siehe ListEditor.
     await state.update((d) {
@@ -200,7 +221,10 @@ class _DiaryEditorState extends State<DiaryEditor> {
                   Expanded(
                     child: TextField(
                       controller: f.name,
-                      maxLength: 40,
+                      maxLength: _maxFieldName,
+                      minLines: 1,
+                      maxLines: null,
+                      keyboardType: TextInputType.text,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
                           labelText: 'Name des Felds',
@@ -239,15 +263,32 @@ class _DiaryEditorState extends State<DiaryEditor> {
                   child: TextField(
                     controller: f.options,
                     minLines: 1,
-                    maxLines: 4,
-                    maxLength: 600,
+                    maxLines: null,
+                    maxLength: _maxOptionsText,
                     decoration: InputDecoration(
                         labelText: 'Zur Auswahl',
                         hintText: 'leicht, mittel, stark',
+                        helperText: 'Eine je Zeile oder mit Komma getrennt',
+                        helperMaxLines: 2,
+                        errorMaxLines: 2,
                         counterText: '',
                         errorText: f.optionsError),
                   ),
                 ),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: TextField(
+                  controller: f.help,
+                  minLines: 1,
+                  maxLines: null,
+                  maxLength: _maxHelp,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                      labelText: 'Beschreibung (optional)',
+                      hintText: 'Hilfe zum Ausfüllen',
+                      counterText: ''),
+                ),
+              ),
             ],
           ),
         ),
@@ -395,6 +436,7 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
       note: _note.text.trim(),
       values: values,
     );
+    if (!_fits(context, entry, 'Der Eintrag')) return false;
     var saved = false;
     await context.read<AppState>().update((d) {
       saved = d.diary(entry.diaryId) != null;
@@ -417,29 +459,41 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
   }
 
   /// Auswahl per Antippen; noch einmal antippen nimmt sie zurück.
-  Widget _chips(DiaryField f, List<(Object, String)> choices) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _chips(DiaryField f, List<(Object, String)> choices) => Wrap(
         spacing: 8,
+        runSpacing: 8,
         children: [
-          Text(f.name),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (value, label) in choices)
-                ChoiceChip(
-                  showCheckmark: false,
-                  label: Text(label),
-                  selected: _values[f.id] == value,
-                  onSelected: (on) => setState(() =>
-                      on ? _values[f.id] = value : _values.remove(f.id)),
-                ),
-            ],
-          ),
+          for (final (value, label) in choices)
+            ChoiceChip(
+              showCheckmark: false,
+              // Sonst schneidet der Chip lange Texte ab.
+              label: Text(label, softWrap: true, maxLines: 20),
+              selected: _values[f.id] == value,
+              onSelected: (on) => setState(
+                  () => on ? _values[f.id] = value : _values.remove(f.id)),
+            ),
         ],
       );
 
-  Widget _field(DiaryField f) => switch (f.type) {
+  /// Name und Beschreibung stehen über der Eingabe: Als deren Beschriftung
+  /// würden sie nach einer Zeile abgeschnitten.
+  Widget _field(DiaryField f) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(f.name),
+          if (f.help.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(f.help,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ),
+          const SizedBox(height: 8),
+          Semantics(label: f.name, child: _input(f)),
+        ],
+      );
+
+  Widget _input(DiaryField f) => switch (f.type) {
         FieldType.yesNo => _chips(f, const [(true, 'Ja'), (false, 'Nein')]),
         FieldType.choice => _chips(f, [
             for (final o in f.options) (o, o),
@@ -450,17 +504,16 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
         FieldType.text => TextField(
             controller: _texts[f.id],
             minLines: 1,
-            maxLines: 4,
+            maxLines: null,
             maxLength: _maxText,
             textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: f.name, counterText: ''),
+            decoration: const InputDecoration(counterText: ''),
           ),
         FieldType.number => TextField(
             controller: _texts[f.id],
             keyboardType: const TextInputType.numberWithOptions(
                 decimal: true, signed: true),
-            decoration: InputDecoration(
-                labelText: f.name, errorText: _errors[f.id]),
+            decoration: InputDecoration(errorText: _errors[f.id]),
           ),
       };
 
@@ -493,7 +546,7 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
             controller: _note,
             minLines: 3,
             maxLines: null,
-            maxLength: _maxNote,
+            maxLength: _maxText,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(
                 labelText: 'Notiz (optional)',

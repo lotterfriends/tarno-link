@@ -61,7 +61,7 @@ AppData fullData() => AppData()
       name: 'Bauchschmerzen',
       icon: 'pain',
       fields: [
-        DiaryField(id: 'f1', name: 'Ort'),
+        DiaryField(id: 'f1', name: 'Ort', help: 'Wo tut es weh?'),
         DiaryField(
             id: 'f2',
             name: 'Stärke',
