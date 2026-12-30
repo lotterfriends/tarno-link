@@ -36,9 +36,12 @@ const _defaultStores = [
 
 /// Eine Liste mit ihren Einträgen.
 class ListScreen extends StatefulWidget {
-  const ListScreen({super.key, required this.listId});
+  const ListScreen({super.key, required this.listId, this.showDone = false});
 
   final String listId;
+
+  /// Erledigtes gleich aufgeklappt, etwa um einen solchen Eintrag zu zeigen.
+  final bool showDone;
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -62,7 +65,7 @@ class _ListScreenState extends State<ListScreen> {
   bool _adding = false;
 
   /// Erledigtes aufgeklappt.
-  bool _showDone = false;
+  late bool _showDone = widget.showDone;
 
   final _search = TextEditingController();
   bool _searching = false;
@@ -298,7 +301,7 @@ class _ListScreenState extends State<ListScreen> {
                 : DoneCheckbox(
                     label: '${item.text} erledigt',
                     value: item.done,
-                    onChanged: (v) => state.setDone(item, v),
+                    onChanged: (v) => setItemDone(context, item, v),
                   ),
         title: ItemTitle(shown),
         subtitle: details == null && !showImages

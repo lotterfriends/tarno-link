@@ -390,6 +390,23 @@ class DoneTitle extends StatelessWidget {
   }
 }
 
+/// Hakt [item] ab oder auf. Bei Wiederholtem steht danach gleich der nächste
+/// Termin da, deshalb mit Hinweis und „Rückgängig“.
+Future<void> setItemDone(BuildContext context, ListItem item, bool done) async {
+  final state = context.read<AppState>();
+  final messenger = ScaffoldMessenger.of(context);
+  await state.setDone(item, done);
+  if (!done || item.repeat == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text('„${item.text}“ erledigt, der nächste Termin steht an'),
+      persist: false,
+      action: SnackBarAction(
+          label: 'Rückgängig', onPressed: () => state.setDone(item, false)),
+    ));
+}
+
 /// Fragt vor dem Löschen nach.
 Future<bool> confirmDelete(BuildContext context,
         {required String title, String? text, String action = 'Löschen'}) =>

@@ -242,6 +242,9 @@ void main() {
     expect(find.text('Müll'), findsNWidgets(2));
     expect(state.data.items.where((i) => !i.done).single.due!.isAfter(today()),
         isTrue);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.done, isFalse);
   });
 
   testWidgets('Pause im Editor: verworfen oder inzwischen abgehakt',
@@ -382,6 +385,34 @@ void main() {
     // Die Liste bleibt offen, obwohl sie umgezogen ist.
     expect(find.text('Halskette'), findsOneWidget);
     expect(find.byIcon(Icons.lock_outline), findsNothing);
+  });
+
+  testWidgets('„Zuletzt abgehakt“ und Suche öffnen die Liste aufgeklappt',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Einkauf'));
+    await state.put(const ListItem(
+        id: 'i', sort: 1, listId: 'l', text: 'Milch', done: true, doneAt: 1));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Zuletzt abgehakt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Milch'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DoneCheckbox), findsOneWidget);
+    expect(find.text('Alle löschen'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Alles durchsuchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'milch');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Liste „Einkauf“ öffnen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alle löschen'), findsOneWidget);
   });
 
   testWidgets('Die Suche in der Liste zeigt auch eingeklapptes Erledigtes',
