@@ -257,6 +257,43 @@ void main() {
     expect(d.items.single.repeat, isNotNull);
   });
 
+  test('Tags gelten nur in Listen, die sie kennen', () {
+    const l = PlannerList(
+        id: 'l', sort: 1, name: 'Markt', tagged: true);
+    final d = AppData()
+      ..put(l)
+      ..put(const PlannerList(id: 'z', sort: 2, name: 'Haus', tagged: true))
+      ..addTag('l', 'Obst')
+      ..addTag('l', 'OBST')
+      ..addTag('z', 'Bad')
+      ..addTag('fehlt', 'Obst')
+      ..put(const ListItem(
+          id: 'i', sort: 1, listId: 'l', text: 'Äpfel', tag: 'obst'));
+    expect(d.table(Kind.tag).length, 2);
+    for (final e in [l, d.items.single, d.table(Kind.tag).values.first]) {
+      expect(e.kind.fromJson(e.toJson()).toJson(), e.toJson());
+    }
+    // In der Schreibweise der Liste.
+    expect(d.tagOf(d.items.single), 'Obst');
+    d.put(const PlannerList(
+        id: 'l', sort: 1, name: 'Markt', tagged: true, offers: true));
+    expect(d.tagOf(d.items.single), isNull);
+    d.put(l);
+
+    // Verschieben und zurück.
+    final moved = d.moveItems(['i'], 'z');
+    expect(d.tagOf(d.items.single), isNull);
+    expect(d.tagsOf('z'), ['Bad']);
+    d.moveItems(moved, 'l');
+    expect(d.tagOf(d.items.single), 'Obst');
+
+    final id = d.setAudience(l, Audience.personal);
+    expect(d.tagOf(d.items.single), 'Obst');
+    expect(d.tagsOf('l'), isEmpty);
+    d.removeTag(id, 'obst');
+    expect(d.tagOf(d.items.single), isNull);
+  });
+
   test('Bilder: wiederholen, umziehen, löschen, zurücknehmen', () {
     const l = PlannerList(id: 'l', sort: 1, name: 'Müll');
     final item = ListItem(

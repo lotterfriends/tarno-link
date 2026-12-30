@@ -54,6 +54,13 @@ class _ListEditorState extends State<ListEditor> {
   late bool _offers = _old?.offers ?? false;
   late bool _showImages = _old?.showImages ?? false;
   late bool _memo = _old?.memo ?? false;
+  late bool _tagged = _old?.tagged ?? false;
+
+  /// Tags beim Öffnen und, wie sie hier geändert wurden.
+  late final _tagsBefore = _old == null
+      ? const <String>[]
+      : context.read<AppState>().data.tagsOf(_old.id);
+  late final _tags = [..._tagsBefore];
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
@@ -105,12 +112,21 @@ class _ListEditorState extends State<ListEditor> {
       offers: _offers,
       showImages: _showImages,
       memo: _memo,
+      tagged: _tagged,
     );
     late String id;
     // Der neue Name einer Liste, die andere nicht mehr sehen sollen, geht so
     // nicht erst noch an sie: gespeichert wird beides in einem Schritt.
     await state.update((d) {
       d.put(list);
+      // Nur, was hier geändert wurde: Andere legen Tags auch beim Hinzufügen
+      // von Einträgen an.
+      for (final t in _tagsBefore) {
+        if (!_tags.contains(t)) d.removeTag(list.id, t);
+      }
+      for (final t in _tags) {
+        if (!_tagsBefore.contains(t)) d.addTag(list.id, t);
+      }
       id = d.setAudience(list, _audience);
     });
     widget.onSaved?.call(id);
@@ -131,6 +147,14 @@ class _ListEditorState extends State<ListEditor> {
     }
     await state.delete(_old);
     return true;
+  }
+
+  Future<void> _newTag() async {
+    final name = await askTag(context);
+    if (name == null || !mounted) return;
+    if (!_tags.any((t) => t.toLowerCase() == name.toLowerCase())) {
+      setState(() => _tags.add(name));
+    }
   }
 
   Future<void> _newCategory() async {
@@ -230,6 +254,34 @@ class _ListEditorState extends State<ListEditor> {
             if (v && _icon == 'list') _icon = 'offer';
           }),
         ),
+        // Angebote sind schon nach Supermarkt gruppiert.
+        if (!_offers)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tags'),
+            subtitle: const Text(
+                'Einträge nach eigenen Tags gruppiert, nur für diese Liste'),
+            value: _tagged,
+            onChanged: (v) => setState(() => _tagged = v),
+          ),
+        if (_tagged && !_offers)
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in sortedByName(_tags))
+                InputChip(
+                  label: Text(t),
+                  deleteButtonTooltipMessage: 'Tag „$t“ entfernen',
+                  onDeleted: () => setState(() => _tags.remove(t)),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add),
+                label: const Text('Neuer Tag'),
+                onPressed: _newTag,
+              ),
+            ],
+          ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Bilder in der Liste zeigen'),
@@ -395,7 +447,7 @@ class TaskButton extends StatelessWidget {
 }
 
 /// Listeneintrag ändern: Text, Termin, Wiederholung, Notiz, Links, Bilder, bei
-/// Angeboten auch Markt, Preis und Gültigkeit.
+/// Angeboten auch Markt, Preis und Gültigkeit, in Listen mit Tags der Tag.
 class ItemEditor extends StatefulWidget {
   const ItemEditor({super.key, required this.item, required PlannerList this.list})
       : point = null;
@@ -412,7 +464,8 @@ class ItemEditor extends StatefulWidget {
             links: point.links,
             store: point.store,
             price: point.price,
-            validUntil: point.validUntil);
+            validUntil: point.validUntil,
+            tag: point.tag);
 
   final ListItem item;
   final ListItem? point;
@@ -439,6 +492,16 @@ class _ItemEditorState extends State<ItemEditor> {
   late ItemPause? _pause =
       _old.pausedOn(today()) ? _old.pause : null;
   late DateTime? _validUntil = _old.validUntil;
+
+  /// Gewählter Tag je Liste, solange nicht der bisherige gilt: Beim Verschieben
+  /// stehen die der neuen Liste zur Wahl.
+  final _tags = <String, String?>{};
+
+  /// Hier angelegt; kommt beim Speichern in die Liste.
+  String? _newTag;
+
+  String? _tagIn(String listId) =>
+      _tags.containsKey(listId) ? _tags[listId] : _old.tag;
   late final _links = [..._old.links];
   final _added = PickedImages();
   final _removed = <String>{};
@@ -557,6 +620,10 @@ class _ItemEditorState extends State<ItemEditor> {
       lost = !isNew && now == null;
       if (lost) return;
       final toggled = now != null && now.done != _old.done;
+      final tagList = moveTo?.id ?? target.id;
+      if (_newTag != null && _tags[tagList] == _newTag) {
+        d.addTag(tagList, _newTag!);
+      }
       // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
       final missed = toggled && _pause != null;
       final item = ListItem(
@@ -579,6 +646,11 @@ class _ItemEditorState extends State<ItemEditor> {
         store: store.isEmpty ? null : store,
         price: price,
         validUntil: offer ? _validUntil : null,
+        tag: isNew
+            ? target.hasTags
+                ? d.tagNamed(target.id, _tagIn(target.id))
+                : null
+            : _tagIn(_old.listId),
       );
       d.put(item);
       if (missed) d.pause(now.next, _pause!.until);
@@ -590,6 +662,9 @@ class _ItemEditorState extends State<ItemEditor> {
       if (moveTo != null) {
         // Woanders gerade abgehakt: Dann zieht um, was darauf folgt.
         moved = d.moveItems([_old.id, if (toggled) ?now.next], moveTo.id);
+        if (_tags.containsKey(moveTo.id)) {
+          d.tagItems(moved, _tags[moveTo.id]);
+        }
       }
     });
     if (gone) {
@@ -608,7 +683,11 @@ class _ItemEditorState extends State<ItemEditor> {
     }
     if (moveTo != null) {
       showMoved(messenger, state,
-          ids: moved, text: text, to: moveTo, from: _old.listId);
+          ids: moved,
+          text: text,
+          to: moveTo,
+          from: _old.listId,
+          onUndo: (d, back) => d.tagItems(back, _tagIn(_old.listId)));
     }
     if (isNew) {
       _lastList = target.id;
@@ -648,11 +727,44 @@ class _ItemEditorState extends State<ItemEditor> {
     });
   }
 
+  Future<void> _pickNewTag(String listId) async {
+    final data = context.read<AppState>().data;
+    final name = await askTag(context);
+    if (name == null || !mounted) return;
+    setState(() {
+      final known = data.tagNamed(listId, name);
+      _tags[listId] = known ?? name;
+      if (known == null) _newTag = name;
+    });
+  }
+
   Future<void> _pickMove() async {
     final id = await pickTargetList(context,
         what: '„${_old.text}“', selected: _moveTo ?? _old.listId);
     if (id == null || !mounted) return;
     setState(() => _moveTo = id == _old.listId ? null : id);
+  }
+
+  Widget _tagChips(AppData data, String listId) {
+    final tag = _tagIn(listId);
+    final fresh = data.tagNamed(listId, _newTag) == null ? _newTag : null;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final t in sortedByName([...data.tagsOf(listId), ?fresh]))
+          ChoiceChip(
+            label: Text(t),
+            selected: t.toLowerCase() == tag?.toLowerCase(),
+            onSelected: (on) => setState(() => _tags[listId] = on ? t : null),
+          ),
+        ActionChip(
+          avatar: const Icon(Icons.add),
+          label: const Text('Neuer Tag'),
+          onPressed: () => _pickNewTag(listId),
+        ),
+      ],
+    );
   }
 
   Future<void> _pickDue() async {
@@ -750,6 +862,8 @@ class _ItemEditorState extends State<ItemEditor> {
                 _old.price != null ||
                 _old.validUntil != null);
     final memo = target?.memo ?? false;
+    // Nach dem Speichern steht der Eintrag dort.
+    final tagList = data.list(_moveTo) ?? data.list(target?.id);
     return EditorFrame(
       title: isNew
           ? 'Neue Aufgabe'
@@ -784,6 +898,10 @@ class _ItemEditorState extends State<ItemEditor> {
             value: (data.list(_moveTo) ?? target)?.name,
             onTap: _pickMove,
           ),
+        if (tagList != null && tagList.hasTags) ...[
+          const Text('Tag'),
+          _tagChips(data, tagList.id),
+        ],
         if (offer) ...[
           TextField(
             controller: _store,

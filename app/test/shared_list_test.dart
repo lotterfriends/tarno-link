@@ -123,6 +123,31 @@ void main() {
         isTrue);
   });
 
+  test('Tags: nur verwendete und keine aus anderen Listen', () {
+    const list = PlannerList(
+        id: 'l',
+        sort: 1,
+        name: 'Markt',
+        tagged: true);
+    final d = AppData()
+      ..put(list)
+      ..addTag('l', 'Obst')
+      ..addTag('l', 'Ungenutzt')
+      ..put(const ListItem(
+          id: 'a', sort: 1, listId: 'l', text: 'Äpfel', tag: 'obst'))
+      ..put(const ListItem(
+          id: 'b', sort: 2, listId: 'l', text: 'Buch', tag: 'Fremd'));
+    final text = SharedList.encode(d, list);
+    expect(text, isNot(contains('Ungenutzt')));
+    expect(text, isNot(contains('Fremd')));
+    final shared = SharedList.decode(text);
+    expect(shared.items.map((i) => i.tag), ['Obst', null]);
+    const plain = PlannerList(id: 'l', sort: 1, name: 'M');
+    d.put(plain);
+    expect(SharedList.encode(d, plain).toLowerCase(),
+        isNot(contains('obst')));
+  });
+
   test('Name eines Besuchers: einzeilig, begrenzt, nicht leer', () {
     expect(GuestCheck.cleanName('  Oma\n\tInge\u202e '), 'Oma Inge');
     expect(GuestCheck.cleanName('x' * 100), hasLength(GuestCheck.maxName));

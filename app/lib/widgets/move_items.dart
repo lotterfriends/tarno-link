@@ -114,12 +114,13 @@ Future<bool> _move(ScaffoldMessengerState messenger, AppState state,
 }
 
 /// Meldet, dass die Einträge [ids] jetzt in [to] stehen, und bietet an, sie
-/// nach [from] zurückzuholen.
+/// nach [from] zurückzuholen. [onUndo] bekommt dann ihre neuen IDs dort.
 void showMoved(ScaffoldMessengerState messenger, AppState state,
     {required List<String> ids,
     required String text,
     required PlannerList to,
-    required String from}) {
+    required String from,
+    void Function(AppData d, List<String> back)? onUndo}) {
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
@@ -134,8 +135,10 @@ void showMoved(ScaffoldMessengerState messenger, AppState state,
           ? null
           : SnackBarAction(
               label: 'Rückgängig',
-              onPressed: () =>
-                  _move(messenger, state, (d) => d.moveItems(ids, from)),
+              onPressed: () => _move(messenger, state, (d) {
+                final back = d.moveItems(ids, from);
+                onUndo?.call(d, back);
+              }),
             ),
     ));
 }

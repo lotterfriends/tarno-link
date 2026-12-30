@@ -54,6 +54,7 @@ class SharedList {
       if (list.offers) 'offers': true,
       if (list.memo) 'memo': true,
       if (check) 'check': true,
+      if (list.hasTags) 'tagged': true,
       'items': [
         for (final i in data.itemsOf(list.id))
           {
@@ -61,6 +62,8 @@ class SharedList {
                 in (list.memo ? i.asPoint : i).toJson().entries)
               if (_itemFields.contains(key) || (check && key == 'guest'))
                 key: value,
+            // Nur, wenn er hier gilt, nicht von einer anderen Liste.
+            'tag': ?data.tagOf(i),
           },
       ],
     });

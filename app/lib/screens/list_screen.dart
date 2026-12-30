@@ -49,6 +49,7 @@ class _ListScreenState extends State<ListScreen> {
   final _text = TextEditingController();
   final _focus = FocusNode();
   String? _store;
+  String? _tag;
 
   /// Termin, Wiederholung, Links und Bilder für den nächsten neuen Eintrag.
   DateTime? _due;
@@ -103,6 +104,7 @@ class _ListScreenState extends State<ListScreen> {
       due: list.memo ? null : _due,
       repeat: list.memo ? null : _repeat,
       links: _links,
+      tag: _tagFor(list),
     );
     final images = NewItemImage.all(_images.jpegs);
     setState(() {
@@ -239,31 +241,24 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   Future<void> _newStore() async {
-    final text = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('Anderer Supermarkt'),
-        content: TextField(
-          controller: text,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Name'),
-          onSubmitted: (v) => Navigator.pop(c, v),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(c),
-              child: const Text('Abbrechen')),
-          FilledButton(
-              onPressed: () => Navigator.pop(c, text.text),
-              child: const Text('Übernehmen')),
-        ],
-      ),
-    );
-    if (name != null && name.trim().isNotEmpty && mounted) {
-      setState(() => _store = name.trim());
-    }
+    final name = await askName(context, title: 'Anderer Supermarkt');
+    if (name != null && mounted) setState(() => _store = name);
+  }
+
+  /// Gewählter Tag, sofern es ihn (noch) gibt.
+  String? _tagFor(PlannerList list) => list.hasTags
+      ? context.read<AppState>().data.tagNamed(list.id, _tag)
+      : null;
+
+  /// Der Tag gehört ab jetzt zur Liste, auch ohne Eintrag.
+  Future<void> _newTag(PlannerList list) async {
+    final state = context.read<AppState>();
+    final name = await askTag(context);
+    if (name == null) return;
+    await state.update((d) {
+      d.addTag(list.id, name);
+    });
+    if (mounted) setState(() => _tag = name);
   }
 
   Widget _tile(BuildContext context, ListItem item, PlannerList list) {
@@ -278,6 +273,7 @@ class _ListScreenState extends State<ListScreen> {
         images: showImages ? 0 : images.length,
         // In einer Angebotsliste steht er schon darüber.
         store: !list.offers,
+        tag: item.done || shown.pausedOn(today()) ? state.data.tagOf(item) : null,
         maxLines: 2);
     final tile = Dismissible(
       key: ValueKey(item.id),
@@ -339,16 +335,22 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   /// Verschiebt alle gültigen Angebote eines Marktes, etwa auf die
-  /// Einkaufsliste. Beim Suchen stehen hier nicht alle.
-  Widget? _moveStore(String store, List<ListItem> items) {
-    final valid = items.where((i) => !i.expiredOn(today())).toList();
-    if (_searching || valid.isEmpty) return null;
+  /// Einkaufsliste, oder alle Einträge mit einem Tag. Beim Suchen stehen hier
+  /// nicht alle.
+  Widget? _moveGroup(PlannerList list, String group, List<ListItem> items) {
+    if (list.offers) {
+      items = items.where((i) => !i.expiredOn(today())).toList();
+    }
+    if (_searching || items.isEmpty) return null;
     return Tooltip(
-      message: store.isEmpty
-          ? 'Angebote ohne Supermarkt verschieben'
-          : 'Alle Angebote von $store verschieben',
+      message: switch ((list.offers, group.isEmpty)) {
+        (true, true) => 'Angebote ohne Supermarkt verschieben',
+        (true, false) => 'Alle Angebote von $group verschieben',
+        (false, true) => 'Einträge ohne Tag verschieben',
+        (false, false) => 'Alle Einträge mit „$group“ verschieben',
+      },
       child: TextButton(
-          onPressed: () => moveItems(context, valid),
+          onPressed: () => moveItems(context, items),
           child: const Text('Verschieben')),
     );
   }
@@ -394,6 +396,35 @@ class _ListScreenState extends State<ListScreen> {
         },
       );
 
+  /// Zeile zur Auswahl von höchstens einem der [names].
+  Widget _choices(List<String> names,
+          {required String? selected,
+          required ValueChanged<String?> onSelected,
+          required String add,
+          required VoidCallback onAdd}) =>
+      SizedBox(
+        height: 48,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (final n in names)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(n),
+                  selected: selected == n,
+                  onSelected: (on) => onSelected(on ? n : null),
+                ),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.add),
+              label: Text(add),
+              onPressed: onAdd,
+            ),
+          ],
+        ),
+      );
+
   /// Eingabe für neue Einträge am unteren Rand.
   Widget _addBar(PlannerList list, List<String> stores, {required bool wide}) =>
       Padding(
@@ -402,29 +433,17 @@ class _ListScreenState extends State<ListScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (list.offers)
-              SizedBox(
-                height: 48,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final s in stores)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(s),
-                          selected: _store == s,
-                          onSelected: (on) =>
-                              setState(() => _store = on ? s : null),
-                        ),
-                      ),
-                    ActionChip(
-                      avatar: const Icon(Icons.add),
-                      label: const Text('Anderer'),
-                      onPressed: _newStore,
-                    ),
-                  ],
-                ),
-              ),
+              _choices(stores,
+                  selected: _store,
+                  onSelected: (s) => setState(() => _store = s),
+                  add: 'Anderer',
+                  onAdd: _newStore)
+            else if (list.hasTags)
+              _choices(context.read<AppState>().data.tagsOf(list.id),
+                  selected: _tagFor(list),
+                  onSelected: (t) => setState(() => _tag = t),
+                  add: 'Neuer Tag',
+                  onAdd: () => _newTag(list)),
             _suggestions(list),
             TextField(
               controller: _text,
@@ -441,9 +460,11 @@ class _ListScreenState extends State<ListScreen> {
                     ? _store == null
                         ? 'Angebot hinzufügen'
                         : 'Angebot bei $_store hinzufügen'
-                    : list.memo
-                        ? 'Punkt hinzufügen'
-                        : 'Eintrag hinzufügen',
+                    : '${list.memo ? 'Punkt' : 'Eintrag'} '
+                        '${switch (_tagFor(list)) {
+                        null => '',
+                        final tag => 'mit „$tag“ ',
+                      }}hinzufügen',
                 prefixIcon: wide
                     ? null
                     : IconButton(
@@ -540,7 +561,7 @@ class _ListScreenState extends State<ListScreen> {
     }
     final all = data.itemsOf(list.id);
     final query = SearchQuery(_search.text);
-    final items = all.where((i) => itemMatches(query, i)).toList();
+    final items = all.where((i) => itemMatches(query, i, data.tagOf(i))).toList();
     bool isPaused(ListItem i) => !list.memo && i.pausedOn(today());
     final paused = items.where((i) => !i.done && isPaused(i)).toList();
     final open = items.where((i) => !i.done && !isPaused(i)).toList();
@@ -550,12 +571,11 @@ class _ListScreenState extends State<ListScreen> {
         .where((i) => i.repeat == null && i.expiredOn(today()))
         .toList();
     final person = data.person(list.personId);
-    final stores = {
+    final stores = sortedByName({
       ..._defaultStores,
       for (final i in data.items) ?i.store,
       ?_store,
-    }.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    });
 
     final wide = MediaQuery.sizeOf(context).width >= wideLayout;
     final theme = Theme.of(context);
@@ -668,12 +688,11 @@ class _ListScreenState extends State<ListScreen> {
                           EmptyHint(
                               leading: ListIcon(list.icon),
                               text: 'Diese Liste ist noch leer.'),
-                        if (list.offers)
-                          ...itemsByStore(
-                              open, (i) => _tile(context, i, list),
-                              action: _moveStore)
-                        else
-                          for (final i in open) _tile(context, i, list),
+                        ...itemsByGroup(
+                            list, open, (i) => _tile(context, i, list),
+                            tagOf: data.tagOf,
+                            action: (group, items) =>
+                                _moveGroup(list, group, items)),
                         if (paused.isNotEmpty) ...[
                           const Padding(
                             padding: EdgeInsets.only(left: 4),

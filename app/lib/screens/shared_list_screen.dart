@@ -174,7 +174,11 @@ class _SharedListScreenState extends State<SharedListScreen>
                               item.done ? scheme.primary : scheme.onSurfaceVariant),
                 ),
           title: ItemTitle(item),
-          subtitle: itemDetails(context, item, checked: item.guest),
+          subtitle: itemDetails(context, item, 
+              checked: item.guest,
+              tag: item.done || item.pausedOn(today())
+                  ? item.tag
+                  : null),
           trailing: item.price == null
               ? null
               : Text(formatPrice(item.price!),
@@ -275,10 +279,7 @@ class _SharedListScreenState extends State<SharedListScreen>
                   EmptyHint(
                       leading: ListIcon(list.icon),
                       text: 'Diese Liste ist noch leer.'),
-                if (list.offers)
-                  ...itemsByStore(open, tile)
-                else
-                  for (final i in open) tile(i),
+                ...itemsByGroup(list, open, tile, tagOf: (i) => i.tag),
                 if (paused.isNotEmpty) ...[
                   const Padding(
                     padding: EdgeInsets.only(left: 4),

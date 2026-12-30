@@ -465,6 +465,43 @@ Future<bool> confirm(BuildContext context,
   return ok ?? false;
 }
 
+/// Fragt nach einem Namen, einzeilig und ohne überflüssige Leerzeichen.
+/// `null` = abgebrochen oder leer.
+Future<String?> askName(BuildContext context,
+    {required String title,
+    int? maxLength,
+    TextCapitalization capitalization = TextCapitalization.words}) async {
+  var text = '';
+  final name = await showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        autofocus: true,
+        maxLength: maxLength,
+        textCapitalization: capitalization,
+        decoration: const InputDecoration(labelText: 'Name', counterText: ''),
+        onChanged: (v) => text = v,
+        onSubmitted: (v) => Navigator.pop(c, v),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(c), child: const Text('Abbrechen')),
+        FilledButton(
+            onPressed: () => Navigator.pop(c, text),
+            child: const Text('Übernehmen')),
+      ],
+    ),
+  );
+  final clean = name?.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+  return clean.isEmpty ? null : clean;
+}
+
+Future<String?> askTag(BuildContext context) => askName(context,
+    title: 'Neuer Tag',
+    maxLength: ListTag.maxLength,
+    capitalization: TextCapitalization.sentences);
+
 /// Auswahl eines Symbols für Listen, Kategorien und Tagebücher.
 class IconPicker extends StatelessWidget {
   const IconPicker({super.key, required this.value, required this.onChanged});

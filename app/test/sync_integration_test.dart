@@ -184,17 +184,20 @@ void main() {
 
     // Im Laden ohne Netz abhaken, während zu Hause etwas dazukommt.
     b.sync.dispose();
-    await a.edit((d) => d.put(item('brot')));
+    await a.edit((d) => d
+      ..put(item('brot'))
+      ..addTag('l', 'Brot'));
     final b2 = SyncService(b.storage, networkChanges: () => const Stream.empty());
     addTearDown(b2.dispose);
     final offline = await b.storage.load()
-      ..put(item('milch', done: true));
+      ..put(item('milch', done: true))
+      ..addTag('l', 'Kühlregal');
     await b.storage.saveAll(offline);
     await b2.start();
     await waitFor(
         () =>
             same() &&
-            a.storage.records.length == 5 &&
+            a.storage.records.length == 7 &&
             a.storage.records['i:milch']!.contains('"done":true'),
         'beide Änderungen bleiben erhalten');
 
