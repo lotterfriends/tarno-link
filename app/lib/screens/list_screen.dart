@@ -12,10 +12,12 @@ import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
+import '../widgets/item_links.dart';
 import '../widgets/item_text.dart';
 import '../widgets/repeat_picker.dart';
 import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
+import 'page_images_screen.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
 /// eingetragen sind.
@@ -45,9 +47,10 @@ class _ListScreenState extends State<ListScreen> {
   final _focus = FocusNode();
   String? _store;
 
-  /// Termin, Wiederholung und Bilder für den nächsten neuen Eintrag.
+  /// Termin, Wiederholung, Links und Bilder für den nächsten neuen Eintrag.
   DateTime? _due;
   ItemRepeat? _repeat;
+  List<String> _links = const [];
   final _images = PickedImages();
   bool _loadingImages = false;
 
@@ -75,7 +78,8 @@ class _ListScreenState extends State<ListScreen> {
     if (text.isEmpty) return;
     if (_loadingImages) return showImagesLoading(context);
     final messenger = ScaffoldMessenger.of(context);
-    final (due, repeat, jpegs) = (_due, _repeat, _images.jpegs);
+    final (due, repeat, links, jpegs) =
+        (_due, _repeat, _links, _images.jpegs);
     _text.clear();
     final item = ListItem(
       id: newId(),
@@ -85,10 +89,12 @@ class _ListScreenState extends State<ListScreen> {
       store: list.offers ? _store : null,
       due: _due,
       repeat: _repeat,
+      links: _links,
     );
     final images = NewItemImage.all(_images.jpegs);
     setState(() {
       _due = _repeat = null;
+      _links = const [];
       _images.clear();
     });
     final key = PastItem.keyOf(text);
@@ -116,6 +122,7 @@ class _ListScreenState extends State<ListScreen> {
       setState(() {
         _due = due;
         _repeat = repeat;
+        _links = links;
         _images
           ..clear()
           ..add(jpegs);
@@ -123,9 +130,20 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
-  Future<void> _pickImages() async {
+  Future<void> _addLink() async {
+    final added = await askLink(context, _links);
+    if (added == null || !mounted) return;
+    setState(() => _links = [..._links, added.link]);
+    if (added.search) await _pickImages(added.link);
+  }
+
+  /// Vom Gerät oder von der Seite [link].
+  Future<void> _pickImages([String? link]) async {
     if (_loadingImages) return;
-    final jpegs = await pickItemImages(context, () {
+    final pick = link == null
+        ? pickItemImages
+        : (BuildContext c, VoidCallback l) => pickPageImages(c, link, l);
+    final jpegs = await pick(context, () {
       if (mounted) setState(() => _loadingImages = true);
     });
     if (!mounted) return;
@@ -276,10 +294,17 @@ class _ListScreenState extends State<ListScreen> {
                     ),
                 ],
               ),
-        trailing: item.price == null
+        trailing: item.price == null && item.links.isEmpty
             ? null
-            : Text(formatPrice(item.price!),
-                style: Theme.of(context).textTheme.titleMedium),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (item.price != null)
+                    Text(formatPrice(item.price!),
+                        style: Theme.of(context).textTheme.titleMedium),
+                  if (item.links.isNotEmpty) OpenLinksButton(item),
+                ],
+              ),
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
       ),
     );
@@ -435,6 +460,20 @@ class _ListScreenState extends State<ListScreen> {
                     onDeleted: _images.isEmpty
                         ? null
                         : () => setState(_images.clear),
+                  ),
+                  const SizedBox(width: 8),
+                  InputChip(
+                    avatar: const Icon(Icons.link),
+                    label: Text(switch (_links.length) {
+                      0 => 'Link',
+                      1 => '1 Link',
+                      final n => '$n Links',
+                    }),
+                    onPressed: _addLink,
+                    deleteButtonTooltipMessage: 'Links entfernen',
+                    onDeleted: _links.isEmpty
+                        ? null
+                        : () => setState(() => _links = const []),
                   ),
                 ],
               ),

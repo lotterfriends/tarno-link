@@ -638,8 +638,8 @@ export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_ATTEMPTS = 10;
 /** Zusätzlich je Konto über alle Adressen, denn ein TOTP-Code hat nur sechs Stellen: danach einer alle fünf Minuten. */
 const TOTP_ATTEMPTS = 10;
-/** Abrufe fremder Seiten je Konto und je Adresse (ein Rezept braucht zwei): danach einer alle zehn Sekunden. */
-const FETCHES = 20;
+/** Abrufe fremder Seiten je Konto und je Adresse (ein Rezept braucht zwei, eine Bildersuche bis zu 21): danach einer alle zehn Sekunden. */
+export const FETCHES = 60;
 
 /** Was die Verbindung eines Clients für die Kontobefehle mitbringt. */
 export interface AccountContext {
@@ -855,6 +855,9 @@ export class Accounts {
       case 'fetch-recipe':
         this.limitFetches(ctx);
         return this.web.recipe(text(req, 'url', 2000));
+      case 'fetch-images':
+        this.limitFetches(ctx);
+        return this.web.images(text(req, 'url', 2000));
       case 'fetch-image':
         this.limitFetches(ctx);
         return this.web.image(text(req, 'url', 2000));

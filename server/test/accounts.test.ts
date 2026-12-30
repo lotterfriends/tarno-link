@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 
+import { FETCHES } from '../src/accounts.ts';
 import { loadConfig } from '../src/config.ts';
 import { databases } from './databases.ts';
 import { ErrorCode, Op, encodeAccount, encodeHello, encodePush } from '../src/protocol.ts';
@@ -184,7 +185,7 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       const { token } = await family();
       assert.equal((await call(req, token))['error'], ErrorCode.fetchFailed);
       let last: Reply = {};
-      for (let i = 0; i < 21 && last['error'] !== ErrorCode.rateLimited; i++) last = await call(req, token);
+      for (let i = 0; i <= FETCHES && last['error'] !== ErrorCode.rateLimited; i++) last = await call(req, token);
       assert.equal(last['error'], ErrorCode.rateLimited);
     });
 

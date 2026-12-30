@@ -20,6 +20,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Vorschläge:** Beim Hinzufügen schlägt eine Liste vor, was früher schon einmal darin stand, Häufiges und Neueres zuerst. Antippen genügt, lange drücken blendet einen Vorschlag aus.
 - **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
 - **Bilder an Einträgen:** mehrere je Eintrag, etwa vom gesuchten Produkt. Je Liste lässt sich einstellen, ob sie schon in der Übersicht der Einträge erscheinen. Sie werden verkleinert, sind verschlüsselt und nur für die sichtbar, die auch die Liste sehen. Auf dem Server zählt ein Bild meist 50 bis 180 KB zum Speicherplatz der Familie (`MAX_VAULT_BYTES`, voreingestellt 64 MB).
+- **Links an Einträgen:** mehrere je Eintrag, aus der Liste heraus zu öffnen. Auf Wunsch sucht die App auf der Seite nach Bildern; ausgewählte hängen danach wie eigene am Eintrag. Per Link freigegebene Listen zeigen Links von Einträgen nicht. Seiten, die automatische Abrufe sperren oder ihre Bilder erst per JavaScript laden, geben dabei keine her.
 - **Rezepte** mit Bild, Zutaten und Zubereitung, umrechenbar auf andere Portionen und durchsuchbar nach Name oder Zutat. Per Link lassen sie sich von Webseiten übernehmen, die ihre Rezepte maschinenlesbar anbieten (schema.org, das tun die meisten).
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
@@ -28,7 +29,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Tagebücher** je Person, zum Beispiel für Bauchschmerzen, mit eigenem Icon. Ein Eintrag hat ein Datum, auf Wunsch Uhrzeit und Notiz, dazu frei angelegte Felder (Text, Zahl, Ja/Nein, Auswahl). Die Übersicht zeigt, wie lange der letzte Eintrag her ist. Als PDF exportierbar, zum Beispiel für den Arztbesuch. Sichtbar für die Familie, nur für Eltern oder nur für das eigene Konto.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
-- **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link, ruft der Server die Seite ab und sieht dabei den Link. Die Android-App ruft sie selbst ab.
+- **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link oder sucht sie auf einer Seite nach Bildern, ruft der Server die Seite ab und sieht dabei den Link. Dasselbe gilt für die Bilder daraus. Die Android-App ruft alles selbst ab.
 
 ## Familie und Konten
 

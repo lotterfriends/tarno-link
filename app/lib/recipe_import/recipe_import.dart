@@ -12,20 +12,20 @@ import 'recipe_page.dart';
 
 /// Fehler beim Übernehmen, mit Text für die Anzeige.
 class ImportException implements Exception {
-  const ImportException(this.message);
+  const ImportException(this.message, {this.limited = false});
   final String message;
+
+  /// Der Server nimmt gerade keine weiteren Abrufe an.
+  final bool limited;
 
   @override
   String toString() => message;
 }
 
 /// Lädt das Rezept der Seite [url], noch ohne es zu speichern.
-///
-/// Die Android-App holt die Seite selbst. Browser erlauben das nicht, dort
-/// übernimmt es der Server der Familie (server/src/web-fetch.ts).
 Future<Recipe> importRecipe(AppState state, Uri url) async {
-  final fetch = canFetchPages ? fetchDirect : _viaServer(state);
-  final page = await fetch(url, image: false);
+  final fetch = pageFetch(state);
+  final page = await fetch(url, FetchKind.recipe);
   final found = readRecipe(page.blocks, url);
   if (found == null) {
     throw const ImportException(
@@ -35,7 +35,7 @@ Future<Recipe> importRecipe(AppState state, Uri url) async {
   String? photo;
   if (image != null) {
     try {
-      final bytes = (await fetch(image, image: true)).bytes;
+      final bytes = (await fetch(image, FetchKind.image, page: page.url)).bytes;
       photo = bytes == null ? null : await preparePhoto(bytes, recipePhoto);
     } on ImportException catch (e) {
       // Ohne Bild ist das Rezept immer noch nützlich.
@@ -55,6 +55,11 @@ Future<Recipe> importRecipe(AppState state, Uri url) async {
   );
 }
 
+/// Die Android-App holt Seiten selbst. Browser erlauben das nicht, dort
+/// übernimmt es der Server der Familie (server/src/web-fetch.ts).
+PageFetch pageFetch(AppState state) =>
+    canFetchPages ? fetchDirect : _viaServer(state);
+
 PageFetch _viaServer(AppState state) {
   final account = state.sync.account;
   if (account == null) {
@@ -64,18 +69,28 @@ PageFetch _viaServer(AppState state) {
   }
   final client = AccountClient(state.sync.url!,
       serverKey: state.sync.serverKey, token: account.token);
-  return (url, {required image}) async {
+  return (url, kind, {page}) async {
     try {
-      final r = await client.call(
-          {'op': image ? 'fetch-image' : 'fetch-recipe', 'url': '$url'});
+      final r = await client.call({
+        'op': switch (kind) {
+          FetchKind.recipe => 'fetch-recipe',
+          FetchKind.images => 'fetch-images',
+          FetchKind.image => 'fetch-image',
+        },
+        'url': '$url',
+      });
       return (
+        url: Uri.tryParse(r['url'] as String? ?? '') ?? url,
         blocks: (r['blocks'] as List? ?? const []).cast<String>(),
+        tags: (r['tags'] as List? ?? const []).cast<String>(),
         bytes: r['data'] == null ? null : base64Decode(r['data'] as String),
       );
     } on AccountException catch (e) {
-      throw ImportException(e.code == SyncErrorCode.badRequest
-          ? 'Der Server kann noch keine Rezepte abrufen. Bitte aktualisieren.'
-          : e.message);
+      throw ImportException(
+          e.code == SyncErrorCode.badRequest
+              ? 'Der Server kann das noch nicht. Bitte aktualisieren.'
+              : e.message,
+          limited: e.code == SyncErrorCode.rateLimited);
     }
   };
 }
