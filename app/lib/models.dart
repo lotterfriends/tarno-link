@@ -944,6 +944,7 @@ class ListTag extends Entity {
     required super.sort,
     required this.listId,
     required this.name,
+    this.icon,
   }) : super(id: id ?? idOf(listId, name));
 
   static const maxLength = 40;
@@ -955,6 +956,9 @@ class ListTag extends Entity {
   final String listId;
   final String name;
 
+  /// Symbol oder Emoji wie bei [PlannerList.icon]; `null` = keins gewählt.
+  final String? icon;
+
   @override
   Audience get audience => Audience.of(listId);
 
@@ -962,14 +966,20 @@ class ListTag extends Entity {
   Kind get kind => Kind.tag;
 
   @override
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'sort': sort, 'list': listId, 'name': name};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'list': listId,
+        'name': name,
+        if (icon != null) 'icon': icon,
+      };
 
   factory ListTag.fromJson(Map<String, dynamic> j) => ListTag(
         id: j['id'] as String,
         sort: _sortOf(j),
         listId: j['list'] as String,
         name: j['name'] as String,
+        icon: j['icon'] as String?,
       );
 }
 
@@ -1526,9 +1536,19 @@ class AppData {
       ]);
 
   /// Der Tag [name] in der Schreibweise der Liste; `null` = gibt es dort nicht.
-  String? tagNamed(String listId, String? name) => name == null
-      ? null
-      : (table(Kind.tag)[ListTag.idOf(listId, name)] as ListTag?)?.name;
+  String? tagNamed(String listId, String? name) =>
+      name == null ? null : _tag(listId, name)?.name;
+
+  ListTag? _tag(String listId, String name) =>
+      table(Kind.tag)[ListTag.idOf(listId, name)] as ListTag?;
+
+  String? tagIcon(String listId, String name) => _tag(listId, name)?.icon;
+
+  void setTagIcon(String listId, String name, String? icon) {
+    final old = _tag(listId, name);
+    if (old == null || old.icon == icon) return;
+    put(ListTag(sort: old.sort, listId: listId, name: old.name, icon: icon));
+  }
 
   /// Der Tag von [item], sofern er in seiner Liste gilt.
   String? tagOf(ListItem item) => (list(item.listId)?.hasTags ?? false)
@@ -1778,6 +1798,7 @@ class AppData {
         tagged: old.tagged));
     for (final t in tagsOf(old.id)) {
       addTag(id, t);
+      setTagIcon(id, t, tagIcon(old.id, t));
     }
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {

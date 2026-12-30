@@ -400,6 +400,7 @@ class _ListScreenState extends State<ListScreen> {
   Widget _choices(List<String> names,
           {required String? selected,
           required ValueChanged<String?> onSelected,
+          String? Function(String name)? iconOf,
           required String add,
           required VoidCallback onAdd}) =>
       SizedBox(
@@ -410,8 +411,9 @@ class _ListScreenState extends State<ListScreen> {
             for (final n in names)
               Padding(
                 padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(n),
+                child: IconChoiceChip(
+                  label: n,
+                  icon: iconOf?.call(n),
                   selected: selected == n,
                   onSelected: (on) => onSelected(on ? n : null),
                 ),
@@ -441,6 +443,8 @@ class _ListScreenState extends State<ListScreen> {
             else if (list.hasTags)
               _choices(context.read<AppState>().data.tagsOf(list.id),
                   selected: _tagFor(list),
+                  iconOf: (t) =>
+                      context.read<AppState>().data.tagIcon(list.id, t),
                   onSelected: (t) => setState(() => _tag = t),
                   add: 'Neuer Tag',
                   onAdd: () => _newTag(list)),
@@ -691,6 +695,7 @@ class _ListScreenState extends State<ListScreen> {
                         ...itemsByGroup(
                             list, open, (i) => _tile(context, i, list),
                             tagOf: data.tagOf,
+                            tagIcon: (t) => data.tagIcon(list.id, t),
                             action: (group, items) =>
                                 _moveGroup(list, group, items)),
                         if (paused.isNotEmpty) ...[

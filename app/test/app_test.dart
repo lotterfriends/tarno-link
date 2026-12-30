@@ -677,6 +677,23 @@ void main() {
     expect(find.byTooltip('Alle Einträge mit „Obst“ verschieben'),
         findsOneWidget);
 
+    // Icon geben, ändern lassen und wieder entfernen.
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.byTooltip('Icon für „Obst“ wählen'));
+    await tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.byTooltip('Essen')));
+    await tap(find.byTooltip('Icon für „Brot“ wählen'));
+    await tap(find.text('Abbrechen').last);
+    await tap(find.text('Speichern'));
+    expect(state.data.tagIcon('l', 'Obst'), 'food');
+    expect(state.data.tagIcon('l', 'Brot'), isNull);
+    expect(find.byIcon(listIcons['food']!.$1), findsOneWidget);
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.byTooltip('Icon für „Obst“ wählen'));
+    await tap(find.text('Ohne Icon'));
+    await tap(find.text('Speichern'));
+    expect(state.data.tagIcon('l', 'Obst'), isNull);
+
     // Entfernen und ausschalten lassen die Einträge stehen.
     await tap(find.byTooltip('Liste bearbeiten'));
     await tap(find.byTooltip('Tag „Obst“ entfernen'));

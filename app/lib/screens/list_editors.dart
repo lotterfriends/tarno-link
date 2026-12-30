@@ -61,6 +61,11 @@ class _ListEditorState extends State<ListEditor> {
       ? const <String>[]
       : context.read<AppState>().data.tagsOf(_old.id);
   late final _tags = [..._tagsBefore];
+  late final _iconsBefore = {
+    for (final t in _tagsBefore)
+      t: ?context.read<AppState>().data.tagIcon(_old!.id, t),
+  };
+  late final _icons = {..._iconsBefore};
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
@@ -126,6 +131,9 @@ class _ListEditorState extends State<ListEditor> {
       }
       for (final t in _tags) {
         if (!_tagsBefore.contains(t)) d.addTag(list.id, t);
+        if (_icons[t] != _iconsBefore[t]) {
+          d.setTagIcon(list.id, t, _icons[t]);
+        }
       }
       id = d.setAudience(list, _audience);
     });
@@ -155,6 +163,18 @@ class _ListEditorState extends State<ListEditor> {
     if (!_tags.any((t) => t.toLowerCase() == name.toLowerCase())) {
       setState(() => _tags.add(name));
     }
+  }
+
+  Future<void> _pickTagIcon(String tag) async {
+    final picked = await pickTagIcon(context, tag, _icons[tag]);
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (picked.icon case final icon?) {
+        _icons[tag] = icon;
+      } else {
+        _icons.remove(tag);
+      }
+    });
   }
 
   Future<void> _newCategory() async {
@@ -264,6 +284,9 @@ class _ListEditorState extends State<ListEditor> {
             value: _tagged,
             onChanged: (v) => setState(() => _tagged = v),
           ),
+        if (_tagged && !_offers && _tags.isNotEmpty)
+          Text('Tippe auf einen Tag, um ihm ein Icon zu geben.',
+              style: Theme.of(context).textTheme.bodySmall),
         if (_tagged && !_offers)
           Wrap(
             spacing: 8,
@@ -271,9 +294,18 @@ class _ListEditorState extends State<ListEditor> {
             children: [
               for (final t in sortedByName(_tags))
                 InputChip(
+                  avatar: switch (_icons[t]) {
+                    final icon? => ListIcon(icon),
+                    null => const Icon(Icons.add_reaction_outlined),
+                  },
                   label: Text(t),
+                  tooltip: 'Icon für „$t“ wählen',
+                  onPressed: () => _pickTagIcon(t),
                   deleteButtonTooltipMessage: 'Tag „$t“ entfernen',
-                  onDeleted: () => setState(() => _tags.remove(t)),
+                  onDeleted: () => setState(() {
+                    _tags.remove(t);
+                    _icons.remove(t);
+                  }),
                 ),
               ActionChip(
                 avatar: const Icon(Icons.add),
@@ -758,8 +790,9 @@ class _ItemEditorState extends State<ItemEditor> {
       runSpacing: 8,
       children: [
         for (final t in sortedByName([...data.tagsOf(listId), ?fresh]))
-          ChoiceChip(
-            label: Text(t),
+          IconChoiceChip(
+            label: t,
+            icon: data.tagIcon(listId, t),
             selected: t.toLowerCase() == tag?.toLowerCase(),
             onSelected: (on) => setState(() => _tags[listId] = on ? t : null),
           ),

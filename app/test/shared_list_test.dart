@@ -133,6 +133,8 @@ void main() {
       ..put(list)
       ..addTag('l', 'Obst')
       ..addTag('l', 'Ungenutzt')
+      ..setTagIcon('l', 'Obst', '🍎')
+      ..setTagIcon('l', 'Ungenutzt', '🧀')
       ..put(const ListItem(
           id: 'a', sort: 1, listId: 'l', text: 'Äpfel', tag: 'obst'))
       ..put(const ListItem(
@@ -142,6 +144,9 @@ void main() {
     expect(text, isNot(contains('Fremd')));
     final shared = SharedList.decode(text);
     expect(shared.items.map((i) => i.tag), ['Obst', null]);
+    expect(shared.tagIcons, {'Obst': '🍎'});
+    expect(shared.withCheck(GuestCheck('a', true, 'Eva')).tagIcons,
+        shared.tagIcons);
     const plain = PlannerList(id: 'l', sort: 1, name: 'M');
     d.put(plain);
     expect(SharedList.encode(d, plain).toLowerCase(),

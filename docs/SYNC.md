@@ -56,7 +56,7 @@ In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b` und `s`. Die IDs pe
 
 Eine Liste ist freigegeben, solange es zu ihr einen Datensatz `s` gibt. Sein `code` hat dasselbe Format wie ein Sync-Code, ist aber nur für diese Freigabe. Der Link ist die Adresse der Webapp mit `#liste=<Code>`. Aus dem Code entstehen per HKDF-SHA256 mit dem Salt `tarno-link-share-v1` die ID (Info `id`, 16 Byte), der Schlüssel der `box` (Info `box`, 32 Byte) und der für `rev` (Info `rev`, 32 Byte).
 
-`box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `memo?`, `tagged?`, `check?` (Besucher dürfen abhaken, nie bei `memo`) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?`, `until?` und `tag?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
+`box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `memo?`, `tagged?`, `tagIcons?` (je verwendetem Tag mit Icon dessen Icon), `check?` (Besucher dürfen abhaken, nie bei `memo`) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?`, `until?` und `tag?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
 
 `GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. Bilder an Einträgen gehören nicht zur Kopie. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
 
@@ -109,7 +109,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken), `seen?` (ms, siehe [Freigaben per Link](#freigaben-per-link)). `id` ist die der Liste |
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 | `f` | Lieblingsrezept der Familie | nur `id` (dieselbe wie beim Rezept) und `sort`. Eigener Datensatz, damit ein Herz keine gleichzeitige Änderung am Rezept überschreibt |
-| `a` | Tag einer Liste | `list`, `name` (höchstens 40 Zeichen). `id` ist `<Liste>:<Name>`, der Name klein geschrieben. Eigener Datensatz, damit gleichzeitig angelegte Tags erhalten bleiben |
+| `a` | Tag einer Liste | `list`, `name` (höchstens 40 Zeichen), `icon?` (wie bei `g`). `id` ist `<Liste>:<Name>`, der Name klein geschrieben. Eigener Datensatz, damit gleichzeitig angelegte Tags erhalten bleiben |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

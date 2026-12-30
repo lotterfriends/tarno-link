@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
+import '../icons.dart';
 import '../models.dart';
 import '../wall_time.dart';
 import 'common.dart';
@@ -81,11 +82,12 @@ Widget? itemDetails(BuildContext context, ListItem item,
 }
 
 /// Einträge einer Liste, bei Angeboten je Markt ein Abschnitt, sonst je Tag,
-/// wenn die Liste welche hat; [tagOf] liefert ihn. [action] steht neben dem
+/// wenn die Liste welche hat; [tagOf] liefert ihn, [tagIcon] sein Icon. [action] steht neben dem
 /// Namen des Abschnitts.
 List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
     Widget Function(ListItem item) tile,
     {required String? Function(ListItem item) tagOf,
+    required String? Function(String tag) tagIcon,
     Widget? Function(String group, List<ListItem> items)? action}) {
   final groups = <String, List<ListItem>>{};
   for (final i in items) {
@@ -112,9 +114,12 @@ List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
                 : list.offers
                     ? 'Ohne Supermarkt'
                     : 'Ohne Tag',
-            leading: Icon(
-                list.offers ? Icons.storefront_outlined : Icons.sell_outlined,
-                size: 20),
+            leading: list.offers
+                ? const Icon(Icons.storefront_outlined, size: 20)
+                : switch (n.isEmpty ? null : tagIcon(n)) {
+                    final icon? => ListIcon(icon, size: 20),
+                    null => const Icon(Icons.sell_outlined, size: 20),
+                  },
             trailing: action?.call(n, groups[n]!)),
       ),
       for (final i in groups[n]!) tile(i),

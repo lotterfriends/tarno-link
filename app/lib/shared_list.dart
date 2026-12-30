@@ -31,13 +31,17 @@ String? shareCode(String link) {
 /// hat, zu wem die Liste gehört und was früher darin stand. Neue Felder
 /// erscheinen erst, wenn sie hier stehen.
 class SharedList {
-  SharedList(this.list, this.items, {this.check = false});
+  SharedList(this.list, this.items,
+      {this.check = false, this.tagIcons = const {}});
 
   final PlannerList list;
   final List<ListItem> items;
 
   /// Dürfen Besucher abhaken?
   final bool check;
+
+  /// Icon je Tag, soweit eins gewählt ist.
+  final Map<String, String> tagIcons;
 
   static const _itemFields = {
     'id', 'sort', 'text', 'done', 'due', //
@@ -55,6 +59,13 @@ class SharedList {
       if (list.memo) 'memo': true,
       if (check) 'check': true,
       if (list.hasTags) 'tagged': true,
+      if (list.hasTags)
+        'tagIcons': {
+          for (final t in {
+            for (final i in data.itemsOf(list.id)) ?data.tagOf(i),
+          })
+            t: ?data.tagIcon(list.id, t),
+        },
       'items': [
         for (final i in data.itemsOf(list.id))
           {
@@ -76,7 +87,9 @@ class SharedList {
         PlannerList.fromJson({...j, 'id': id}), [
       for (final i in (j['items'] as List).cast<Map<String, dynamic>>())
         ListItem.fromJson({...i, 'list': id}),
-    ], check: j['check'] == true);
+    ],
+        check: j['check'] == true,
+        tagIcons: {...?(j['tagIcons'] as Map?)?.cast<String, String>()});
   }
 
   /// Mit [c], noch bevor ein Gerät der Familie es übernommen hat; dort gelten
@@ -88,7 +101,7 @@ class SharedList {
                   (c.done ? !i.pausedOn(today()) : i.guest != null)
               ? i.withDone(c.done, guest: c.name)
               : i,
-      ], check: check);
+      ], check: check, tagIcons: tagIcons);
 }
 
 /// Die Freigabe wurde zurückgezogen, oder der Link stimmt nicht.

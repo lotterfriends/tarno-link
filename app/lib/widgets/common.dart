@@ -544,6 +544,54 @@ class IconPicker extends StatelessWidget {
   }
 }
 
+/// Fragt nach dem Icon des Tags [tag]; `null` = abgebrochen, sonst das neue,
+/// womöglich keins.
+Future<({String? icon})?> pickTagIcon(
+        BuildContext context, String tag, String? current) =>
+    showDialog<({String? icon})>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Icon für „$tag“'),
+        scrollable: true,
+        content: IconPicker(
+            value: current ?? '',
+            onChanged: (icon) => Navigator.pop(c, (icon: icon))),
+        actions: [
+          if (current != null)
+            TextButton(
+                onPressed: () => Navigator.pop(c, (icon: null)),
+                child: const Text('Ohne Icon')),
+          TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('Abbrechen')),
+        ],
+      ),
+    );
+
+/// [ChoiceChip], auf Wunsch mit einem Icon statt des Hakens.
+class IconChoiceChip extends StatelessWidget {
+  const IconChoiceChip(
+      {super.key,
+      required this.label,
+      this.icon,
+      required this.selected,
+      required this.onSelected});
+
+  final String label;
+  final String? icon;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) => ChoiceChip(
+        avatar: icon == null ? null : ListIcon(icon!),
+        showCheckmark: icon == null,
+        label: Text(label),
+        selected: selected,
+        onSelected: onSelected,
+      );
+}
+
 /// Emoji aus den Vorschlägen antippen oder über die Tastatur eingeben.
 Future<String?> pickEmoji(BuildContext context) => showDialog<String>(
     context: context, builder: (_) => const _EmojiDialog());

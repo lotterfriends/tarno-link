@@ -265,6 +265,8 @@ void main() {
       ..put(const PlannerList(id: 'z', sort: 2, name: 'Haus', tagged: true))
       ..addTag('l', 'Obst')
       ..addTag('l', 'OBST')
+      ..setTagIcon('l', 'obst', '🍎')
+      ..setTagIcon('l', 'fehlt', '🍎')
       ..addTag('z', 'Bad')
       ..addTag('fehlt', 'Obst')
       ..put(const ListItem(
@@ -289,6 +291,7 @@ void main() {
 
     final id = d.setAudience(l, Audience.personal);
     expect(d.tagOf(d.items.single), 'Obst');
+    expect(d.tagIcon(id, 'Obst'), '🍎');
     expect(d.tagsOf('l'), isEmpty);
     d.removeTag(id, 'obst');
     expect(d.tagOf(d.items.single), isNull);
