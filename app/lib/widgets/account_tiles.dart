@@ -42,7 +42,7 @@ class AccountTiles extends StatelessWidget {
                 ValueTile(
                   leading: Icon(Icons.error_outline,
                       color: Theme.of(context).colorScheme.error),
-                  title: Text('${area.audience.lists} nur auf diesem Gerät'),
+                  title: Text('${area.audience.content} nur auf diesem Gerät'),
                   subtitle:
                       Text('Der Server nimmt sie noch nicht an: $error'),
                 ),
@@ -51,7 +51,7 @@ class AccountTiles extends StatelessWidget {
                   ValueTile(
                     leading: Icon(Icons.error_outline,
                         color: Theme.of(context).colorScheme.error),
-                    title: Text('${area.audience.lists} nicht abgeglichen'),
+                    title: Text('${area.audience.content} nicht abgeglichen'),
                     subtitle: Text(area.sync.error ?? problem.text),
                   ),
             ],

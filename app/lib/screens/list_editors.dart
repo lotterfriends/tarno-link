@@ -64,15 +64,8 @@ class _ListEditorState extends State<ListEditor> {
               'anlegen. Bitte wähle neu, wer die Liste sieht.')));
       return false;
     }
-    if (_old != null &&
-        _audience.index < _old.audience.index &&
-        !await confirm(context,
-            title: _audience == Audience.family
-                ? 'Für alle sichtbar machen?'
-                : 'Für Eltern sichtbar machen?',
-            text: '${_audience == Audience.family ? 'Die ganze Familie sieht' : 'Alle Elternteile sehen'} '
-                'dann „$name“ mit allen Einträgen.',
-            action: 'Sichtbar machen')) {
+    if (!await confirmAudience(context,
+        from: _old?.audience, to: _audience, name: name)) {
       return false;
     }
     final list = PlannerList(
@@ -124,10 +117,6 @@ class _ListEditorState extends State<ListEditor> {
     final state = context.watch<AppState>();
     final data = state.data;
     final people = data.people;
-    final audiences = [
-      for (final a in Audience.values)
-        if (state.canUse(a) || a == _old?.audience) a,
-    ];
     return EditorFrame(
       title: _old == null ? 'Neue Liste' : 'Liste',
       onSave: _save,
@@ -143,27 +132,14 @@ class _ListEditorState extends State<ListEditor> {
               prefixIcon: ListIcon(_icon),
               errorText: _error),
         ),
-        if (audiences.length > 1) ...[
-          const Text('Wer sieht die Liste?'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final a in audiences)
-                ChoiceChip(
-                  avatar: Icon(a.icon),
-                  showCheckmark: false,
-                  label: Text(a.label),
-                  selected: _audience == a,
-                  onSelected: (_) => setState(() => _audience = a),
-                ),
-            ],
+        if (AudiencePicker.offered(state, _old?.audience))
+          AudiencePicker(
+            title: 'Wer sieht die Liste?',
+            value: _audience,
+            old: _old?.audience,
+            hint: ' Kategorien sehen weiterhin alle.',
+            onChanged: (a) => setState(() => _audience = a),
           ),
-          Text(
-              '${_audience.description}'
-              '${_audience == Audience.family ? '' : ' Kategorien sehen weiterhin alle.'}',
-              style: Theme.of(context).textTheme.bodySmall),
-        ],
         const Text('Kategorie'),
         Wrap(
           spacing: 8,
