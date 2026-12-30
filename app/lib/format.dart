@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 
 import 'activity.dart';
 import 'calendar.dart';
+import 'item_repeat.dart';
 import 'models.dart';
 import 'wall_time.dart';
 
@@ -31,6 +32,10 @@ String formatDayName(DateTime t) => switch (
 
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
+
+String formatPause(ItemPause pause) => pause.until == null
+    ? 'Pausiert'
+    : 'Pausiert bis ${formatDateShort(pause.until!)}';
 
 /// Wer wann abgehakt hat: „Anna, Heute, 14:05“, ohne Konto nur der Zeitpunkt.
 String formatChecked(ListItem item, AppData data) => [

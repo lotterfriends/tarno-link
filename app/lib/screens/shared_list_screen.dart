@@ -95,14 +95,18 @@ class _SharedListScreenState extends State<SharedListScreen>
 
   Widget _tile(ListItem item) {
     final scheme = Theme.of(context).colorScheme;
+    final (icon, label) = item.done
+        ? (Icons.check_circle, 'Erledigt')
+        : item.pausedOn(today())
+            ? (Icons.pause_circle_outline, 'Pausiert')
+            : (Icons.circle_outlined, 'Offen');
     return Padding(
       key: ValueKey(item.id),
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
         child: ListTile(
-          leading: Icon(
-              item.done ? Icons.check_circle : Icons.circle_outlined,
-              semanticLabel: item.done ? 'Erledigt' : 'Offen',
+          leading: Icon(icon,
+              semanticLabel: label,
               color: item.done ? scheme.primary : scheme.onSurfaceVariant),
           title: ItemTitle(item),
           subtitle: itemDetails(context, item),
@@ -148,7 +152,9 @@ class _SharedListScreenState extends State<SharedListScreen>
           : const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final SharedList(:list, :items) = shared;
-    final open = items.where((i) => !i.done).toList();
+    bool isPaused(ListItem i) => !i.done && i.pausedOn(today());
+    final open = items.where((i) => !i.done && !isPaused(i)).toList();
+    final paused = items.where(isPaused).toList();
     final done = items.where((i) => i.done).toList();
     final theme = Theme.of(context);
     return Title(
@@ -190,6 +196,13 @@ class _SharedListScreenState extends State<SharedListScreen>
                   ...itemsByStore(open, _tile)
                 else
                   for (final i in open) _tile(i),
+                if (paused.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: SectionTitle('Pausiert'),
+                  ),
+                  for (final i in paused) _tile(i),
+                ],
                 if (done.isNotEmpty) ...[
                   const Padding(
                     padding: EdgeInsets.only(left: 4),

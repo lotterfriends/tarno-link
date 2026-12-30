@@ -14,9 +14,9 @@ class ItemTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
         item.text,
-        style: item.done
+        style: item.done || item.pausedOn(today())
             ? TextStyle(
-                decoration: TextDecoration.lineThrough,
+                decoration: item.done ? TextDecoration.lineThrough : null,
                 color: Theme.of(context).colorScheme.onSurfaceVariant)
             : null,
       );
@@ -28,11 +28,14 @@ Widget? itemDetails(BuildContext context, ListItem item,
     {String? checked, int? maxLines}) {
   final scheme = Theme.of(context).colorScheme;
   final expired = item.expiredOn(today());
-  final overdue =
-      !item.done && item.due != null && dayOf(item.due!).isBefore(today());
+  final paused = item.pausedOn(today());
+  final overdue = !paused &&
+      !item.done &&
+      item.due != null && dayOf(item.due!).isBefore(today());
   final details = <(IconData?, String, bool)>[
     if (checked != null) (null, checked, false),
-    if (item.due != null)
+    if (paused) (Icons.pause, formatPause(item.pause!), false),
+    if (item.due != null && !(paused && item.pause!.until == null))
       (
         Icons.calendar_today_outlined,
         formatDue(item.due!, item.dueHasTime),

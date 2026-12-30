@@ -13,7 +13,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 
 - **Familienkalender:** Termine der Familie, einzelner Eltern und Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon oder Emoji, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
-- **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste.
+- **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste. Wiederholungen lassen sich pausieren, bis zu einem Datum oder bis man sie fortsetzt.
 - **Listen nur für Eltern:** Alle Elternteile sehen sie, Kinderkonten nicht.
 - **Persönliche Listen**, zum Beispiel für Geschenkideen: Nur das eigene Konto sieht sie, auf allen seinen Geräten. Auch bestehende Listen lassen sich umstellen, in beide Richtungen.
 - **Listen per Link freigeben:** Wer den Link hat, sieht die Liste im Browser, ohne Anmeldung und immer aktuell, kann aber nichts ändern. Der Link lässt sich jederzeit zurückziehen.

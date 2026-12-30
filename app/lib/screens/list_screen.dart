@@ -200,11 +200,13 @@ class _ListScreenState extends State<ListScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
-        leading: DoneCheckbox(
-          label: '${item.text} erledigt',
-          value: item.done,
-          onChanged: (v) => state.setDone(item, v),
-        ),
+        leading: item.pausedOn(today())
+            ? ResumeButton(item)
+            : DoneCheckbox(
+                label: '${item.text} erledigt',
+                value: item.done,
+                onChanged: (v) => state.setDone(item, v),
+              ),
         title: ItemTitle(item),
         subtitle: itemDetails(context, item,
             checked:
@@ -376,7 +378,10 @@ class _ListScreenState extends State<ListScreen> {
       );
     }
     final items = data.itemsOf(list.id);
-    final open = items.where((i) => !i.done).toList();
+    final paused =
+        items.where((i) => !i.done && i.pausedOn(today())).toList();
+    final open =
+        items.where((i) => !i.done && !i.pausedOn(today())).toList();
     final done = items.where((i) => i.done).toList();
     // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
     final expired = items
@@ -479,6 +484,13 @@ class _ListScreenState extends State<ListScreen> {
                               open, (i) => _tile(context, i, list))
                         else
                           for (final i in open) _tile(context, i, list),
+                        if (paused.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: SectionTitle('Pausiert'),
+                          ),
+                          for (final i in paused) _tile(context, i, list),
+                        ],
                         if (done.isNotEmpty) ...[
                           Padding(
                             padding: const EdgeInsets.only(left: 4),
