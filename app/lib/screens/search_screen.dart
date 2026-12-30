@@ -232,7 +232,7 @@ class _SearchScreenState extends State<SearchScreen> {
     // Steht der Treffer schon im Namen, muss er nicht erklärt werden.
     final where = query.excerpt(r.name) != null
         ? null
-        : [...r.ingredients, r.steps].map(query.excerpt).nonNulls.firstOrNull;
+        : [...r.ingredients, r.steps, r.note].map(query.excerpt).nonNulls.firstOrNull;
     return _card(ListTile(
       contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
       leading: RecipePhoto(r, width: 56, height: 44),

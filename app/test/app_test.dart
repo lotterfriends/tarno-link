@@ -788,8 +788,12 @@ void main() {
     await tester.tap(find.byTooltip('Rezept bearbeiten'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Fladen');
+    final note = find.widgetWithText(TextField, 'Notizen');
+    await tester.ensureVisible(note);
+    await tester.enterText(note, 'Weniger Salz\nLänger backen');
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();
+    expect(find.text('Weniger Salz\nLänger backen'), findsOneWidget);
     final r = state.data.recipe('b')!;
     expect((r.name, r.steps, state.data.isFavorite(r)),
         ('Fladen', 'Backen.', true));

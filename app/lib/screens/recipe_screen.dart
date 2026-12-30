@@ -183,6 +183,13 @@ class _RecipeScreenState extends State<RecipeScreen> {
                         ],
                       ),
               ),
+            if (recipe.note.isNotEmpty) ...[
+              const SectionTitle('Notizen'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                child: Text(recipe.note, style: theme.textTheme.bodyLarge),
+              ),
+            ],
             if (recipe.source case final source?)
               Padding(
                 padding: const EdgeInsets.only(top: 16),

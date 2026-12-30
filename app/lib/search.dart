@@ -193,7 +193,7 @@ SearchResults search(AppData data, String query,
   if (personId != null) return found;
   found.people = data.people.where((p) => q.matches([p.name])).toList();
   found.recipes = data.recipes
-      .where((r) => q.matches([r.name, ...r.ingredients, r.steps]))
+      .where((r) => q.matches([r.name, ...r.ingredients, r.steps, r.note]))
       .toList();
   final meals = data
       .table(Kind.meal)

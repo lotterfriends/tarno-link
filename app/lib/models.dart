@@ -706,6 +706,7 @@ class Recipe extends Entity {
     this.minutes,
     this.ingredients = const [],
     this.steps = '',
+    this.note = '',
     this.source,
     this.photo,
   });
@@ -728,6 +729,9 @@ class Recipe extends Entity {
   /// Zubereitung, je Zeile ein Schritt.
   final String steps;
 
+  /// Eigene Anmerkung, z. B. „weniger Salz“.
+  final String note;
+
   /// Webseite, von der das Rezept stammt.
   final String? source;
 
@@ -746,6 +750,7 @@ class Recipe extends Entity {
         if (minutes != null) 'minutes': minutes,
         if (ingredients.isNotEmpty) 'ingredients': ingredients,
         if (steps.isNotEmpty) 'steps': steps,
+        if (note.isNotEmpty) 'note': note,
         if (source != null) 'source': source,
         if (photo != null) 'photo': photo,
       };
@@ -761,6 +766,7 @@ class Recipe extends Entity {
         ingredients:
             (j['ingredients'] as List?)?.cast<String>().toList() ?? const [],
         steps: j['steps'] as String? ?? '',
+        note: j['note'] as String? ?? '',
         source: j['source'] as String?,
         photo: j['photo'] as String?,
       );
