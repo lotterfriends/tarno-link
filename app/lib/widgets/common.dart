@@ -885,11 +885,18 @@ class EditorFrame extends StatefulWidget {
     this.saveLabel = 'Speichern',
     this.onDelete,
     this.footer,
+    this.sliver,
+    this.after = const [],
   });
 
   final String title;
   final String saveLabel;
   final List<Widget> children;
+
+  /// Steht zwischen [children] und [after] und rollt mit ihnen zusammen: Nur
+  /// so rollt das Formular mit, wenn man darin etwas an den Rand zieht.
+  final Widget? sliver;
+  final List<Widget> after;
 
   /// Speichert; `false` = Eingaben unvollständig, das Formular bleibt offen.
   final Future<bool> Function() onSave;
@@ -925,6 +932,12 @@ class _EditorFrameState extends State<EditorFrame> {
     if (close) Navigator.pop(context);
   }
 
+  Widget _list(List<Widget> children) => SliverList.separated(
+        itemCount: children.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 16),
+        itemBuilder: (_, i) => children[i],
+      );
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
@@ -955,11 +968,23 @@ class _EditorFrameState extends State<EditorFrame> {
         body: Column(
           children: [
             Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.all(20),
-                itemCount: widget.children.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 16),
-                itemBuilder: (_, i) => widget.children[i],
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.all(20),
+                    sliver: SliverMainAxisGroup(slivers: [
+                      _list(widget.children),
+                      if (widget.sliver != null) ...[
+                        const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                        widget.sliver!,
+                      ],
+                      if (widget.after.isNotEmpty) ...[
+                        const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                        _list(widget.after),
+                      ],
+                    ]),
+                  ),
+                ],
               ),
             ),
             ?widget.footer,
