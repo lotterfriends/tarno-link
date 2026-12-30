@@ -313,7 +313,20 @@ class _MealEditorState extends State<MealEditor> {
   late String? _recipeId = _old?.recipeId ?? widget.recipe?.id;
   late int? _servings = widget.servings ?? _old?.servings;
   late final _name = TextEditingController(text: _old?.name);
+
+  /// Zutaten sind da. Ein neues Gericht ohne Tag kommt aus dem Vorrat; andere
+  /// Mengen als bisher sind dagegen womöglich nicht da.
+  late bool _stocked = _old == null
+      ? widget.day == null
+      : _old.stocked &&
+          (widget.servings == null ||
+              widget.servings == (_old.servings ?? widget.recipe?.servings));
   String? _error;
+
+  /// Nach der Wahl eines anderen Rezepts oder anderer Portionen.
+  void _ingredientsChanged() {
+    if (_old != null) _stocked = false;
+  }
 
   /// So viele Rezepte schlägt das Formular höchstens vor.
   static const _suggestions = 30;
@@ -351,7 +364,8 @@ class _MealEditorState extends State<MealEditor> {
       time: _day == null ? null : _time,
       servings: recipe == null ? null : servings,
       shopped: shopped,
-      stocked: !shopped && (_day == null || same && _old.stocked),
+      // Ein ausgeschriebenes Rezept hatte noch keinen Schalter.
+      stocked: _stocked && (_old == null || recipe?.id == _recipeId),
     ));
     return true;
   }
@@ -378,7 +392,7 @@ class _MealEditorState extends State<MealEditor> {
           label: 'Tag',
           icon: Icons.event_outlined,
           value: _day == null
-              ? 'Ohne Tag, Zutaten sind da'
+              ? 'Ohne Tag'
               : formatDayName(_day!),
           onTap: () async {
             final d = await pickDay(context, _day ?? today());
@@ -410,6 +424,7 @@ class _MealEditorState extends State<MealEditor> {
                 onPressed: () => setState(() {
                   _recipeId = null;
                   _servings = null;
+                  _ingredientsChanged();
                   _name.clear();
                 }),
               ),
@@ -419,7 +434,17 @@ class _MealEditorState extends State<MealEditor> {
             alignment: Alignment.centerLeft,
             child: ServingsStepper(
                 value: _servings ?? recipe.servings,
-                onChanged: (v) => setState(() => _servings = v)),
+                onChanged: (v) => setState(() {
+                      _servings = v;
+                      _ingredientsChanged();
+                    })),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            title: const Text('Zutaten sind da'),
+            subtitle: const Text('Kommt nicht in den Wocheneinkauf'),
+            value: _stocked,
+            onChanged: (v) => setState(() => _stocked = v),
           ),
         ] else ...[
           TextField(

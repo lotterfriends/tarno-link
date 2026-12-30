@@ -786,6 +786,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.data.mealsWithoutDay, isEmpty);
     expect(state.data.mealsOn(today()).single.stocked, isTrue);
+
+    // Mehr Portionen: Dafür reicht der Vorrat womöglich nicht.
+    await state.put(stock);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Suppe umplanen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mehr Portionen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isFalse);
+  });
+
+  testWidgets('Nur verschoben: Ohne Tag gelten Zutaten nicht als vorhanden',
+      (tester) async {
+    init();
+    await state.put(const Recipe(
+        id: 'r', sort: 0, name: 'Suppe', ingredients: ['1 l Brühe']));
+    await state.put(Meal(
+        id: 'm', sort: 0, day: today(), name: 'Suppe', recipeId: 'r'));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    final edit = find.byTooltip('Suppe umplanen');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(PickerField), matching: find.byType(IconButton)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isFalse);
+
+    await tester.tap(find.text('Ohne Tag'));
+    await tester.pumpAndSettle();
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zutaten sind da'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isTrue);
   });
 
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',

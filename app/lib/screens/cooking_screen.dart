@@ -231,7 +231,7 @@ class _CookingScreenState extends State<CookingScreen> {
         servings == 1 ? '1 Portion' : '$servings Portionen',
       if (m.shopped)
         'auf der Einkaufsliste'
-      else if (m.stocked && m.day != null)
+      else if (m.stocked && recipe != null)
         'Zutaten sind da',
     ].join(' · ');
     return Card(
