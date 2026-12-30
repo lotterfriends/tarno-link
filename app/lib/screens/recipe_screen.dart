@@ -128,7 +128,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   onPressed: () => showEditor(
                       context,
                       MealEditor(
-                          day: today(), recipe: recipe, servings: servings)),
+                          // Ein Gericht ohne Tag bekommt einen, statt ein
+                          // zweites Mal im Plan zu stehen.
+                          meal: meal?.day == null ? meal : null,
+                          day: today(),
+                          recipe: recipe,
+                          servings: servings)),
                 ),
                 if (recipe.ingredients.isNotEmpty)
                   FilledButton.tonalIcon(

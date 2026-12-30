@@ -25,6 +25,10 @@ String formatDateNumeric(DateTime t) =>
 
 String formatMonth(DateTime t) => DateFormat('MMMM y', _de).format(t);
 
+/// Tag einer Mahlzeit im Kochplan.
+String formatMealDay(DateTime? day) =>
+    day == null ? 'Ohne Tag' : formatDayName(day);
+
 /// „Heute“, „Morgen“, „Gestern“, sonst das Datum.
 String formatDayName(DateTime t) => switch (
         dayOf(t).difference(today()).inDays) {
