@@ -9,6 +9,7 @@ import '../note_format.dart';
 import '../search.dart';
 import '../theme.dart';
 import '../wall_time.dart';
+import '../widgets/chore_tile.dart';
 import '../widgets/common.dart';
 import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
@@ -98,14 +99,18 @@ class _SearchScreenState extends State<SearchScreen> {
                 icon: Icons.search,
                 text: scope.familyNotes
                     ? 'Findet Notizen nach Titel und Text.'
-                    : person != null
-                        ? 'Findet Listen, Einträge, Termine, Notizen und '
-                            'Tagebücher von ${person.name}.'
-                        : data.isOn(AppModule.cooking)
-                            ? 'Findet Listen, Einträge, Termine, Notizen, '
-                                'Rezepte, Geplantes und Tagebücher.'
-                            : 'Findet Listen, Einträge, Termine, Notizen und '
-                                'Tagebücher.',
+                    : 'Findet ${[
+                        'Listen',
+                        'Einträge',
+                        'Termine',
+                        if (data.isOn(AppModule.chores)) 'Haushaltsaufgaben',
+                        'Notizen',
+                        if (person == null && data.isOn(AppModule.cooking)) ...[
+                          'Rezepte',
+                          'Geplantes',
+                        ],
+                      ].join(', ')} und Tagebücher'
+                        '${person == null ? '' : ' von ${person.name}'}.',
               )
             else if (found.isEmpty)
               const EmptyHint(
@@ -122,6 +127,8 @@ class _SearchScreenState extends State<SearchScreen> {
                     day: e.isOn(today()) ? today() : e.firstDay,
                     showDay: true,
                     excerpt: query.excerpt(e.event!.note))),
+            ..._section('Haushalt', found.chores,
+                (c) => ChoreTile(c, key: ValueKey(c.chore.id), showDay: true)),
             ..._section('Notizen', found.notes, (n) => _note(n, query, data)),
             ..._section('Rezepte', found.recipes, (r) => _recipe(r, query)),
             ..._section('Kochplan', found.meals, (m) => _meal(m, data)),

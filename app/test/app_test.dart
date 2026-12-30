@@ -97,6 +97,9 @@ void main() {
     await start(tester);
     await tester.tap(find.text('Einstellungen').last);
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Akzentfarbe'), 200,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
     ColorScheme scheme() =>
         Theme.of(tester.element(find.text('Akzentfarbe'))).colorScheme;
     final usual = scheme().primary;
@@ -254,7 +257,7 @@ void main() {
     await start(tester);
     await tester.tap(find.text('Listen').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Haushalt'));
+    await tester.tap(find.text('Haushalt').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Eintrag hinzufügen'));
     await tester.pumpAndSettle();
@@ -327,7 +330,7 @@ void main() {
     await start(tester);
     await tester.tap(find.text('Listen').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Haushalt'));
+    await tester.tap(find.text('Haushalt').first);
     await tester.pumpAndSettle();
     Future<void> pause() async {
       await tester.tap(find.text('Müll'));
@@ -383,7 +386,7 @@ void main() {
     await start(tester);
     await tester.tap(find.text('Listen').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Haushalt'));
+    await tester.tap(find.text('Haushalt').first);
     await tester.pumpAndSettle();
     for (final withDate in [true, false]) {
       await tester.tap(find.text('Müll'));
@@ -913,7 +916,7 @@ void main() {
     // Erst nach Rückfrage, wenn es dann mehr Leute sehen.
     await tester.longPress(find.text('Lampe'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Haushalt'));
+    await tester.tap(find.text('Haushalt').first);
     await tester.pumpAndSettle();
     expect(find.text('Die ganze Familie sieht dann „Lampe“.'), findsOneWidget);
     await tester.tap(find.text('Abbrechen'));
@@ -958,7 +961,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(find.text('Stehlampe'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Haushalt'));
+    await tester.tap(find.text('Haushalt').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sichtbar machen'));
     await tester.pumpAndSettle();

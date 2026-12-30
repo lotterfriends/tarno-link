@@ -33,7 +33,7 @@ List<CalendarEntry> upcoming(AppData data, String personId) {
   final seen = <String>{};
   return entriesBetween(data, from, addDays(from, _upcomingDays),
           CalendarFilter.person(personId))
-      .where((e) => !e.done && seen.add(e.event?.id ?? e.item!.id))
+      .where((e) => !e.done && seen.add(e.sourceId))
       .toList();
 }
 

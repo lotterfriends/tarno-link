@@ -173,7 +173,7 @@ void main() {
     expect(() => applyRecord(d, 'l:l', {'id': 'l'}), throwsA(anything));
     expect(() => applyRecord(d, 'l:l', {'id': 'x', 'name': 'x'}),
         throwsFormatException);
-    applyRecord(d, 'z:1', {'id': '1'});
+    applyRecord(d, 'y:1', {'id': '1'});
     expect(recordsOf(d), before);
   });
 

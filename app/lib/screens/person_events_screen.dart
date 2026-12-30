@@ -24,7 +24,7 @@ class _PersonEventsScreenState extends State<PersonEventsScreen> {
 
   Widget _tile(CalendarEntry e) {
     final now = today();
-    if (e.item?.overdueOn(now) ?? false) return EntryTile.overdue(e);
+    if (e.overdueOn(now)) return EntryTile.overdue(e);
     final running = e.firstDay.isBefore(now) && !e.lastDay.isBefore(now);
     return EntryTile(entry: e, day: running ? now : e.firstDay, showDay: true);
   }
