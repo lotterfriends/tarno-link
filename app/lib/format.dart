@@ -118,10 +118,12 @@ String formatEntryTime(CalendarEntry e, DateTime day) {
 }
 
 /// Termin in einer Zeile: „Turnen: Di. 5. Jan., 15:00 – 16:00, wöchentlich
-/// (Mia)“.
+/// (Mia)“. Immer mit Datum: Eine Benachrichtigung mit „Morgen“ stimmt am
+/// nächsten Tag nicht mehr.
 String formatEvent(CalendarEvent e, AppData data) {
   final sameDay = dayOf(e.start) == dayOf(e.end);
-  String point(DateTime t) => formatDue(t, !e.allDay);
+  String point(DateTime t) =>
+      '${formatDateShort(t)}${e.allDay ? '' : ', ${formatTime(t)}'}';
   final when = sameDay
       ? '${point(e.start)}'
           '${e.allDay || e.end == e.start ? '' : ' – ${formatTime(e.end)}'}'

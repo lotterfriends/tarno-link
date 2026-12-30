@@ -835,6 +835,14 @@ void main() {
     await tester.tap(events);
     await tester.pumpAndSettle();
     expect((state.notifyEvents, state.notify), (true, false));
+    // In einem anderen Tab eingeschaltet, bleibt das andere an.
+    final repo = Repository(images: MemoryImages());
+    await repo.saveFlag(Repository.kNotify, true);
+    await tester.tap(events);
+    await tester.pumpAndSettle();
+    expect(await repo.loadFlag(Repository.kNotify), isTrue);
+    await tester.tap(events);
+    await tester.pumpAndSettle();
     expect(await Repository(images: MemoryImages())
         .loadFlag(Repository.kNotifyEvents), isTrue);
   });

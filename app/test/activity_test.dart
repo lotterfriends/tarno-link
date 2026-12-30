@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:tarno_link/accounts.dart';
 import 'package:tarno_link/activity.dart';
+import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/screens/security_screen.dart';
 import 'package:tarno_link/wall_time.dart';
@@ -113,6 +114,13 @@ void main() {
           'Urlaub: Di. 1. Juli 2031 – Mo. 14. Juli 2031',
       'Home Assistant hat einen Termin eingetragen / Müll: Mi. 8. Jan. 2031',
     ]);
+  });
+
+  test('Termin von morgen steht mit Datum in der Benachrichtigung', () {
+    final day = addDays(today(), 1);
+    final event = CalendarEvent(
+        id: 'e', sort: 1, title: 'Arzt', start: day, end: day, allDay: true);
+    expect(formatEvent(event, AppData()), 'Arzt: ${formatDateShort(day)}');
   });
 
   test('Von Home Assistant abgehakt', () {

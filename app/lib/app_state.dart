@@ -486,6 +486,9 @@ class AppState extends ChangeNotifier {
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
     localOnly = await _repo.loadFlag(Repository.kLocalOnly);
+    // Benachrichtigungen zeigt der Tab, der die Verbindung zum Server hält.
+    notify = await _repo.loadFlag(Repository.kNotify);
+    notifyEvents = await _repo.loadFlag(Repository.kNotifyEvents);
     _replace(await _repo.exclusive(_repo.load));
     _localChanged();
   }
@@ -548,12 +551,18 @@ class AppState extends ChangeNotifier {
     if ((checked == true || events == true) && !await _notifier.request()) {
       return false;
     }
-    notify = checked ?? notify;
-    notifyEvents = events ?? notifyEvents;
+    // Nur das Geschaltete speichern: Das andere kann ein anderer Tab geändert
+    // haben.
+    if (checked != null) {
+      await _repo.saveFlag(Repository.kNotify, checked);
+      notify = checked;
+    }
+    if (events != null) {
+      await _repo.saveFlag(Repository.kNotifyEvents, events);
+      notifyEvents = events;
+    }
     notifyListeners();
     _updateBackgroundSync();
-    await _repo.saveFlag(Repository.kNotify, notify);
-    await _repo.saveFlag(Repository.kNotifyEvents, notifyEvents);
     return true;
   }
 
