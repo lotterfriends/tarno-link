@@ -56,6 +56,57 @@ void main() {
     }
   });
 
+  test('Alle Termine: jeder einmal, kommende und vergangene getrennt', () {
+    ListItem item(String id, String due, {bool done = false}) => ListItem(
+        id: id, sort: 0, listId: 'l', text: id, due: parseWall(due), done: done);
+    final d = AppData()
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule', personId: 'mia'))
+      ..put(event('2020-01-06', '2020-01-06',
+          id: 'wöchentlich', repeat: Repeat.weekly, children: ['mia']))
+      ..put(event('2020-01-06', '2020-01-06',
+          id: 'beendet',
+          repeat: Repeat.weekly,
+          until: '2020-02-05',
+          children: ['mia']))
+      ..put(event('2027-01-10', '2027-01-20', id: 'läuft', children: ['mia']))
+      ..put(event('2035-05-01', '2035-05-01', id: 'fern', children: ['mia']))
+      ..put(event('2019-05-01', '2019-05-01', id: 'alt', children: ['mia']))
+      ..put(event('2027-02-01', '2027-02-01', id: 'andere'))
+      ..put(item('überfällig', '2026-12-01'))
+      ..put(item('erledigt', '2026-12-02', done: true));
+    final all = allEntries(
+        d, parseWall('2027-01-15'), const CalendarFilter.person('mia'));
+    expect(all.upcoming.map((e) => e.title),
+        ['überfällig', 'läuft', 'wöchentlich', 'fern']);
+    expect(formatDay(all.upcoming[2].start), '2027-01-18');
+    expect(all.past.map((e) => e.title), ['erledigt', 'beendet', 'alt']);
+    expect(formatDay(all.past[1].start), '2020-02-03');
+  });
+
+  test('Alle Termine: Abgehaktes ist vergangen, Wiederholtes steht einmal da',
+      () {
+    ListItem item(String id, String due, {int? doneAt}) => ListItem(
+        id: id,
+        sort: 0,
+        listId: 'l',
+        text: id,
+        due: parseWall(due),
+        done: doneAt != null,
+        doneAt: doneAt);
+    final d = AppData()
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule'))
+      ..put(item('täglich', '2027-01-13', doneAt: 1))
+      ..put(item('täglich~1', '2027-01-14', doneAt: 2))
+      ..put(item('täglich~2', '2027-01-15'))
+      ..put(item('beendet', '2027-01-01', doneAt: 1))
+      ..put(item('beendet~1', '2027-01-02', doneAt: 2))
+      ..put(item('vorab', '2027-01-22', doneAt: 3));
+    final all = allEntries(d, parseWall('2027-01-15'));
+    expect(all.upcoming.map((e) => e.title), ['täglich~2']);
+    expect(all.past.map((e) => e.title), ['vorab', 'beendet~1']);
+  });
+
   test('Monatlich am 31. gilt in kurzen Monaten der letzte Tag', () {
     final e = event('2027-01-31', '2027-01-31', repeat: Repeat.monthly);
     expect(days(e, '2027-02-01', '2027-04-30'),
