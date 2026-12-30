@@ -76,6 +76,22 @@ String formatFieldValue(Object value) => switch (value) {
       _ => '$value',
     };
 
+/// [value] so, wie ihn ein Feld der Art von [f] speichert; `null` = passt nicht
+/// dazu. Nötig, wenn die Art des Felds nach dem Eintragen geändert wurde.
+Object? fieldValueFor(DiaryField f, Object value) {
+  final text = formatFieldValue(value);
+  return switch (f.type) {
+    FieldType.text => text,
+    FieldType.number => value is num ? value : parseNumber(text),
+    FieldType.yesNo => switch (text.trim().toLowerCase()) {
+        'ja' => true,
+        'nein' => false,
+        _ => null,
+      },
+    FieldType.choice => f.options.contains(text) ? text : null,
+  };
+}
+
 String formatNumber(num n) =>
     (NumberFormat.decimalPattern(_de)..maximumFractionDigits = 6).format(n);
 

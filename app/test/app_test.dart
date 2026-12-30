@@ -15,6 +15,7 @@ import 'package:tarno_link/icons.dart';
 import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/main.dart';
+import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/repository.dart';
@@ -1911,6 +1912,94 @@ void main() {
     expect(state.data.diaryEntriesOf('d').single.values['f0'], isNull);
   });
 
+  testWidgets('Tagebuch: Felder verschieben und Art ändern', (tester) async {
+    init();
+    await state.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    await state.put(const Diary(
+        id: 'd',
+        sort: 1,
+        personId: 'k',
+        name: 'Bauch',
+        fields: [
+          DiaryField(id: 'a', name: 'Dauer'),
+          DiaryField(id: 'b', name: 'Stärke'),
+          DiaryField(id: 'c', name: 'Essen', type: FieldType.yesNo),
+        ]));
+    await state.put(DiaryEntry(
+        id: 'e',
+        sort: 1,
+        diaryId: 'd',
+        at: today(),
+        values: const {'a': '7,5', 'b': 'stark', 'c': true}));
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Familie').last);
+    await tap(find.text('Mia'));
+    await tap(find.text('Bauch').first);
+    await tap(find.byTooltip('Tagebuch bearbeiten').last);
+    const hint = 'Bisherige Antworten bleiben stehen.';
+    for (final name in ['Dauer', 'Stärke']) {
+      await tap(find.text(name).last);
+      expect(find.textContaining(hint), findsNothing);
+      await tap(find.widgetWithText(ChoiceChip, 'Zahl'));
+      expect(find.textContaining(hint), findsOneWidget);
+      await tap(find.byTooltip('Feld zuklappen'));
+    }
+    // „Essen“ ganz nach oben ziehen.
+    final handles = find.byIcon(Icons.drag_indicator);
+    await tester.ensureVisible(handles.last);
+    await tester.pumpAndSettle();
+    final drag =
+        await tester.startGesture(tester.getCenter(handles.last));
+    await tester.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tap(find.text('Speichern'));
+    expect([for (final f in state.data.diaries.single.fields) f.id],
+        ['c', 'a', 'b']);
+
+    // „7,5“ wird zur Zahl, „stark“ bleibt, bis etwas anderes dasteht.
+    Future<void> open() => tap(find.byWidgetPredicate((w) =>
+        w is ListTile && w.onTap != null && w.subtitle != null).last);
+    await open();
+    expect(find.widgetWithText(TextField, '7,5'), findsOneWidget);
+    expect(find.text('Bisher: stark'), findsOneWidget);
+    await tap(find.text('Speichern'));
+    DiaryEntry entry() => state.data.diaryEntriesOf('d').single;
+    expect(entry().values, {'a': 7.5, 'b': 'stark', 'c': true});
+    await open();
+    await tap(find.text('Bisher: stark'));
+    expect(find.text('Bisher: stark'), findsNothing);
+    await tap(find.text('Speichern'));
+    expect(entry().values, {'a': 7.5, 'c': true});
+  });
+
+  test('Antworten passen sich der Art des Felds an', () {
+    Object? as(FieldType t, Object v) => fieldValueFor(
+        DiaryField(id: 'f', name: 'F', type: t, options: const ['3', 'Ja']),
+        v);
+    expect(as(FieldType.text, 7.5), '7,5');
+    expect(as(FieldType.text, true), 'Ja');
+    expect(as(FieldType.number, '7,5'), 7.5);
+    expect(as(FieldType.number, 'stark'), isNull);
+    expect(as(FieldType.number, true), isNull);
+    expect(as(FieldType.yesNo, 'nein'), false);
+    expect(as(FieldType.yesNo, 3), isNull);
+    expect(as(FieldType.choice, 3), '3');
+    expect(as(FieldType.choice, true), 'Ja');
+    expect(as(FieldType.choice, 'stark'), isNull);
+  });
+
   testWidgets('Tagebuch mit eigenen Feldern anlegen und Eintrag schreiben',
       (tester) async {
     init();
@@ -1957,6 +2046,7 @@ void main() {
     await tap(find.text('Bauchschmerzen'));
     // Über mehrere Zeilen gehören Kommas zum Text.
     await tap(find.byTooltip('Tagebuch bearbeiten'));
+    await tap(find.text('Stärke').last);
     await tester.enterText(find.widgetWithText(TextField, 'Zur Auswahl'),
         'leicht, spielt noch\nstark');
     await tap(find.text('Speichern'));

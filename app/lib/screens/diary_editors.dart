@@ -33,16 +33,19 @@ class _FieldDraft {
         name = TextEditingController(text: old?.name),
         options = TextEditingController(text: old?.options.join('\n')),
         help = TextEditingController(text: old?.help),
-        type = old?.type ?? FieldType.text;
+        type = old?.type ?? FieldType.text,
+        open = old == null;
 
-  /// Schon gespeichert: Die Art bleibt dann, sonst passten vorhandene
-  /// Einträge nicht mehr dazu.
+  /// Wie es gespeichert ist; `null` = neu.
   final DiaryField? old;
   final String id;
   final TextEditingController name;
   final TextEditingController options;
   final TextEditingController help;
   FieldType type;
+
+  /// Aufgeklappt. Zugeklappt lassen sich die Felder besser verschieben.
+  bool open;
   String? nameError;
   String? optionsError;
 
@@ -64,7 +67,9 @@ class _FieldDraft {
             : count > _maxOptions
                 ? 'Höchstens $_maxOptions'
                 : null;
-    return nameError == null && optionsError == null;
+    final ok = nameError == null && optionsError == null;
+    if (!ok) open = true;
+    return ok;
   }
 
   DiaryField get field => DiaryField(
@@ -119,14 +124,18 @@ class _DiaryEditorState extends State<DiaryEditor> {
     super.dispose();
   }
 
+  /// Steht in einem Eintrag schon etwas zu [f]?
+  bool _used(_FieldDraft f) =>
+      _old != null &&
+      f.old != null &&
+      context
+          .read<AppState>()
+          .data
+          .diaryEntriesOf(_old.id)
+          .any((e) => e.values.containsKey(f.id));
+
   Future<void> _removeField(_FieldDraft f) async {
-    final used = _old != null &&
-        context
-            .read<AppState>()
-            .data
-            .diaryEntriesOf(_old.id)
-            .any((e) => e.values.containsKey(f.id));
-    if (used &&
+    if (_used(f) &&
         !await confirmDelete(context,
             title: 'Feld „${f.old?.name}“ löschen?',
             text: 'Was dort eingetragen ist, wird nach dem Speichern nicht '
@@ -207,92 +216,169 @@ class _DiaryEditorState extends State<DiaryEditor> {
     return true;
   }
 
-  Widget _field(_FieldDraft f) => Card(
+  Widget _field(_FieldDraft f, int index) => Padding(
         key: ObjectKey(f),
+        padding: EdgeInsets.only(top: index == 0 ? 0 : 12),
+        child: Card(
+          margin: EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: f.open ? _openField(f, index) : _closedField(f, index),
+        ),
+      );
+
+  /// Griff zum Verschieben; ohne zweites Feld nur Abstand.
+  Widget _handle(int index) => _fields.length < 2
+      ? const SizedBox(width: 12)
+      : ReorderableDragStartListener(
+          index: index,
+          child: const MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: Tooltip(
+              message: 'Feld verschieben',
+              // Ziehen soll sofort gehen, nicht erst den Hinweis zeigen.
+              triggerMode: TooltipTriggerMode.manual,
+              // Vorgelesen bietet die Liste eigene Aktionen zum Verschieben an.
+              excludeFromSemantics: true,
+              child: SizedBox.square(
+                  dimension: 48, child: Icon(Icons.drag_indicator)),
+            ),
+          ),
+        );
+
+  Widget _closedField(_FieldDraft f, int index) => InkWell(
+        onTap: () => setState(() => f.open = true),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 12,
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: f.name,
-                      maxLength: _maxFieldName,
-                      minLines: 1,
-                      maxLines: null,
-                      keyboardType: TextInputType.text,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                          labelText: 'Name des Felds',
-                          hintText: 'z. B. Stärke',
-                          counterText: '',
-                          errorText: f.nameError),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Feld löschen',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _removeField(f),
-                  ),
-                ],
-              ),
-              if (f.old != null)
-                Text(f.type.label,
-                    style: Theme.of(context).textTheme.bodySmall)
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              _handle(index),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final t in FieldType.values)
-                      ChoiceChip(
-                        showCheckmark: false,
-                        label: Text(t.label),
-                        selected: f.type == t,
-                        onSelected: (_) => setState(() => f.type = t),
-                      ),
+                    Text(
+                        f.name.text.trim().isEmpty
+                            ? 'Ohne Namen'
+                            : f.name.text.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    Text(f.type.label,
+                        style: Theme.of(context).textTheme.bodySmall),
                   ],
                 ),
-              if (f.type == FieldType.choice)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: TextField(
-                    controller: f.options,
-                    minLines: 1,
-                    maxLines: null,
-                    maxLength: _maxOptionsText,
-                    decoration: InputDecoration(
-                        labelText: 'Zur Auswahl',
-                        hintText: 'leicht, mittel, stark',
-                        helperText: 'Eine je Zeile oder mit Komma getrennt',
-                        helperMaxLines: 2,
-                        errorMaxLines: 2,
-                        counterText: '',
-                        errorText: f.optionsError),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: TextField(
-                  controller: f.help,
-                  minLines: 1,
-                  maxLines: null,
-                  maxLength: _maxHelp,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                      labelText: 'Beschreibung (optional)',
-                      hintText: 'Hilfe zum Ausfüllen',
-                      counterText: ''),
-                ),
               ),
+              const SizedBox.square(
+                  dimension: 48, child: Icon(Icons.expand_more)),
             ],
           ),
         ),
       );
+
+  Widget _openField(_FieldDraft f, int index) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _handle(index),
+                Expanded(
+                  child: TextField(
+                    controller: f.name,
+                    maxLength: _maxFieldName,
+                    minLines: 1,
+                    maxLines: null,
+                    keyboardType: TextInputType.text,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                        labelText: 'Name des Felds',
+                        hintText: 'z. B. Stärke',
+                        counterText: '',
+                        errorText: f.nameError),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Feld zuklappen',
+                  icon: const Icon(Icons.expand_less),
+                  onPressed: () => setState(() => f.open = false),
+                ),
+              ],
+            ),
+            _inset(
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final t in FieldType.values)
+                    ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(t.label),
+                      selected: f.type == t,
+                      onSelected: (_) => setState(() => f.type = t),
+                    ),
+                ],
+              ),
+            ),
+            if (f.old != null && f.type != f.old!.type && _used(f))
+              _inset(
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    const Icon(Icons.info_outline, size: 20),
+                    Expanded(
+                      child: Text(
+                          'Bisherige Antworten bleiben stehen. Passen sie '
+                          'nicht zur neuen Art, musst du sie eventuell neu '
+                          'eintragen.',
+                          style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  ],
+                ),
+              ),
+            if (f.type == FieldType.choice)
+              _inset(
+                TextField(
+                  controller: f.options,
+                  minLines: 1,
+                  maxLines: null,
+                  maxLength: _maxOptionsText,
+                  decoration: InputDecoration(
+                      labelText: 'Zur Auswahl',
+                      hintText: 'leicht, mittel, stark',
+                      helperText: 'Eine je Zeile oder mit Komma getrennt',
+                      helperMaxLines: 2,
+                      errorMaxLines: 2,
+                      counterText: '',
+                      errorText: f.optionsError),
+                ),
+              ),
+            _inset(
+              TextField(
+                controller: f.help,
+                minLines: 1,
+                maxLines: null,
+                maxLength: _maxHelp,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                    labelText: 'Beschreibung (optional)',
+                    hintText: 'Hilfe zum Ausfüllen',
+                    counterText: ''),
+              ),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Feld löschen'),
+              onPressed: () => _removeField(f),
+            ),
+          ],
+        ),
+      );
+
+  Widget _inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12), child: child);
 
   @override
   Widget build(BuildContext context) {
@@ -301,6 +387,8 @@ class _DiaryEditorState extends State<DiaryEditor> {
       title: _old == null ? 'Neues Tagebuch' : 'Tagebuch',
       onSave: _save,
       onDelete: _old == null ? null : _delete,
+      // Reihenfolge wie auf dem Bildschirm.
+      // ignore: sort_child_properties_last
       children: [
         TextField(
           controller: _name,
@@ -324,7 +412,17 @@ class _DiaryEditorState extends State<DiaryEditor> {
         const Text('Felder je Eintrag'),
         Text('Datum, Uhrzeit und Notiz hat jeder Eintrag schon.',
             style: Theme.of(context).textTheme.bodySmall),
-        for (final f in _fields) _field(f),
+      ],
+      sliver: _fields.isEmpty
+          ? null
+          : SliverReorderableList(
+              itemCount: _fields.length,
+              itemBuilder: (_, i) => _field(_fields[i], i),
+              onReorderStart: (_) => FocusScope.of(context).unfocus(),
+              onReorderItem: (from, to) => setState(
+                  () => _fields.insert(to, _fields.removeAt(from))),
+            ),
+      after: [
         if (_fields.length < _maxFields)
           Align(
             alignment: Alignment.centerLeft,
@@ -359,19 +457,24 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
   late bool _hasTime = _old?.hasTime ?? true;
   late final _note = TextEditingController(text: _old?.note);
 
-  /// Werte der Felder, die angetippt werden.
-  late final _values = {...?_old?.values};
+  /// Werte der Felder, die angetippt werden. Was nicht mehr zur Art eines
+  /// Felds passt, bleibt, bis etwas Neues eingetragen ist.
+  late final _values = {
+    ...?_old?.values,
+    for (final f in widget.diary.fields)
+      if (_old?.values[f.id] case final v?) f.id: fieldValueFor(f, v) ?? v,
+  };
 
   /// Eingaben der Felder, in die geschrieben wird.
   late final _texts = {
     for (final f in widget.diary.fields)
       if (f.type == FieldType.text || f.type == FieldType.number)
         f.id: TextEditingController(
-            text: switch (_old?.values[f.id]) {
-          null => '',
+            text: switch (_values[f.id]) {
           // Ohne Tausenderpunkte, damit es sich wieder lesen lässt.
           final num n => '$n'.replaceAll('.', ','),
-          final v => formatFieldValue(v),
+          final String s when f.type == FieldType.text => s,
+          _ => '',
         }),
   };
   final _errors = <String, String>{};
@@ -419,7 +522,7 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
       if (value != null) {
         values[f.id] = value;
       } else if (text.isEmpty) {
-        values.remove(f.id);
+        if (!_outdated(f)) values.remove(f.id);
       } else {
         _errors[f.id] = 'Bitte eine Zahl eingeben, z. B. 7,5';
       }
@@ -458,6 +561,12 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
     return true;
   }
 
+  /// Passt der Wert nicht zur Art des Felds, weil sie geändert wurde?
+  bool _outdated(DiaryField f) => switch (_values[f.id]) {
+        null => false,
+        final v => fieldValueFor(f, v) == null,
+      };
+
   /// Auswahl per Antippen; noch einmal antippen nimmt sie zurück.
   Widget _chips(DiaryField f, List<(Object, String)> choices) => Wrap(
         spacing: 8,
@@ -494,7 +603,11 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
       );
 
   Widget _input(DiaryField f) => switch (f.type) {
-        FieldType.yesNo => _chips(f, const [(true, 'Ja'), (false, 'Nein')]),
+        FieldType.yesNo => _chips(f, [
+            (true, 'Ja'),
+            (false, 'Nein'),
+            if (_outdated(f)) _before(f),
+          ]),
         FieldType.choice => _chips(f, [
             for (final o in f.options) (o, o),
             // Steht inzwischen nicht mehr zur Auswahl.
@@ -509,13 +622,24 @@ class _DiaryEntryEditorState extends State<DiaryEntryEditor> {
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(counterText: ''),
           ),
-        FieldType.number => TextField(
-            controller: _texts[f.id],
-            keyboardType: const TextInputType.numberWithOptions(
-                decimal: true, signed: true),
-            decoration: InputDecoration(errorText: _errors[f.id]),
+        FieldType.number => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              if (_outdated(f)) _chips(f, [_before(f)]),
+              TextField(
+                controller: _texts[f.id],
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: InputDecoration(errorText: _errors[f.id]),
+              ),
+            ],
           ),
       };
+
+  /// Die nicht mehr passende Antwort. Abwählen entfernt sie.
+  (Object, String) _before(DiaryField f) =>
+      (_values[f.id]!, 'Bisher: ${formatFieldValue(_values[f.id]!)}');
 
   @override
   Widget build(BuildContext context) => EditorFrame(
