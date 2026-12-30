@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+/// Fehlt in den Material-Icons, siehe fonts/README.md.
+const _poop = IconData(0xe000, fontFamily: 'TarnoIcons');
+
 /// Symbole für Listen und Kategorien: gespeicherter Name → Symbol und
 /// Beschriftung. Namen nicht ändern, sie stehen in den Daten.
 const listIcons = <String, (IconData, String)>{
@@ -34,6 +37,7 @@ const listIcons = <String, (IconData, String)>{
   'book': (Icons.menu_book_outlined, 'Bücher'),
   'homework': (Icons.edit_note_outlined, 'Hausaufgaben'),
   'baby': (Icons.child_friendly_outlined, 'Baby'),
+  'poop': (_poop, 'Kacke'),
   'toys': (Icons.toys_outlined, 'Spielzeug'),
   'clothes': (Icons.checkroom_outlined, 'Kleidung'),
   'sport': (Icons.sports_soccer_outlined, 'Sport'),
