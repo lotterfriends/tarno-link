@@ -243,6 +243,7 @@ class Accounts {
     // Ebenso gelten die Level der Familie, nicht die eigenen.
     const settings = [Kind.module, Kind.choreLevels];
     if (!founding &&
+        _sync.code != code &&
         settings.any((k) => _state.data.table(k).isNotEmpty)) {
       await _state.update((d) {
         for (final k in settings) {
