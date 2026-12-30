@@ -791,11 +791,18 @@ void main() {
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();
     final r = state.data.recipe('b')!;
-    expect((r.name, r.steps, r.favorite), ('Fladen', 'Backen.', true));
+    expect((r.name, r.steps, state.data.isFavorite(r)),
+        ('Fladen', 'Backen.', true));
     await tester
         .tap(find.byTooltip('Fladen ist ein Lieblingsrezept, entfernen'));
     await tester.pumpAndSettle();
-    expect(state.data.recipe('b')!.favorite, isFalse);
+    expect(state.data.isFavorite(r), isFalse);
+
+    // Mit dem Rezept verschwindet das Herz, und es kommt nicht zurück.
+    await state.update((d) => d.setFavorite('b', true));
+    await state.delete(r);
+    await state.update((d) => d.setFavorite('b', true));
+    expect(state.data.table(Kind.favorite), isEmpty);
   });
 
   testWidgets('Gericht ohne Tag anlegen und einem Tag zuordnen',

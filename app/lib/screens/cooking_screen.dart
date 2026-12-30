@@ -285,7 +285,7 @@ class _CookingScreenState extends State<CookingScreen> {
     }
     final found = [
       for (final r in searchRecipes(recipes, _search.text))
-        if (!_favorites || r.favorite) r,
+        if (!_favorites || data.isFavorite(r)) r,
     ];
     return [
       SearchField(
@@ -308,7 +308,7 @@ class _CookingScreenState extends State<CookingScreen> {
         ),
       ),
       if (found.isEmpty)
-        _favorites && !recipes.any((r) => r.favorite)
+        _favorites && !recipes.any(data.isFavorite)
             ? const EmptyHint(
                 icon: Icons.favorite_border,
                 text: 'Noch keine Lieblingsrezepte. Tippe bei einem Rezept '

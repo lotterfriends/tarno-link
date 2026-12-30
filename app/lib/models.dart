@@ -20,7 +20,8 @@ enum Kind {
   diary('d'),
   diaryEntry('t'),
   share('s'),
-  image('b');
+  image('b'),
+  favorite('f');
 
   const Kind(this.prefix);
   final String prefix;
@@ -43,6 +44,7 @@ enum Kind {
         diaryEntry => DiaryEntry.fromJson(j),
         share => ListShare.fromJson(j),
         image => ItemImagePart.fromJson(j),
+        favorite => Favorite.fromJson(j),
       };
 }
 
@@ -706,7 +708,6 @@ class Recipe extends Entity {
     this.steps = '',
     this.source,
     this.photo,
-    this.favorite = false,
   });
 
   static const defaultServings = 4;
@@ -733,22 +734,6 @@ class Recipe extends Entity {
   /// JPEG, base64-kodiert (siehe photo.dart).
   final String? photo;
 
-  /// Lieblingsrezept der Familie.
-  final bool favorite;
-
-  Recipe withFavorite(bool favorite) => Recipe(
-        id: id,
-        sort: sort,
-        name: name,
-        servings: servings,
-        minutes: minutes,
-        ingredients: ingredients,
-        steps: steps,
-        source: source,
-        photo: photo,
-        favorite: favorite,
-      );
-
   @override
   Kind get kind => Kind.recipe;
 
@@ -763,7 +748,6 @@ class Recipe extends Entity {
         if (steps.isNotEmpty) 'steps': steps,
         if (source != null) 'source': source,
         if (photo != null) 'photo': photo,
-        if (favorite) 'favorite': true,
       };
 
   factory Recipe.fromJson(Map<String, dynamic> j) => Recipe(
@@ -779,8 +763,25 @@ class Recipe extends Entity {
         steps: j['steps'] as String? ?? '',
         source: j['source'] as String?,
         photo: j['photo'] as String?,
-        favorite: j['favorite'] == true,
       );
+}
+
+/// Macht das Rezept mit derselben [id] zum Lieblingsrezept der Familie.
+///
+/// Ein eigener Datensatz, weil beim Abgleich je Datensatz der neueste gewinnt:
+/// Ein Herz soll nicht überschreiben, was jemand anderes gerade am Rezept
+/// geändert hat.
+class Favorite extends Entity {
+  const Favorite({required super.id, required super.sort});
+
+  @override
+  Kind get kind => Kind.favorite;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort};
+
+  factory Favorite.fromJson(Map<String, dynamic> j) =>
+      Favorite(id: j['id'] as String, sort: _sortOf(j));
 }
 
 enum MealTime {
@@ -1325,6 +1326,16 @@ class AppData {
   List<Recipe> get recipes => _sorted<Recipe>(Kind.recipe)
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
+  bool isFavorite(Recipe r) => table(Kind.favorite).containsKey(r.id);
+
+  void setFavorite(String recipeId, bool on) {
+    if (!on) {
+      table(Kind.favorite).remove(recipeId);
+    } else if (recipe(recipeId) != null) {
+      put(Favorite(id: recipeId, sort: newSort()));
+    }
+  }
+
   /// Mahlzeiten eines Tages, in der Reihenfolge des Tages.
   List<Meal> mealsOn(DateTime day) {
     final meals = _sorted<Meal>(Kind.meal).where((m) => m.day == day);
@@ -1748,6 +1759,8 @@ class AppData {
         table(Kind.share).remove(e.id);
         table(Kind.image)
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
+      case Recipe():
+        table(Kind.favorite).remove(e.id);
       case Diary():
         table(Kind.diaryEntry)
             .removeWhere((_, t) => (t as DiaryEntry).diaryId == e.id);
@@ -1763,12 +1776,12 @@ class AppData {
             CalendarEvent() ||
             Note() ||
             Member() ||
-            Recipe() ||
             Meal() ||
             PastItem() ||
             DiaryEntry() ||
             ListShare() ||
-            ItemImagePart():
+            ItemImagePart() ||
+            Favorite():
         break;
     }
     table(e.kind).remove(e.id);
