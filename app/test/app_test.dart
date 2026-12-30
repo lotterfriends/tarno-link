@@ -971,6 +971,37 @@ void main() {
     expect(state.data.mealsWithoutDay.single.stocked, isTrue);
   });
 
+  testWidgets('Von einer Person zu allen ihren Terminen, auch vergangenen',
+      (tester) async {
+    init();
+    CalendarEvent event(String title, int days) => CalendarEvent(
+        id: title,
+        sort: 1,
+        title: title,
+        start: addDays(today(), days),
+        end: addDays(today(), days),
+        allDay: true,
+        childIds: const ['k']);
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(event('Einschulung', 200))
+      ..put(event('Impfung', -400)));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einschulung'), findsNothing);
+    await tester.tap(find.text('Alle Termine anzeigen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Einschulung'), findsOneWidget);
+    expect(find.text('Impfung'), findsNothing);
+    await tester.tap(find.text('Vergangene (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Impfung'), findsOneWidget);
+    expect(find.text('Einschulung'), findsNothing);
+  });
+
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
       (tester) async {
     init();

@@ -19,6 +19,7 @@ import 'event_editor.dart';
 import 'list_editors.dart';
 import 'members_screen.dart';
 import 'person_editors.dart';
+import 'person_events_screen.dart';
 import 'search_screen.dart';
 
 /// So weit schaut die Seite einer Person voraus.
@@ -241,6 +242,18 @@ class PersonScreen extends StatelessWidget {
                   entry: e,
                   day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
                   showDay: true),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                icon: const Icon(Icons.event_note_outlined),
+                label: const Text('Alle Termine anzeigen'),
+                onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                        builder: (_) =>
+                            PersonEventsScreen(personId: personId))),
+              ),
+            ),
             SectionTitle('Listen',
                 trailing: _add(context, 'Liste anlegen', ListEditor(personId: personId))),
             ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),

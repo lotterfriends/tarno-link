@@ -167,6 +167,32 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
     ].where((e) => filter.matches(e, data)).toList()
       ..sort(compareEntries);
 
+/// Alles ohne zeitliche Grenze, jeden Termin einmal: Wiederholte stehen mit dem
+/// nächsten Vorkommen da, abgelaufene mit dem letzten. Überfälliges ist noch zu
+/// tun und zählt deshalb zu den kommenden. Vergangenes beginnt mit dem Neuesten.
+({List<CalendarEntry> upcoming, List<CalendarEntry> past}) allEntries(
+    AppData data, DateTime today,
+    [CalendarFilter filter = const CalendarFilter.all()]) {
+  final upcoming = <CalendarEntry>[];
+  final past = <CalendarEntry>[];
+  for (final e in [
+    for (final e in data.events) nearestOccurrence(e, today),
+    for (final i in data.items)
+      // Ohne Enddatum pausiert: Es steht kein nächster Termin fest.
+      if (i.due != null && (i.pause == null || i.pause!.until != null))
+        if (data.list(i.listId) case final list? when !list.memo)
+          CalendarEntry.item(i, list),
+  ]) {
+    if (!filter.matches(e, data)) continue;
+    final open = e.item?.overdueOn(today) ?? false;
+    (e.lastDay.isBefore(today) && !open ? past : upcoming).add(e);
+  }
+  return (
+    upcoming: upcoming..sort(compareEntries),
+    past: past..sort((a, b) => compareEntries(b, a)),
+  );
+}
+
 int compareEntries(CalendarEntry a, CalendarEntry b) {
   var c = a.firstDay.compareTo(b.firstDay);
   if (c == 0 && a.allDay != b.allDay) c = a.allDay ? -1 : 1;
