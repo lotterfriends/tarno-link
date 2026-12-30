@@ -18,6 +18,7 @@ import 'diary_editors.dart';
 import 'event_editor.dart';
 import 'list_editors.dart';
 import 'members_screen.dart';
+import 'note_screen.dart';
 import 'person_editors.dart';
 import 'person_events_screen.dart';
 import 'search_screen.dart';
