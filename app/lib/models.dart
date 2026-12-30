@@ -775,7 +775,7 @@ class Meal extends Entity {
     this.stocked = false,
   });
 
-  /// `null` = noch ohne Tag: Die Zutaten sind da, gekocht wird irgendwann.
+  /// `null` = noch ohne Tag.
   final DateTime? day;
 
   /// Bei einem Rezept dessen Name beim Planen. Er bleibt stehen, wenn das
@@ -1303,7 +1303,7 @@ class AppData {
     ];
   }
 
-  /// Gerichte, für die alles da ist, die aber noch keinen Tag haben.
+  /// Gerichte, die noch keinen Tag haben.
   List<Meal> get mealsWithoutDay =>
       _sorted<Meal>(Kind.meal).where((m) => m.day == null).toList();
 
