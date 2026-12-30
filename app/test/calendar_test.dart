@@ -84,6 +84,29 @@ void main() {
     expect(formatDay(all.past[1].start), '2020-02-03');
   });
 
+  test('Alle Termine: Abgehaktes ist vergangen, Wiederholtes steht einmal da',
+      () {
+    ListItem item(String id, String due, {int? doneAt}) => ListItem(
+        id: id,
+        sort: 0,
+        listId: 'l',
+        text: id,
+        due: parseWall(due),
+        done: doneAt != null,
+        doneAt: doneAt);
+    final d = AppData()
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule'))
+      ..put(item('täglich', '2027-01-13', doneAt: 1))
+      ..put(item('täglich~1', '2027-01-14', doneAt: 2))
+      ..put(item('täglich~2', '2027-01-15'))
+      ..put(item('beendet', '2027-01-01', doneAt: 1))
+      ..put(item('beendet~1', '2027-01-02', doneAt: 2))
+      ..put(item('vorab', '2027-01-22', doneAt: 3));
+    final all = allEntries(d, parseWall('2027-01-15'));
+    expect(all.upcoming.map((e) => e.title), ['täglich~2']);
+    expect(all.past.map((e) => e.title), ['vorab', 'beendet~1']);
+  });
+
   test('Monatlich am 31. gilt in kurzen Monaten der letzte Tag', () {
     final e = event('2027-01-31', '2027-01-31', repeat: Repeat.monthly);
     expect(days(e, '2027-02-01', '2027-04-30'),
