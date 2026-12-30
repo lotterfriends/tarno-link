@@ -36,9 +36,12 @@ const _defaultStores = [
 
 /// Eine Liste mit ihren Einträgen.
 class ListScreen extends StatefulWidget {
-  const ListScreen({super.key, required this.listId});
+  const ListScreen({super.key, required this.listId, this.showDone = false});
 
   final String listId;
+
+  /// Erledigtes gleich aufgeklappt, etwa um einen solchen Eintrag zu zeigen.
+  final bool showDone;
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -60,6 +63,9 @@ class _ListScreenState extends State<ListScreen> {
 
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
+
+  /// Erledigtes aufgeklappt.
+  late bool _showDone = widget.showDone;
 
   final _search = TextEditingController();
   bool _searching = false;
@@ -295,7 +301,7 @@ class _ListScreenState extends State<ListScreen> {
                 : DoneCheckbox(
                     label: '${item.text} erledigt',
                     value: item.done,
-                    onChanged: (v) => state.setDone(item, v),
+                    onChanged: (v) => setItemDone(context, item, v),
                   ),
         title: ItemTitle(shown),
         subtitle: details == null && !showImages
@@ -706,19 +712,22 @@ class _ListScreenState extends State<ListScreen> {
                           for (final i in paused) _tile(context, i, list),
                         ],
                         if (done.isNotEmpty) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: SectionTitle(
-                              'Erledigt',
-                              // Beim Suchen stehen hier nicht alle.
-                              trailing: _searching
-                                  ? null
-                                  : TextButton(
-                                      onPressed: () => _remove(done),
-                                      child: const Text('Alle löschen')),
-                            ),
+                          DoneTitle(
+                            count: done.length,
+                            expanded: _showDone,
+                            // Beim Suchen stehen alle Treffer da.
+                            onToggle: _searching
+                                ? null
+                                : () =>
+                                    setState(() => _showDone = !_showDone),
+                            trailing: _searching || !_showDone
+                                ? null
+                                : TextButton(
+                                    onPressed: () => _remove(done),
+                                    child: const Text('Alle löschen')),
                           ),
-                          for (final i in done) _tile(context, i, list),
+                          if (_searching || _showDone)
+                            for (final i in done) _tile(context, i, list),
                         ],
                       ],
                     ),

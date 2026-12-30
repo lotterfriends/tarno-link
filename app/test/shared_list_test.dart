@@ -206,6 +206,7 @@ void main() {
     expect(find.text('Grillfest'), findsOneWidget);
     expect(find.text('Würstchen'), findsOneWidget);
     expect(find.text('Erledigt'), findsOneWidget);
+    expect(find.text('Kohle'), findsNothing);
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byType(TextField), findsNothing);
 
@@ -277,7 +278,10 @@ void main() {
     await tester.pumpWidget(AppFrame(home: SharedListScreen(client)));
     await settle();
     expect(find.text('Nur Ansicht'), findsNothing);
+    await tester.tap(find.text('Erledigt'));
+    await settle();
     // „Kohle“ hat die Familie abgehakt.
+    expect(find.text('Kohle'), findsOneWidget);
     expect(find.byType(Checkbox), findsOneWidget);
 
     await tester.tap(find.byType(Checkbox));

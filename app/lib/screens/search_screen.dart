@@ -164,23 +164,6 @@ class _SearchScreenState extends State<SearchScreen> {
         onTap: () => _open(context, PersonScreen(personId: p.id)),
       ));
 
-  /// Bei Wiederholtem tritt der nächste Eintrag an die Stelle des erledigten und
-  /// sieht fast gleich aus, deshalb mit Hinweis.
-  Future<void> _setDone(ListItem item, bool done) async {
-    final state = context.read<AppState>();
-    final messenger = ScaffoldMessenger.of(context);
-    await state.setDone(item, done);
-    if (!done || item.repeat == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('„${item.text}“ erledigt, der nächste Termin steht an'),
-        persist: false,
-        action: SnackBarAction(
-            label: 'Rückgängig', onPressed: () => state.setDone(item, false)),
-      ));
-  }
-
   /// Wie in der Liste, dazu ihr Name und ein Knopf, der sie öffnet.
   Widget _item(ListItem item, SearchQuery query, AppData data) {
     final list = data.list(item.listId)!;
@@ -204,7 +187,7 @@ class _SearchScreenState extends State<SearchScreen> {
               : DoneCheckbox(
                   label: '${item.text} erledigt',
                   value: item.done,
-                  onChanged: (v) => _setDone(item, v),
+                  onChanged: (v) => setItemDone(context, item, v),
                 ),
       title: ItemTitle(shown),
       subtitle: Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -214,7 +197,8 @@ class _SearchScreenState extends State<SearchScreen> {
         IconButton(
           tooltip: 'Liste „${list.name}“ öffnen',
           icon: ListIcon(list.icon),
-          onPressed: () => _open(context, ListScreen(listId: list.id)),
+          onPressed: () => _open(
+              context, ListScreen(listId: list.id, showDone: item.done)),
         ),
       ]),
       onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
