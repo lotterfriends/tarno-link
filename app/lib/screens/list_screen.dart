@@ -4,12 +4,14 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
+import '../item_images.dart';
 import '../item_repeat.dart';
 import '../models.dart';
 import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/item_images.dart';
 import '../widgets/repeat_picker.dart';
 import 'list_editors.dart';
 
@@ -41,9 +43,11 @@ class _ListScreenState extends State<ListScreen> {
   final _focus = FocusNode();
   String? _store;
 
-  /// Termin und Wiederholung für den nächsten neuen Eintrag.
+  /// Termin, Wiederholung und Bilder für den nächsten neuen Eintrag.
   DateTime? _due;
   ItemRepeat? _repeat;
+  final _images = PickedImages();
+  bool _loadingImages = false;
 
   /// Eingabe geöffnet; auf breiten Bildschirmen steht sie immer da.
   bool _adding = false;
@@ -77,15 +81,35 @@ class _ListScreenState extends State<ListScreen> {
       due: _due,
       repeat: _repeat,
     );
-    setState(() => _due = _repeat = null);
+    final images = _images.jpegs.map(NewItemImage.new).toList();
+    setState(() {
+      _due = _repeat = null;
+      _images.clear();
+    });
     final key = PastItem.keyOf(text);
-    await context.read<AppState>().update((d) {
+    await context.read<AppState>().update(images: {
+      for (final i in images) ...i.contents,
+    }, (d) {
       // Doppelt getippt, bevor der Vorschlag verschwunden ist.
       if (suggestion != null &&
           d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
         return;
       }
       d.put(item);
+      for (final i in images) {
+        i.addTo(d, item);
+      }
+    });
+  }
+
+  Future<void> _pickImages() async {
+    if (_loadingImages) return;
+    setState(() => _loadingImages = true);
+    final jpegs = await pickItemImages(context);
+    if (!mounted) return;
+    setState(() {
+      _loadingImages = false;
+      _images.add(jpegs);
     });
   }
 
@@ -140,7 +164,11 @@ class _ListScreenState extends State<ListScreen> {
     if (items.isEmpty) return;
     final state = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
-    await state.update((d) => items.forEach(d.delete));
+    late Map<ListItem, List<ItemImagePart>> images;
+    await state.update((d) {
+      images = {for (final i in items) i: d.imagePartsOf(i)};
+      items.forEach(d.delete);
+    });
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -149,7 +177,8 @@ class _ListScreenState extends State<ListScreen> {
             : '${items.length} Einträge gelöscht'),
         action: SnackBarAction(
           label: 'Rückgängig',
-          onPressed: () => state.update((d) => items.forEach(d.restore)),
+          onPressed: () => state.update(
+              (d) => images.forEach((item, parts) => d.restore(item, parts))),
         ),
       ));
   }
@@ -187,6 +216,7 @@ class _ListScreenState extends State<ListScreen> {
     final scheme = Theme.of(context).colorScheme;
     final expired = item.expiredOn(today());
     final paused = item.pausedOn(today());
+    final images = state.data.imagesOf(item);
     final overdue = !paused &&
         !item.done &&
         item.due != null && dayOf(item.due!).isBefore(today());
@@ -266,10 +296,19 @@ class _ListScreenState extends State<ListScreen> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-        trailing: item.price == null
+        trailing: item.price == null && images.isEmpty
             ? null
-            : Text(formatPrice(item.price!),
-                style: Theme.of(context).textTheme.titleMedium),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 12,
+                children: [
+                  if (item.price case final price?)
+                    Text(formatPrice(price),
+                        style: Theme.of(context).textTheme.titleMedium),
+                  if (images.isNotEmpty)
+                    ItemImagesButton(images, title: item.text),
+                ],
+              ),
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
       ),
     );
@@ -409,6 +448,22 @@ class _ListScreenState extends State<ListScreen> {
                           ? null
                           : () => setState(() => _repeat = null),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  InputChip(
+                    avatar: const Icon(Icons.add_photo_alternate_outlined),
+                    label: Text(_loadingImages
+                        ? 'Lädt …'
+                        : switch (_images.length) {
+                            0 => 'Bild',
+                            1 => '1 Bild',
+                            final n => '$n Bilder',
+                          }),
+                    onPressed: _pickImages,
+                    deleteButtonTooltipMessage: 'Bilder entfernen',
+                    onDeleted: _images.isEmpty
+                        ? null
+                        : () => setState(_images.clear),
                   ),
                 ],
               ),

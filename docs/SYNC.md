@@ -28,7 +28,7 @@ Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgegli
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i`, `p`, `d` und `t`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t` und `b`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
 
 ## Schlüssel
 
@@ -70,6 +70,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
 | `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten); `former?`: frühere IDs, siehe unten |
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
+| `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 

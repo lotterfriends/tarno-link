@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../image_store.dart';
 import '../models.dart';
 import 'hosting_server.dart';
 import 'network_events.dart';
@@ -23,6 +24,9 @@ abstract class SyncStore {
   Future<void> saveAll(AppData data);
   Future<String?> loadSyncState();
   Future<void> saveSyncState(String? json);
+
+  /// Inhalte der Bilder.
+  ImageStore get images;
 }
 
 /// Ergebnis der regelmäßigen Verbindungsprüfung (siehe
@@ -1005,6 +1009,7 @@ class SyncService extends ChangeNotifier {
     final crypto = _crypto!;
     // Erst entschlüsseln (async), dann alles in einem Schritt anwenden.
     final decoded = <(int, String, int, Object?, bool)>[];
+    final images = <String, String>{};
     for (final r in wire) {
       try {
         final plain = await crypto.decrypt(r.data, r.key);
@@ -1012,7 +1017,13 @@ class SyncService extends ChangeNotifier {
         final name = j['k'] as String;
         final key = await crypto.recordKey(name);
         if (!listEquals(key, r.key)) throw const FormatException('Schlüssel');
-        decoded.add((r.seq, name, (j['m'] as num).toInt(), j['v'], !j.containsKey('v')));
+        final deleted = !j.containsKey('v');
+        if (!deleted) {
+          if (takeImage(name, j['v']) case (:final file, :final data)) {
+            images[file] = data;
+          }
+        }
+        decoded.add((r.seq, name, (j['m'] as num).toInt(), j['v'], deleted));
       } catch (e) {
         debugPrint('Sync: Datensatz ${r.seq} übersprungen: $e');
         decoded.add((r.seq, '', 0, null, true));
@@ -1024,6 +1035,15 @@ class SyncService extends ChangeNotifier {
       // Ein anderer Tab kann inzwischen einen anderen Code eingerichtet haben.
       if (st == null || st.code != code) return false;
       st.diffLocal(recordsOf(data));
+      if (images.isNotEmpty) {
+        try {
+          await _store.images.write(images);
+        } catch (e) {
+          // Alles andere soll trotzdem ankommen. Fehlende Bilder holt der
+          // nächste Start nach, siehe Repository.tidyImages.
+          debugPrint('Sync: Bilder nicht gespeichert: $e');
+        }
+      }
       var changed = false;
       for (final (seq, name, modified, value, deleted) in decoded) {
         if (name.isNotEmpty) {
@@ -1108,7 +1128,14 @@ class SyncService extends ChangeNotifier {
     var bytes = 0;
     for (final name in st.toPush) {
       if (wire.length >= _maxPerPush || bytes >= _maxPushBytes) break;
-      final plain = utf8.encode(st.payload(name));
+      final file = st.imageFile(name);
+      final image = file == null ? null : await _store.images.read(file);
+      if (file != null && image == null) {
+        // Ohne Inhalt wäre das Bild auch für alle anderen verloren.
+        debugPrint('Sync: Inhalt von $name fehlt');
+        continue;
+      }
+      final plain = utf8.encode(st.payload(name, image: image));
       // Der Server lehnt zu große Datensätze ab – und damit den ganzen PUSH.
       // Ein einzelner (z. B. eine sehr lange Notiz) würde so jede weitere
       // Übertragung blockieren; er bleibt ausstehend, bis er kleiner ist.

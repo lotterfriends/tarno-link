@@ -15,6 +15,7 @@ import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:tarno_link/accounts.dart';
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/format.dart';
+import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/permissions.dart';
@@ -24,8 +25,12 @@ import 'package:tarno_link/sync/sync_crypto.dart';
 import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/sync/sync_service.dart';
 
+import 'memory_images.dart';
+
 /// Speicher eines Geräts.
 class FakeStorage implements SyncStore {
+  @override
+  final images = MemoryImages();
   Map<String, String> records = {};
   String? state;
   Future<void> _lock = Future.value();
@@ -91,16 +96,27 @@ class FakePhone {
 
   /// Jedes Gerät hat seinen eigenen Speicher.
   final prefs = InMemorySharedPreferencesAsync.empty();
-  late final repo = _repository(prefs);
-  late final state = AppState(repo, AppData(),
+  final images = MemoryImages();
+  late final repo = _repository(prefs, images);
+  late final state = _app(AppData());
+
+  AppState _app(AppData data) => AppState(repo, data,
       notify: true,
       notifier: FakeNotifier(shown),
       networkChanges: () => const Stream.empty());
 
-  static Repository _repository(SharedPreferencesAsyncPlatform prefs) {
+  /// Nach [stop]: die App mit demselben Speicher.
+  AppState restart() {
+    final state = _app(AppData());
+    addTearDown(state.dispose);
+    return state;
+  }
+
+  static Repository _repository(
+      SharedPreferencesAsyncPlatform prefs, MemoryImages images) {
     SharedPreferencesAsyncPlatform.instance = prefs;
     // Merkt sich den Speicher, der beim Anlegen gilt.
-    return Repository();
+    return Repository(images: images);
   }
 
   /// Alles, was im Speicher des Geräts steht.
@@ -181,6 +197,70 @@ void main() {
     await a.edit((d) => d.delete(d.list('l')!));
     await waitFor(() => b.storage.records.keys.join() == 'k:k', 'gelöscht');
 
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Bilder an Einträgen: abgleichen, umziehen, nachholen, aufräumen',
+      () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'bild$suffix',
+        password: 'langes passwort',
+        name: 'Anna');
+    await a.state.put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'));
+    final jpeg = base64Encode(List.generate(120000, (i) => i * i & 255));
+    final image = NewItemImage(jpeg);
+    await a.state.update(images: image.contents, (d) {
+      d.put(item('milch'));
+      image.addTo(d, item('milch'));
+    });
+    // Im Speicher mit der engen Grenze des Browsers steht kein Inhalt.
+    expect((await a.stored()).length, lessThan(20000));
+
+    final link = parseInvite(await a.state.accounts.invite(Role.child))!;
+    final b = await FakePhone.start();
+    await b.state.accounts.register(
+        server: server,
+        user: 'kind$suffix',
+        password: 'langes passwort',
+        name: 'Mia',
+        invite: link.code);
+    List<ItemImage> onB() => [
+          for (final i in b.state.data.items) ...b.state.data.imagesOf(i),
+        ];
+    await waitFor(() => onB().isNotEmpty, 'Bild bei B');
+    expect(await b.state.loadImage(onB().single), base64Decode(jpeg));
+
+    // Verloren gegangene Inhalte kommen beim nächsten Start wieder.
+    b.stop();
+    b.images.contents.clear();
+    final b2 = b.restart();
+    await b2.startSync();
+    await waitFor(() => b.images.contents.length == image.contents.length,
+        'Inhalte nachgeholt');
+
+    // Nur für Eltern: Das Kind bekommt weder Eintrag noch Bild.
+    await waitFor(() => a.state.parents.sync.status == SyncStatus.online,
+        'Bereich der Eltern');
+    await a.state.update((d) => d.setAudience(d.list('l')!, Audience.parents));
+    await waitFor(() => b2.data.imageParts.isEmpty, 'Bild bei B weg');
+    final kept = a.state.data.imagesOf(a.state.data.items.single).single;
+    expect(await a.state.loadImage(kept), base64Decode(jpeg));
+    await waitFor(() => b2.data.items.isEmpty, 'Eintrag bei B weg');
+    await b.repo.tidyImages();
+    expect(b.images.contents, isEmpty);
+    await a.repo.tidyImages();
+    expect(a.images.contents, hasLength(image.contents.length));
+    // Auch im neuen Bereich ist alles beim Server angekommen.
+    for (var i = 0; await a.state.hasPending(); i++) {
+      if (i > 100) fail('Bilder nicht hochgeladen');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+
+    await a.state.clear();
+    expect(a.images.contents, isEmpty);
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
   test('Viele Bilder auf einmal passen nicht in eine Nachricht', () async {

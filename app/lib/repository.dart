@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'image_store.dart';
 import 'models.dart';
 import 'sync/cross_tab_lock.dart';
 import 'sync/sync_service.dart';
@@ -14,6 +15,13 @@ import 'sync/sync_service.dart';
 /// Familie bekommt es so nie zu sehen, auch nicht in einem Tab, in dem noch eine
 /// ältere Version der Webapp läuft.
 class Repository {
+  Repository({ImageStore? images}) : images = images ?? openImageStore();
+
+  /// Bilder der Listeneinträge, getrennt von den übrigen Daten: Der
+  /// `localStorage` fasst nur etwa 5 MB, und alles darin wird bei jeder
+  /// Änderung ganz gelesen.
+  final ImageStore images;
+
   final _prefs = SharedPreferencesAsync();
 
   /// Je Bereich ein eigener Speicher für dessen Abgleich.
@@ -67,6 +75,27 @@ class Repository {
     }
   }
 
+  /// Löscht Bilder, die zu keinem Eintrag mehr gehören, und lässt fehlende
+  /// beim nächsten Verbinden erneut vom Server holen. Nicht gleich nach dem
+  /// Löschen eines Eintrags aufrufen, das lässt sich noch zurücknehmen.
+  Future<void> tidyImages() => exclusive(() async {
+        final stored = await images.files();
+        final used = <String>{};
+        for (final part in parts.values) {
+          final files = {
+            for (final p in (await part.load()).imageParts) p.file,
+          };
+          used.addAll(files);
+          if (stored.containsAll(files)) continue;
+          final raw = await part.loadSyncState();
+          if (raw == null) continue;
+          final state = jsonDecode(raw) as Map<String, dynamic>;
+          await part.saveSyncState(jsonEncode({...state, 'seq': 0}));
+        }
+        final unused = stored.difference(used);
+        if (unused.isNotEmpty) await images.delete(unused);
+      });
+
   Future<String?> loadPersonalOwner() => _prefs.getString(_kPersonalOwner);
 
   Future<void> savePersonalOwner(String? id) => id == null
@@ -105,6 +134,9 @@ class _Part implements SyncStore {
 
   Iterable<Kind> get _kinds =>
       _family ? Kind.values : Audience.privateKinds;
+
+  @override
+  ImageStore get images => _repo.images;
 
   @override
   Future<T> exclusive<T>(Future<T> Function() action) =>

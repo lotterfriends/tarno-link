@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -104,6 +106,7 @@ class AppState extends ChangeNotifier {
       };
 
   Future<void> startSync() async {
+    await _tidyImages();
     await sync.start();
     if (sync.account case final account?) {
       await claimPersonal(account.id);
@@ -170,6 +173,27 @@ class AppState extends ChangeNotifier {
               await _repo.loadPersonalOwner() != accountId)) ||
       (!keepsParents && await _areaPending(parents));
 
+  Future<void> _tidyImages() async {
+    try {
+      await _repo.tidyImages();
+    } catch (e) {
+      debugPrint('Bilder nicht aufgeräumt: $e');
+    }
+  }
+
+  /// JPEG zu [image]; `null`, wenn es auf diesem Gerät fehlt.
+  Future<Uint8List?> loadImage(ItemImage image) async {
+    try {
+      final parts = await Future.wait(
+          [for (final p in image.parts) _repo.images.read(p.file)]);
+      if (parts.contains(null)) return null;
+      return base64Decode(parts.join());
+    } catch (e) {
+      debugPrint('Bild nicht geladen: $e');
+      return null;
+    }
+  }
+
   Future<void> clearParents() => _clearArea(parents);
 
   /// Entfernt alles aus [area] von diesem Gerät, nicht vom Server.
@@ -178,6 +202,7 @@ class AppState extends ChangeNotifier {
     await area.sync.disable();
     await _repo
         .exclusive(() => _repo.parts[area.audience]!.saveAll(AppData()));
+    await _tidyImages();
     if (area == personal) await _repo.savePersonalOwner(null);
     if (!_disposed) _replace(data.withPart(area.audience, AppData()));
   }
@@ -407,8 +432,13 @@ class AppState extends ChangeNotifier {
 
   /// Ändert die Daten: immer auf dem gespeicherten Stand, damit keine
   /// Änderung aus dem Sync oder einem anderen Tab verloren geht.
-  Future<void> update(void Function(AppData data) change) async {
+  ///
+  /// [images] sind Inhalte neuer Bilder nach Datei, siehe [ItemImagePart].
+  Future<void> update(void Function(AppData data) change,
+      {Map<String, String> images = const {}}) async {
     final next = await _repo.exclusive(() async {
+      // Zuerst: Ein Eintrag soll nie auf ein Bild verweisen, das fehlt.
+      if (images.isNotEmpty) await _repo.images.write(images);
       final d = await _repo.load();
       change(d);
       await _repo.saveAll(d);
@@ -436,6 +466,7 @@ class AppState extends ChangeNotifier {
       await _clearArea(area);
     }
     await _repo.exclusive(() => _repo.saveAll(AppData()));
+    await _tidyImages();
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
     _replace(AppData());

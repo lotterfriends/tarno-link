@@ -52,6 +52,21 @@ void applyRecord(AppData data, String name, Object? value,
   data.put(e);
 }
 
+/// Datensätze von Bildern tragen auf dem Server zusätzlich den Inhalt. Hier
+/// steht er nicht in den Daten, sondern im Bildspeicher.
+const _imageData = 'data';
+
+/// Nimmt den Inhalt eines Bildes aus dem empfangenen Datensatz [name] heraus.
+/// Liefert `null`, wenn es kein Bild ist, sonst Datei und Inhalt.
+({String file, String data})? takeImage(String name, Object? value) {
+  if (_split(name)?.$1 != Kind.image) return null;
+  final j = value as Map<String, dynamic>;
+  return (
+    file: ItemImagePart.fromJson(j).file,
+    data: j.remove(_imageData) as String
+  );
+}
+
 /// Stand eines Datensatzes, wie er zuletzt synchronisiert wurde.
 class SyncEntry {
   SyncEntry(this.content, this.modified, {this.pending = false});
@@ -150,7 +165,7 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 11;
+  static const schema = 12;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
@@ -274,11 +289,25 @@ class SyncState {
     }
   }
 
-  /// Inhalt für den Server (wird anschließend verschlüsselt).
-  String payload(String name) {
+  /// Datei des Bildes, dessen Inhalt [payload] für [name] braucht.
+  String? imageFile(String name) {
+    final content = records[name]!.content;
+    if (content == null || _split(name)?.$1 != Kind.image) return null;
+    return (jsonDecode(content) as Map<String, dynamic>)['file'] as String;
+  }
+
+  /// Inhalt für den Server (wird anschließend verschlüsselt), bei einem Bild
+  /// mit dessen Inhalt [image].
+  String payload(String name, {String? image}) {
     final e = records[name]!;
     final head = '{"k":${jsonEncode(name)},"m":${e.modified}';
-    return e.content == null ? '$head}' : '$head,"v":${e.content}}';
+    var content = e.content;
+    if (content == null) return '$head}';
+    if (image != null) {
+      content = '${content.substring(0, content.length - 1)}'
+          ',"$_imageData":${jsonEncode(image)}}';
+    }
+    return '$head,"v":$content}';
   }
 
   Map<String, dynamic> toJson() => {

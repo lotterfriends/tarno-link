@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +10,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/icons.dart';
+import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/models.dart';
@@ -16,6 +20,9 @@ import 'package:tarno_link/screens/list_editors.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/common.dart';
 import 'package:tarno_link/widgets/entry_tile.dart';
+import 'package:tarno_link/widgets/item_images.dart';
+
+import 'memory_images.dart';
 
 void main() {
   late AppState state;
@@ -352,6 +359,61 @@ void main() {
     // Die Liste bleibt offen, obwohl sie umgezogen ist.
     expect(find.text('Halskette'), findsOneWidget);
     expect(find.byIcon(Icons.lock_outline), findsNothing);
+  });
+
+  testWidgets('Bilder am Eintrag: Vorschau, groß ansehen, entfernen',
+      (tester) async {
+    init();
+    final images = MemoryImages();
+    final item =
+        const ListItem(id: 'i', sort: 1, listId: 'l', text: 'Milch');
+    state = AppState(Repository(images: images), AppData(), localOnly: true);
+    await state.update((d) {
+      d
+        ..put(const PlannerList(id: 'l', sort: 1, name: 'Supermarkt'))
+        ..put(item);
+      for (final color in [10, 200]) {
+        final jpeg = img.encodeJpg(img.Image(width: 40, height: 30)
+          ..clear(img.ColorRgb8(color, 0, 0)));
+        final image = NewItemImage(base64Encode(jpeg))..addTo(d, item);
+        images.contents.addAll(image.contents);
+      }
+    });
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Supermarkt'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Badge), matching: find.text('2')),
+        findsOneWidget);
+
+    await tester.tap(find.byType(ItemImagesButton));
+    await tester.pumpAndSettle();
+    expect(find.text('1 von 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Nächstes Bild'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 von 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Schließen'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Milch'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byTooltip('Bild hinzufügen'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byTooltip('Bild entfernen').first);
+    await tester.pumpAndSettle();
+    expect(state.data.imagesOf(item), hasLength(2));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.imagesOf(item), hasLength(1));
+
+    // Löschen und zurücknehmen bringt auch das Bild wieder.
+    await tester.drag(find.text('Milch'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(state.data.imageParts, isEmpty);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(state.data.imagesOf(item), hasLength(1));
   });
 
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
