@@ -433,7 +433,7 @@ class AppState extends ChangeNotifier {
           newlyChecked(data, next, me: account.id, since: account.since);
       _showChecked(next, checked);
     }
-    _replace(next);
+    shares.remoteChange(() => _replace(next));
     if (next.hasLateEntries) unawaited(update((d) => d.adoptLateEntries()));
   }
 
@@ -446,11 +446,18 @@ class AppState extends ChangeNotifier {
   /// Überträgt, was Besucher freigegebener Listen abgehakt haben. Die anderen
   /// Geräte erfahren es wie jede Änderung über den Abgleich.
   Future<void> applyGuestChecks(
-      List<({String listId, GuestCheck check, DateTime at})> checks) async {
+      List<({String listId, GuestCheck? check, DateTime at})> checks) async {
     final changed = <String>{};
     await update((d) {
       for (final (:listId, :check, :at) in checks) {
-        if (d.applyGuestCheck(listId, check, at)) changed.add(check.itemId);
+        final share = d.share(listId);
+        final ms = at.millisecondsSinceEpoch;
+        // Zurückgezogen, oder ein anderes Gerät war schneller.
+        if (share == null || ms <= share.seen) continue;
+        d.put(share.withSeen(ms));
+        if (check != null && d.applyGuestCheck(listId, check, at)) {
+          changed.add(check.itemId);
+        }
       }
     });
     if (!notify) return;

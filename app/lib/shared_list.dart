@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'accounts.dart';
 import 'models.dart';
 import 'sync/sync_crypto.dart';
+import 'wall_time.dart';
 
 const _fragment = 'liste=';
 
@@ -74,7 +75,9 @@ class SharedList {
   /// dieselben Regeln, siehe [AppData.applyGuestCheck].
   SharedList withCheck(GuestCheck c) => SharedList(list, [
         for (final i in items)
-          i.id == c.itemId && i.done != c.done && (c.done || i.guest != null)
+          i.id == c.itemId &&
+                  i.done != c.done &&
+                  (c.done ? !i.pausedOn(today()) : i.guest != null)
               ? i.withDone(c.done, guest: c.name)
               : i,
       ], check: check);
@@ -147,6 +150,8 @@ class SharedListClient {
       case 304:
         return null;
       case 404:
+        // Kommt sie wieder, dann ganz: Die Ansicht hat sie schon verworfen.
+        _etag = null;
         throw const ShareGone();
       case 200:
         final j = jsonDecode(r.body) as Map<String, dynamic>;

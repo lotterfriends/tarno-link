@@ -849,6 +849,9 @@ void main() {
     expect(of(b.state.data, 'Milch').done, isFalse);
     expect((await guest.fetch() ?? seen).items.first.done, isFalse);
 
+    // Auch nicht auf einem Gerät, das den Vermerk selbst nie übertragen hat.
+    expect(b.state.data.share('l')!.seen, greaterThan(0));
+
     // Niemand da: Der Vermerk wartet, bis sich ein Gerät wieder meldet.
     a.stop();
     b.stop();

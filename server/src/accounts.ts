@@ -807,6 +807,7 @@ export class Accounts {
       }
       case 'shares':
       case 'share-put':
+      case 'share-check':
       case 'share-remove':
         return this.shares.handle(await this.current(ctx), req);
       case 'security': {

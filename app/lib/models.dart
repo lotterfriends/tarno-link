@@ -1048,7 +1048,8 @@ class ListShare extends Entity {
       {required String listId,
       required super.sort,
       required this.code,
-      this.check = false})
+      this.check = false,
+      this.seen = 0})
       : super(id: listId);
 
   /// Geheimnis im Link; öffnet nur diese eine Liste.
@@ -1057,10 +1058,18 @@ class ListShare extends Entity {
   /// Dürfen Besucher abhaken?
   final bool check;
 
+  /// Bis zu diesem Zeitpunkt (ms, Uhr des Servers) ist übertragen, was Besucher
+  /// abgehakt haben. Hakt danach jemand wieder auf, wirkt derselbe Vermerk auf
+  /// keinem Gerät noch einmal.
+  final int seen;
+
   String get listId => id;
 
   ListShare withCheck(bool check) =>
-      ListShare(listId: id, sort: sort, code: code, check: check);
+      ListShare(listId: id, sort: sort, code: code, check: check, seen: seen);
+
+  ListShare withSeen(int seen) =>
+      ListShare(listId: id, sort: sort, code: code, check: check, seen: seen);
 
   @override
   Audience get audience => Audience.of(id);
@@ -1069,14 +1078,20 @@ class ListShare extends Entity {
   Kind get kind => Kind.share;
 
   @override
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'sort': sort, 'code': code, if (check) 'check': true};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sort': sort,
+        'code': code,
+        if (check) 'check': true,
+        if (seen > 0) 'seen': seen,
+      };
 
   factory ListShare.fromJson(Map<String, dynamic> j) => ListShare(
       listId: j['id'] as String,
       sort: _sortOf(j),
       code: j['code'] as String,
-      check: j['check'] == true);
+      check: j['check'] == true,
+      seen: (j['seen'] as num?)?.toInt() ?? 0);
 }
 
 /// Vermerk eines Besuchers: Eintrag [itemId] ist erledigt oder wieder offen.
@@ -1418,7 +1433,8 @@ class AppData {
   }
 
   /// Überträgt, was ein Besucher über den Link der Liste [listId] abgehakt hat.
-  /// Zurücknehmen kann er nur, was über den Link abgehakt wurde. `true`, wenn
+  /// Zurücknehmen kann er nur, was über den Link abgehakt wurde, und Pausiertes
+  /// kann die Familie nach seinem letzten Abruf pausiert haben. `true`, wenn
   /// sich etwas geändert hat.
   bool applyGuestCheck(String listId, GuestCheck check, DateTime at) {
     final item = _item(check.itemId);
@@ -1426,6 +1442,7 @@ class AppData {
       return false;
     }
     if (!check.done && item.guest == null) return false;
+    if (item.pausedOn(dayOf(at))) return false;
     setDone(item.id, check.done, guest: check.name, at: at);
     return true;
   }

@@ -901,8 +901,9 @@ function reject(socket: Duplex, response: string): void {
   socket.once('close', () => clearTimeout(timer));
 }
 
+/** Leer, wenn die Adresse ungültig ist, etwa `//`. */
 function pathOf(req: IncomingMessage): string {
-  return new URL(req.url ?? '/', 'http://x').pathname;
+  return URL.parse(req.url ?? '/', 'http://x')?.pathname ?? '';
 }
 
 /** Liest höchstens [max] Bytes, bei mehr kommt ein zu langer Text zurück. */

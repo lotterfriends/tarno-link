@@ -7,6 +7,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/screens/shared_list_screen.dart';
 import 'package:tarno_link/shared_list.dart';
@@ -88,6 +89,17 @@ void main() {
     expect(apply('l', 'g', true), isFalse);
     expect(apply('l', 'weg', true), isFalse);
     expect((item('b').doneBy, item('g').done), ('anna', false));
+    // Inzwischen pausiert: Die Pause bleibt.
+    d.put(ListItem(
+        id: 'w',
+        sort: 3,
+        listId: 'l',
+        text: 'Blumen',
+        due: at,
+        repeat: ItemRepeat(RepeatUnit.day),
+        pause: ItemPause(from: at)));
+    expect(apply('l', 'w', true), isFalse);
+    expect(item('w').pause, isNotNull);
     // Hakt die Familie danach selbst ab, ist der Besucher vergessen.
     apply('l', 'a', true);
     d.setDone('a', false, by: 'anna', at: at);
@@ -168,6 +180,14 @@ void main() {
     await settle();
     expect(find.text('Senf'), findsNothing);
     expect(find.textContaining('nicht mehr geteilt'), findsOneWidget);
+    // Unverändert wieder da, zum Beispiel nach einem Neustart des Servers.
+    status = 200;
+    await tester.tap(find.text('Erneut versuchen'));
+    await settle();
+    expect(find.text('Senf'), findsOneWidget);
+    status = 404;
+    await tester.pump(const Duration(seconds: 10));
+    await settle();
     final before = requests;
     await tester.pump(const Duration(seconds: 30));
     expect(requests, before);

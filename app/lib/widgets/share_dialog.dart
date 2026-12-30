@@ -74,7 +74,8 @@ class _ShareDialogState extends State<ShareDialog> {
     final share = state.data.share(widget.list.id);
     // Währenddessen abgemeldet oder zum Kinderkonto geworden.
     final link =
-        share == null || !state.shares.allowed ? null : state.shares.linkOf(share);
+        share == null || !state.shares.allowedFor(widget.list)
+        ? null : state.shares.linkOf(share);
     final check = share?.check ?? _check;
     final theme = Theme.of(context);
     return AlertDialog(
@@ -107,6 +108,12 @@ class _ShareDialogState extends State<ShareDialog> {
             const SizedBox(height: 16),
             SelectableText(link),
           ],
+          if (link != null)
+            if (state.shares.problemOf(widget.list) case final problem?) ...[
+              const SizedBox(height: 16),
+              Text('Der Link zeigt einen älteren Stand. $problem',
+                  style: TextStyle(color: theme.colorScheme.error)),
+            ],
           if (_error case final error?) ...[
             const SizedBox(height: 16),
             Text(error, style: TextStyle(color: theme.colorScheme.error)),

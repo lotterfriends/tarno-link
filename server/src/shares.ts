@@ -63,6 +63,8 @@ export interface ShareStore {
   get(id: Buffer): Promise<Share | null>;
   list(vault: Buffer): Promise<ListedShare[]>;
   put(share: Share, limits: PutLimits): Promise<PutResult>;
+  /** Stellt um, ob Besucher abhaken dürfen, ohne neue Kopie. */
+  setCheck(vault: Buffer, id: Buffer, check: boolean): Promise<void>;
   remove(vault: Buffer, id: Buffer): Promise<void>;
   /** Offene Vermerke, in der Reihenfolge des Eingangs. */
   checks(id: Buffer): Promise<ShareCheck[]>;
@@ -118,8 +120,13 @@ export class MemoryShares implements ShareStore {
   async addCheck(id: Buffer, box: string) {
     const open = this.open.get(id.toString('hex'));
     if (!open || open.length >= MAX_CHECKS) return false;
-    open.push({ nr: ++this.nr, box, at: Date.now() });
+    open.push({ nr: ++this.nr, box, at: Math.max(Date.now(), (open.at(-1)?.at ?? 0) + 1) });
     return true;
+  }
+
+  async setCheck(vault: Buffer, id: Buffer, check: boolean) {
+    const share = this.shares.get(id.toString('hex'));
+    if (share?.vault.equals(vault)) share.check = check;
   }
 
   private drop(k: string) {
@@ -168,10 +175,12 @@ const checkOf = (r: Row): ShareCheck => ({ nr: Number(r['nr']), box: r['box'], a
 export class SqlShares implements ShareStore {
   private readonly sql: Sql;
   private readonly totalBytes: () => Promise<number>;
+  private readonly added: (bytes: number) => void;
 
-  constructor(sql: Sql, totalBytes: () => Promise<number>) {
+  constructor(sql: Sql, totalBytes: () => Promise<number>, added: (bytes: number) => void) {
     this.sql = sql;
     this.totalBytes = totalBytes;
+    this.added = added;
   }
 
   async get(id: Buffer): Promise<Share | null> {
@@ -210,9 +219,11 @@ export class SqlShares implements ShareStore {
   addCheck(id: Buffer, box: string): Promise<boolean> {
     return this.sql.transaction(async (conn) => {
       const share = await conn.query(`SELECT id FROM shares WHERE id = ? ${this.sql.dialect.forUpdate}`, [id]);
-      const { rows } = await conn.query('SELECT COUNT(*) AS n FROM share_checks WHERE share = ?', [id]);
+      const { rows } = await conn.query('SELECT COUNT(*) AS n, MAX(at_ms) AS last FROM share_checks WHERE share = ?', [id]);
       if (!share.rows[0] || Number(rows[0]!['n']) >= MAX_CHECKS) return false;
-      await conn.query('INSERT INTO share_checks (share, box, at_ms) VALUES (?, ?, ?)', [id, box, Date.now()]);
+      // Streng aufsteigend: Die Geräte merken sich daran, was sie schon übertragen haben.
+      const at = Math.max(Date.now(), Number(rows[0]!['last'] ?? 0) + 1);
+      await conn.query('INSERT INTO share_checks (share, box, at_ms) VALUES (?, ?, ?)', [id, box, at]);
       return true;
     });
   }
@@ -221,7 +232,8 @@ export class SqlShares implements ShareStore {
     const box = Buffer.from(share.box, 'base64');
     const total = maxTotalBytes > 0 ? await this.totalBytes() : 0;
     const { forUpdate, onConflict } = this.sql.dialect;
-    return this.sql.transaction(async (conn) => {
+    let added = 0;
+    const result = await this.sql.transaction(async (conn): Promise<PutResult> => {
       // Sperrt den Vault: Änderungen an seinen Freigaben laufen nacheinander.
       const vault = await conn.query(`SELECT deleted FROM vaults WHERE id = ? ${forUpdate}`, [share.vault]);
       if (!vault.rows[0] || vault.rows[0]['deleted']) return 'denied';
@@ -229,7 +241,7 @@ export class SqlShares implements ShareStore {
       const count = await conn.query('SELECT COUNT(*) AS n FROM shares WHERE vault = ?', [share.vault]);
       const result = check(old?.['vault'], share, Number(count.rows[0]!['n']), mayCreate);
       if (result !== 'ok') return result;
-      const added = box.length - Number(old?.['bytes'] ?? 0);
+      added = box.length - Number(old?.['bytes'] ?? 0);
       if (maxTotalBytes > 0 && added > 0 && total + added > maxTotalBytes) return 'serverFull';
       await conn.query(
         'INSERT INTO shares (id, vault, rev, box, bytes, allow_check) VALUES (?, ?, ?, ?, ?, ?) ' +
@@ -244,6 +256,12 @@ export class SqlShares implements ShareStore {
       }
       return 'ok';
     });
+    if (result === 'ok') this.added(added);
+    return result;
+  }
+
+  async setCheck(vault: Buffer, id: Buffer, check: boolean) {
+    await this.sql.query('UPDATE shares SET allow_check = ? WHERE id = ? AND vault = ?', [check, id, vault]);
   }
 
   async remove(vault: Buffer, id: Buffer) {
@@ -310,6 +328,11 @@ export class ShareCommands {
     if (req['op'] === 'share-remove') {
       // Die ID wie in der Übersicht: Wer aufräumt, kennt den Link nicht unbedingt.
       await this.shares.remove(vault, Buffer.from(base64(req, 'id', 100, 32), 'base64'));
+      return {};
+    }
+    if (req['op'] === 'share-check') {
+      if (account.role !== 'parent') throw fail(ErrorCode.forbidden, 'Abhaken erlauben dürfen nur Elternteile');
+      await this.shares.setCheck(vault, Buffer.from(base64(req, 'id', 100, 32), 'base64'), req['check'] === true);
       return {};
     }
     const id = shareHash(Buffer.from(base64(req, 'id', 100, 16), 'base64'));

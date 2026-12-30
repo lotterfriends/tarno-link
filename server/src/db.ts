@@ -98,7 +98,13 @@ export class Database implements Store {
     this.config = config;
     this.sql = openSql(config);
     this.accounts = new SqlAccounts(this.sql, (vault) => this.touch(vault));
-    this.shares = new SqlShares(this.sql, () => this.totalBytes());
+    this.shares = new SqlShares(
+      this.sql,
+      () => this.totalBytes(),
+      (bytes) => {
+        if (this.total) this.total.bytes += bytes;
+      },
+    );
   }
 
   /** Wartet auf die Datenbank (z. B. beim Start im Container) und legt das Schema an. */

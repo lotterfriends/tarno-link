@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
@@ -589,12 +590,29 @@ function suite(name: string, makeStore: () => Promise<Store>) {
 
       const overview = async () => (await call({ op: 'shares', vault: a.vault }, kid.token))['shares'][0].checks;
       const [first, second] = await overview();
+      assert.ok(second.at > first.at);
+      const seen0 = (await call({ op: 'shares', vault: a.vault }, a.token))['shares'][0];
       assert.ok(Math.abs(Date.now() - first.at) < 5000);
       // Mit der neuen Kopie verschwindet nur, was darin steckt.
       await call({ ...put, rev: b64(16), applied: [first.nr] }, kid.token);
       assert.deepEqual(await overview(), [second]);
+      // Auch ohne neue Kopie umstellbar, aber nur von Eltern.
+      const off = { op: 'share-check', vault: a.vault, id: seen0.id, check: false };
+      assert.equal((await call(off, kid.token))['error'], ErrorCode.forbidden);
+      assert.equal(await check('QUFB'), 200);
+      await call(off, a.token);
+      assert.equal(await check('QUFB'), 403);
       assert.equal((await call({ ...put, applied: ['x'] }, a.token))['error'], ErrorCode.badRequest);
       conn.ws.close();
+    });
+
+    test('Ungültige Adressen beenden den Server nicht', async () => {
+      for (const method of ['GET', 'POST']) {
+        const status = await new Promise((resolve, reject) => {
+          request({ port, path: '//', method }, (res) => resolve(res.resume().statusCode)).on('error', reject).end();
+        });
+        assert.equal(status, 404);
+      }
     });
 
     test('Freigaben persönlicher Listen gehören nur dem eigenen Konto', async () => {

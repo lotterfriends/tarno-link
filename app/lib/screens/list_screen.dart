@@ -487,7 +487,7 @@ class _ListScreenState extends State<ListScreen> {
       child: Scaffold(
         appBar: AppBar(
           actions: [
-            if (context.read<AppState>().shares.allowed)
+            if (context.read<AppState>().shares.allowedFor(list))
               IconButton(
                 tooltip: 'Per Link freigeben',
                 icon: const Icon(Icons.share_outlined),

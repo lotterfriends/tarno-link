@@ -16,6 +16,7 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 | `{"op":"parents","vault","box"}` | `box`. Ebenso für den Bereich der Eltern. Fehler 15: kein Elternteil |
 | `{"op":"shares","vault"}` | `shares`: Liste aus `id`, `rev`, `check` und `checks` (Vermerke von Besuchern mit `nr`, `box` und `at`), siehe [Freigaben per Link](#freigaben-per-link) |
 | `{"op":"share-put","vault","id","rev","box","check?","applied?"}` | – Fehler 3: zu groß, 7: voll, 15: Kinderkonten legen keine neuen an |
+| `{"op":"share-check","vault","id","check"}` | – stellt nur um, ob Besucher abhaken dürfen; `id` wie in der Antwort auf `shares`. Fehler 15: Kinderkonto |
 | `{"op":"share-remove","vault","id"}` | – `id` wie in der Antwort auf `shares` |
 | `{"op":"logout","token"}` | – |
 
@@ -42,11 +43,11 @@ Eine Liste ist freigegeben, solange es zu ihr einen Datensatz `s` gibt. Sein `co
 
 `GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. Bilder an Einträgen gehören nicht zur Kopie. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
 
-Jedes Gerät, das mit dem Vault der Liste verbunden ist, hält die Kopien aktuell: Weicht `rev` ab, sendet es sie neu. Kopien, zu denen es keinen Datensatz `s` (mehr) gibt, löscht es; kennt es sie noch gar nicht, wartet es damit zehn Sekunden, weil der Datensatz noch unterwegs sein kann.
+Jedes Gerät, das mit dem Vault der Liste verbunden ist, hält die Kopien aktuell: Weicht `rev` ab, sendet es sie neu. Nach Änderungen anderer Geräte wartet es ein paar Sekunden und fragt vorher nach, ob die Kopie schon da ist. Kopien, zu denen es keinen Datensatz `s` (mehr) gibt, löscht es; kennt es sie noch gar nicht, wartet es damit zehn Sekunden, weil der Datensatz noch unterwegs sein kann.
 
 **Abhaken:** Steht im Datensatz `check`, dürfen Besucher abhaken. Das Gerät gibt `check` bei `share-put` mit, der Server übernimmt es nur von Elternteilen. Ein Besucher sendet mit `POST /share/<ID>` einen Vermerk: JSON mit `item` (ID des Eintrags), `done` und `name`, verschlüsselt wie die Liste, als Base64 höchstens 1000 Zeichen. 403 heißt, dass Abhaken nicht erlaubt ist, 507, dass schon 300 Vermerke warten. Der Server meldet den verbundenen Geräten des Vaults mit `SHARE_CHECKED` (`0x89`, ohne Inhalt), dass es Vermerke gibt.
 
-Die Geräte holen sie mit `shares` und übertragen sie der Reihe nach in die Liste: Der Eintrag bekommt `done`, `guest` (den Namen) und als `doneAt` den Zeitpunkt des Servers, `doneBy` fehlt. Aufhaken gilt nur für Einträge mit `guest`. Der Name wird auf eine Zeile und 40 Zeichen gekürzt; Vermerke ohne Namen, zu fremden oder gelöschten Einträgen entfallen. Mit der nächsten Kopie nennt das Gerät in `applied` die Nummern der erledigten Vermerke, der Server löscht sie im selben Schritt. Bis dahin rechnet die Ansicht sie selbst ein.
+Die Geräte holen sie mit `shares` und übertragen sie der Reihe nach in die Liste: Der Eintrag bekommt `done`, `guest` (den Namen) und als `doneAt` den Zeitpunkt des Servers, `doneBy` fehlt. Aufhaken gilt nur für Einträge mit `guest`. Der Name wird auf eine Zeile und 40 Zeichen gekürzt; Vermerke ohne Namen, zu fremden, gelöschten oder pausierten Einträgen entfallen. Im Datensatz `s` steht danach in `seen` der Zeitpunkt `at` des letzten Vermerks, je Freigabe streng aufsteigend: Was nicht später kam, wirkt auf keinem Gerät noch einmal. Mit der nächsten Kopie nennt das Gerät in `applied` die Nummern der erledigten Vermerke, der Server löscht sie im selben Schritt. Bis dahin rechnet die Ansicht sie selbst ein.
 
 ## Schlüssel
 
@@ -88,7 +89,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
 | `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten); `former?`: frühere IDs, siehe unten |
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
-| `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken). `id` ist die der Liste |
+| `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken), `seen?` (ms, siehe [Freigaben per Link](#freigaben-per-link)). `id` ist die der Liste |
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
