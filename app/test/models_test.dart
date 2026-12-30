@@ -59,6 +59,11 @@ void main() {
     expect(d.listsOf('anna').single.id, 'l1');
     expect(d.listsOf(null).single.id, 'l2');
     expect(d.notesOf('anna').single.id, 'n');
+    d
+      ..put(const Note(id: 'alle', sort: 2))
+      ..put(const Note(id: 'verwaist', sort: 3, personId: 'weg'));
+    expect(d.notesOf(null).single.id, 'alle');
+    expect(d.orphanNotes.single.id, 'verwaist');
 
     // Wer kein Elternteil mehr ist, bleibt, solange noch etwas da ist.
     d

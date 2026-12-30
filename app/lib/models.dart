@@ -1284,8 +1284,17 @@ class AppData {
       lists.where((l) => person(l.personId)?.id == personId).toList();
 
   /// Notizen einer Person bzw. (mit `null`) der Familie.
-  List<Note> notesOf(String? personId) =>
-      notes.where((n) => person(n.personId)?.id == personId).toList();
+  List<Note> notesOf(String? personId) => notes
+      .where((n) => personId == null
+          ? n.personId == null
+          : person(n.personId)?.id == personId)
+      .toList();
+
+  /// Notizen von Personen, die es nicht (mehr) gibt, etwa ohne Netz angelegt,
+  /// während jemand das Kind gelöscht hat.
+  List<Note> get orphanNotes => notes
+      .where((n) => n.personId != null && person(n.personId) == null)
+      .toList();
 
   List<Diary> get diaries => _sorted(Kind.diary);
   Diary? diary(String? id) => table(Kind.diary)[id] as Diary?;

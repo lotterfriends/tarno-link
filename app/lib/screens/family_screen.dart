@@ -95,6 +95,10 @@ class FamilyScreen extends StatelessWidget {
             if (notes.isEmpty)
               _none(context, 'Noch keine Notizen für die ganze Familie.'),
             for (final n in notes) _NoteTile(n),
+            if (data.orphanNotes case final orphans when orphans.isNotEmpty) ...[
+              const SectionTitle('Notizen gelöschter Personen'),
+              for (final n in orphans) _NoteTile(n, personId: n.personId),
+            ],
             if (data.orphanDiaries case final diaries when diaries.isNotEmpty) ...[
               const SectionTitle('Tagebücher gelöschter Personen'),
               for (final d in diaries) DiaryTile(d),
