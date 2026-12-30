@@ -97,6 +97,10 @@ class ItemRepeat {
     return d;
   }
 
+  /// [due], wenn er nicht vor dem Tag [day] liegt, sonst der erste danach.
+  DateTime onOrAfter(DateTime due, DateTime day) =>
+      dayOf(due).isBefore(day) ? next(due, day) : due;
+
   static const dayNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
   /// „Täglich“, „Wochentage“, „Alle 2 Wochen: Mo, Mi“. Ein einzelner
@@ -141,5 +145,50 @@ class ItemRepeat {
             if (d is num && d >= 1 && d <= 7) d.toInt(),
         ],
         monthDay: day == null ? null : min(31, max(1, day)));
+  }
+}
+
+/// Pause einer Wiederholung.
+///
+/// Mit [until] steht der Termin schon beim Pausieren auf dem ersten danach:
+/// So geht es an dem Tag überall von selbst weiter, ohne dass ein Gerät etwas
+/// ändern muss.
+class ItemPause {
+  ItemPause({required DateTime from, this.until}) : from = dayOf(from);
+
+  /// Tag des Termins beim Pausieren. Von ihm aus zählt die Wiederholung
+  /// weiter, damit „alle 2 Wochen“ im Takt bleibt.
+  final DateTime from;
+
+  /// Tag, an dem es weitergeht; `null` = bis zum Fortsetzen von Hand.
+  final DateTime? until;
+
+  bool activeOn(DateTime today) => until == null || until!.isAfter(today);
+
+  /// Termin während der Pause, mit der Uhrzeit von [due].
+  DateTime dueIn(ItemRepeat repeat, DateTime due) {
+    final first = start(due);
+    return until == null ? first : repeat.onOrAfter(first, until!);
+  }
+
+  /// Termin, wenn es am Tag [today] von Hand weitergeht.
+  DateTime dueAfter(ItemRepeat repeat, DateTime due, DateTime today) =>
+      repeat.onOrAfter(start(due), today);
+
+  /// [from] mit der Uhrzeit von [due].
+  DateTime start(DateTime due) =>
+      from.add(Duration(hours: due.hour, minutes: due.minute));
+
+  Map<String, dynamic> toJson() => {
+        'from': formatDay(from),
+        if (until != null) 'until': formatDay(until!),
+      };
+
+  static ItemPause? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final until = json['until'] as String?;
+    return ItemPause(
+        from: parseWall(json['from'] as String),
+        until: until == null ? null : dayOf(parseWall(until)));
   }
 }

@@ -82,6 +82,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Version, auf die schon hingewiesen wurde.
   String? _announced;
 
+  Timer? _midnight;
+
   static const _settings = 4;
   static const _pages = <(IconData, IconData, String, Widget)>[
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
@@ -99,10 +101,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _updates.addListener(_announceUpdate);
+    _awaitMidnight();
+  }
+
+  /// Um Mitternacht ändern sich „Heute“, Überfälliges und Pausen.
+  void _awaitMidnight() {
+    final now = DateTime.now();
+    _midnight?.cancel();
+    _midnight = Timer(
+        DateTime(now.year, now.month, now.day + 1).difference(now), () {
+      context.read<AppState>().refreshDay();
+      _awaitMidnight();
+    });
   }
 
   @override
   void dispose() {
+    _midnight?.cancel();
     _updates.removeListener(_announceUpdate);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -112,7 +127,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final app = context.read<AppState>();
     if (state == AppLifecycleState.resumed) {
-      app.resumeSync();
+      app
+        ..resumeSync()
+        ..refreshDay();
+      // Im Hintergrund stehen Timer still.
+      _awaitMidnight();
       _announceUpdate();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
