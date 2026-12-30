@@ -9,7 +9,7 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { loadConfig } from '../src/config.ts';
 import { MemoryStore } from '../src/store.ts';
 import { SyncServer } from '../src/sync-server.ts';
-import { DirectoryWebApp, EmbeddedWebApp, etagOf } from '../src/web-app.ts';
+import { ClosedWebApp, DirectoryWebApp, EmbeddedWebApp, etagOf } from '../src/web-app.ts';
 import type { WebApp } from '../src/web-app.ts';
 
 const INDEX = '<!DOCTYPE html><html><head><base href="/"></head><body></body></html>';
@@ -118,4 +118,17 @@ checkApp('Eingebettete Web-App', async () => {
     ['main.dart.js', etagOf(Buffer.from(JS)), br(JS), 1],
     ['canvaskit/x.wasm', etagOf(wasm), br(wasm), 1],
   ]);
+});
+
+test('NEW_FAMILIES=off steht in der index.html', async () => {
+  const web = new DirectoryWebApp(join(dir, 'web'));
+  await withServer(new ClosedWebApp(web), async (base) => {
+    const index = await get(`${base}/`);
+    assert.match(index.body.toString(), /name="tarno-new-families" content="off"/);
+    assert.match(index.body.toString(), /tarno-sync-url/);
+    // Anderer ETag, sonst zeigte der Browser nach dem Umschalten die alte Seite.
+    assert.notEqual(index.header('etag'), (await web.get('index.html'))!.etag);
+    assert.equal((await get(`${base}/`, { 'if-none-match': index.header('etag')! })).status, 304);
+    assert.equal((await get(`${base}/main.dart.js`)).body.toString(), JS);
+  });
 });

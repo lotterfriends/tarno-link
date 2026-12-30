@@ -79,6 +79,7 @@ Die wichtigsten Einstellungen, alle weiteren stehen in [`server/src/config.ts`](
 | `DATABASE_URL` | – | statt der `DB_…`-Einstellungen: `mysql://…`, `postgres://…` oder `sqlite:Pfad` |
 | `SERVER_PRIVATE_KEY` | – | Nur Apps mit dem passenden Server-Schlüssel hereinlassen. Schlüsselpaar erzeugen: `npm run keygen` |
 | `MAX_VAULTS` | `0` | Höchstzahl an Familien, `0` = unbegrenzt |
+| `NEW_FAMILIES` | `on` | `off`: Niemand kann mehr eine neue Familie anlegen. Anmelden und Einladungen in bestehende Familien gehen weiter. Erst die eigene Familie anlegen, dann abschalten |
 | `VAULT_TTL_DAYS` | `365` | Daten einer Familie, die so lange kein Gerät benutzt hat, werden gelöscht, `0` = nie |
 | `ANDROID_FINGERPRINTS` | – | Für Passkeys in der Android-App: SHA-256 des Signaturzertifikats, mehrere mit Komma |
 | `CLIENT_IP_HEADER` | – | Hinter einem Proxy: Header mit der Client-IP, z. B. `x-forwarded-for` |
@@ -99,6 +100,7 @@ Der Server ist eine einzige Datei, `tarno-link-server.cjs`, mit Webapp und allen
 | oder `DB_TYPE`, `DB_FILE` | `sqlite` und `../tarno-data/tarno-link.db` |
 | `LOG_FILE` | `../tarno-logs/server.log`, denn die Konsolenausgabe ist in Plesk nicht einsehbar |
 | `CLIENT_IP_HEADER` | `!~passenger-client-address`, damit die Limits je Adresse greifen |
+| `NEW_FAMILIES` | `off`, sobald die eigene Familie angelegt ist und niemand sonst den Server nutzen soll |
 | `ANDROID_FINGERPRINTS` | nur für Passkeys in der Android-App, siehe oben |
 
 Beide Pfade gelten ab dem Anwendungsstamm und liegen absichtlich außerhalb, damit niemand die Dateien abrufen kann. Ist der Anwendungsstamm ein Unterordner von `httpdocs`, zum Beispiel `httpdocs/example.org`, müssen sie mit `../../` beginnen. Ob alles läuft, zeigt `https://<Domain>/health`. Für ein Update die Datei ersetzen und die App neu starten.

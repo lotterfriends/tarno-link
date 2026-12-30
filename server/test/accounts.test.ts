@@ -124,10 +124,11 @@ function suite(name: string, makeStore: () => Promise<Store>) {
     let store: Store;
     let server: SyncServer;
     let port: number;
+    const config = { ...loadConfig({ ANDROID_FINGERPRINTS: Array(32).fill('AB').join(':') }), connectsPerIpPerMinute: 0 };
 
     before(async () => {
       store = await makeStore();
-      server = new SyncServer({ ...loadConfig({ ANDROID_FINGERPRINTS: Array(32).fill('AB').join(':') }), connectsPerIpPerMinute: 0 }, store);
+      server = new SyncServer(config, store);
       port = await server.listen(0, 'localhost');
     });
     after(async () => {
@@ -227,6 +228,42 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       await call({ op: 'logout', token: login['token'] });
       assert.equal((await sync(a.vault, login['token'])).reply['error'], ErrorCode.sessionInvalid);
       assert.equal((await sync(a.vault, a.token)).reply['frame'], Op.synced);
+    });
+
+    test('NEW_FAMILIES=off: keine neuen Familien, bestehende gehen weiter', async () => {
+      const a = await family();
+      const old = b64(16); // Sync von vor den Konten, mit Daten
+      const { conn } = await sync(old);
+      conn.ws.send(encodePush(1, [{ key: randomBytes(16), data: randomBytes(40) }]));
+      assert.equal(parse(await conn.next())['frame'], Op.ack);
+      conn.ws.close();
+      config.newFamilies = false;
+      try {
+        const register = { op: 'register', auth: b64(32), box: 'QUFB' };
+        const vault = b64(16);
+        assert.equal((await call({ ...register, user: newUser(), vault }))['error'], ErrorCode.forbidden);
+        // Auch nicht ohne Konto oder mit erfundener Einladung.
+        assert.equal((await sync(vault)).reply['error'], ErrorCode.forbidden);
+        const fake = { ...register, user: newUser(), vault, invite: b64(16) };
+        assert.equal((await call(fake))['error'], ErrorCode.inviteInvalid);
+        assert.equal((await sync(vault)).reply['error'], ErrorCode.forbidden);
+        assert.equal((await call({ ...register, user: newUser(), vault }))['error'], ErrorCode.forbidden);
+
+        // Die Familie von oben hat noch nichts hochgeladen und kommt trotzdem herein.
+        assert.equal((await sync(a.vault, a.token)).reply['frame'], Op.synced);
+        assert.ok((await call({ op: 'login', user: a.user, auth: a.auth }))['token']);
+        const b = await join(a);
+        assert.equal((await sync(b.vault, b.token)).reply['frame'], Op.synced);
+        assert.ok((await call({ ...register, user: newUser(), vault: old }))['token']);
+
+        // Eine gelöschte Familie lässt sich nicht wieder anlegen.
+        await call({ op: 'remove', id: b.id }, a.token);
+        await call({ op: 'remove', id: a.id }, a.token);
+        assert.equal((await sync(a.vault)).reply['frame'], Op.vaultDeleted);
+        assert.equal((await call({ ...register, user: newUser(), vault: a.vault }))['error'], ErrorCode.forbidden);
+      } finally {
+        config.newFamilies = true;
+      }
     });
 
     test('ohne Einladung in keine bestehende Familie', async () => {

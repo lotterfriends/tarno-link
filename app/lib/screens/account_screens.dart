@@ -5,6 +5,7 @@ import '../accounts.dart';
 import '../app_state.dart';
 import '../passkeys.dart';
 import '../sync/account_client.dart';
+import '../sync/hosting_server.dart';
 import '../sync/sync_crypto.dart';
 import '../sync/sync_protocol.dart';
 import '../sync/sync_service.dart';
@@ -73,10 +74,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     onPressed: () => open(AccountFormMode.login),
                     child: const Text('Anmelden')),
                 const SizedBox(height: 12),
-                FilledButton.tonal(
-                    onPressed: () => open(AccountFormMode.create),
-                    child: const Text('Neue Familie anlegen')),
-                const SizedBox(height: 12),
+                // Ein Sync von vor den Konten darf noch zur Familie werden.
+                if (!newFamiliesClosed || state.sync.enabled) ...[
+                  FilledButton.tonal(
+                      onPressed: () => open(AccountFormMode.create),
+                      child: const Text('Neue Familie anlegen')),
+                  const SizedBox(height: 12),
+                ],
                 FilledButton.tonal(
                     onPressed: () => open(AccountFormMode.join),
                     child: const Text('Einladung annehmen')),

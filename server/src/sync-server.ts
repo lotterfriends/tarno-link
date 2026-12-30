@@ -576,11 +576,24 @@ export class SyncServer {
     }
   }
 
-  /** Server voll: neue (und leere) Vaults abweisen. */
+  /** Server voll oder `NEW_FAMILIES=off`: neue (und leere) Vaults abweisen. */
   private async checkCapacity(vault: Buffer): Promise<void> {
     const max = this.config.maxVaults;
-    if (max === 0) return;
+    if (max === 0 && this.config.newFamilies) return;
     const known = await this.store.head(vault);
+    // Eine Familie mit Mitgliedern gibt es schon, auch wenn sie noch nichts
+    // hochgeladen hat. Ein Sync von vor den Konten bleibt ebenfalls erlaubt.
+    if (
+      !this.config.newFamilies &&
+      (known.seq === 0 || known.deleted) &&
+      (await this.store.accounts.members(vault)).length === 0
+    ) {
+      throw new ProtocolError(
+        ErrorCode.forbidden,
+        'Auf diesem Server lassen sich keine neuen Familien anlegen. Mit einer Einladung kannst du einer bestehenden beitreten.',
+      );
+    }
+    if (max === 0) return;
     if (known.seq === 0 && !known.deleted && (await this.store.vaultCount()) >= max) throw serverFull();
   }
 
@@ -633,9 +646,10 @@ export class SyncServer {
     // läuft außerhalb, sonst hielte ein langsamer Client PUSH/ACK aller
     // anderen Geräte des Vaults auf.
     this.runIn(conn, r, async () => {
-      // Server voll: neue (und leere) Vaults schon hier abweisen, nicht erst
-      // beim ersten PUSH – so erfährt es der Nutzer beim Einrichten.
-      await this.checkCapacity(r.id);
+      // Neue (und leere) Vaults schon hier abweisen, nicht erst beim ersten
+      // PUSH – so erfährt es der Nutzer beim Einrichten. Gelöschte erfahren
+      // unten, dass sie gelöscht sind.
+      if (!(await this.store.head(r.id)).deleted) await this.checkCapacity(r.id);
       // Hat die Familie Konten, kommen nur sie an die Daten. Eben erst
       // entfernte Konten fallen hier auf, weil frisch gelesen wird.
       const members = await this.store.accounts.members(r.id);

@@ -536,7 +536,7 @@ export interface AccountContext {
 /** Wirkung auf laufende Verbindungen; umgesetzt vom SyncServer. */
 export interface AccountHooks {
   vaultHash(vault: Buffer): Buffer;
-  /** Wirft, wenn der Server keine neue Familie mehr aufnimmt. */
+  /** Wirft, wenn der Server diese Familie nicht (mehr) aufnimmt. */
   checkCapacity(vault: Buffer): Promise<void>;
   /** Trennt die laufenden Verbindungen eines Kontos, dessen Sitzungen beendet sind. */
   disconnect(account: Account): void;

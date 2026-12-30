@@ -50,6 +50,8 @@ export interface Config {
   maxTotalBytes: number;
   /** Höchstzahl an Vaults mit Daten, also Nutzern (0 = unbegrenzt). */
   maxVaults: number;
+  /** `false`: Niemand kann eine neue Familie anlegen, Einladungen gelten weiter. */
+  newFamilies: boolean;
   /**
    * Privater Schlüssel des Servers (siehe auth.ts); leer = keine Anmeldung
    * nötig. Ist er gesetzt, müssen Apps den zugehörigen Server-Schlüssel kennen.
@@ -74,6 +76,14 @@ function int(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const v = Number(raw);
   if (!Number.isInteger(v) || v < 0) throw new Error(`${name} muss eine ganze Zahl sein`);
   return v;
+}
+
+function onOff(env: NodeJS.ProcessEnv, name: string, fallback: boolean): boolean {
+  const raw = (env[name] ?? '').trim().toLowerCase();
+  if (raw === '') return fallback;
+  if (['on', 'true', '1'].includes(raw)) return true;
+  if (['off', 'false', '0'].includes(raw)) return false;
+  throw new Error(`${name} muss on oder off sein`);
 }
 
 function proxyList(env: NodeJS.ProcessEnv, name: string, fallback: string[]): string[] {
@@ -160,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxVaultBytes: int(env, 'MAX_VAULT_BYTES', 64 * 1024 * 1024),
     maxTotalBytes: int(env, 'MAX_TOTAL_BYTES', 10 * 1024 * 1024 * 1024),
     maxVaults: int(env, 'MAX_VAULTS', 0),
+    newFamilies: onOff(env, 'NEW_FAMILIES', true),
     serverPrivateKey: (env['SERVER_PRIVATE_KEY'] ?? '').trim(),
     androidFingerprints: fingerprints(env, 'ANDROID_FINGERPRINTS'),
     vaultTtlDays: int(env, 'VAULT_TTL_DAYS', 365),

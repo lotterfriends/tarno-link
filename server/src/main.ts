@@ -5,7 +5,7 @@ import { installFileLog } from './log.ts';
 import { MemoryStore } from './store.ts';
 import type { Store } from './store.ts';
 import { SyncServer } from './sync-server.ts';
-import { DirectoryWebApp, EmbeddedWebApp } from './web-app.ts';
+import { ClosedWebApp, DirectoryWebApp, EmbeddedWebApp } from './web-app.ts';
 import type { WebApp } from './web-app.ts';
 import embeddedWeb from './web-embedded.ts';
 
@@ -62,6 +62,7 @@ async function main(): Promise<void> {
   } else if (embeddedWeb) {
     web = new EmbeddedWebApp(embeddedWeb);
   }
+  if (web && !config.newFamilies) web = new ClosedWebApp(web);
 
   const server = new SyncServer(config, store, web);
   const port = await server.listen();
@@ -70,6 +71,7 @@ async function main(): Promise<void> {
   if (server.auth) {
     console.log(`Anmeldung aktiv (SERVER_PRIVATE_KEY). Server-Schlüssel für die App: ${server.auth.publicKey}`);
   }
+  if (!config.newFamilies) console.log('Neue Familien lassen sich nicht anlegen (NEW_FAMILIES=off)');
   if (config.maxVaults > 0) {
     console.log(`Höchstens ${config.maxVaults} Nutzer (MAX_VAULTS), belegt: ${await store.vaultCount()}`);
   }
