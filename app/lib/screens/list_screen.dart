@@ -508,7 +508,7 @@ class _ListScreenState extends State<ListScreen> {
                 child: Row(
                   children: [
                     person == null
-                        ? Icon(listIcon(list.icon),
+                        ? ListIcon(list.icon,
                             size: 30, color: theme.colorScheme.primary)
                         : PersonAvatar(person, radius: 16),
                     const SizedBox(width: 12),
@@ -559,7 +559,7 @@ class _ListScreenState extends State<ListScreen> {
                       children: [
                         if (items.isEmpty)
                           EmptyHint(
-                              icon: listIcon(list.icon),
+                              leading: ListIcon(list.icon),
                               text: 'Diese Liste ist noch leer.'),
                         if (list.offers)
                           ..._byStore(context, open, list)

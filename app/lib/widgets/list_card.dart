@@ -45,7 +45,7 @@ class ListGrid extends StatelessWidget {
     final open = data.itemsOf(list.id).where((i) => !i.done).length;
     return Card(
       child: ListTile(
-        leading: Icon(listIcon(list.icon),
+        leading: ListIcon(list.icon,
             color: Theme.of(context).colorScheme.primary),
         title: Text(list.name),
         subtitle: Text(open == 0 ? 'Nichts offen' : '$open offen'),
