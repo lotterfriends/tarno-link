@@ -541,7 +541,7 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
           children: [
             for (final l in _lists(data))
               ChoiceChip(
-                avatar: Icon(listIcon(l.icon)),
+                avatar: ListIcon(l.icon),
                 showCheckmark: false,
                 label: l.audience != Audience.family
                     ? Row(mainAxisSize: MainAxisSize.min, children: [

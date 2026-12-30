@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 const _poop = IconData(0xe000, fontFamily: 'TarnoIcons');
 
 /// Symbole für Listen und Kategorien: gespeicherter Name → Symbol und
-/// Beschriftung. Namen nicht ändern, sie stehen in den Daten.
+/// Beschriftung. Namen nicht ändern, sie stehen in den Daten. Statt eines
+/// Namens kann dort auch ein Emoji stehen, siehe [isEmoji].
 const listIcons = <String, (IconData, String)>{
   'list': (Icons.checklist, 'Liste'),
   'folder': (Icons.folder_outlined, 'Ordner'),
@@ -56,4 +57,55 @@ const listIcons = <String, (IconData, String)>{
   'heart': (Icons.favorite_outline, 'Lieblinge'),
 };
 
-IconData listIcon(String name) => (listIcons[name] ?? listIcons['list']!).$1;
+/// Vorschläge in der Auswahl, eingeben lässt sich jedes Emoji.
+const suggestedEmojis = [
+  '🛒', '🍎', '🥦', '🥐', '🧀', '🥩', '🍕', '🍔', //
+  '🍦', '🍪', '🎂', '☕', '🍷', '🧻', '🧴', '💊',
+  '💩', '🍼', '👶', '👧', '👦', '👨‍👩‍👧‍👦', '❤️', '⭐',
+  '🎁', '🎉', '🎄', '🎃', '🐣', '🐶', '🐱', '🦄',
+  '🦖', '🧸', '🎨', '🎵', '⚽', '🏊', '🚲', '🚗',
+  '✈️', '🏖️', '⛺', '🏠', '🧹', '🧺', '🔧', '🌱',
+  '🎒', '📚', '✏️', '💡', '💰', '📦', '🩺', '🔥',
+];
+
+final _emoji = RegExp(
+    // Gültig, die Prüfung kennt nur diese Unicode-Klassen nicht.
+    // ignore: valid_regexps
+    r'\p{Extended_Pictographic}|(?:\p{Regional_Indicator}){2}|^[0-9#*]\uFE0F?\u20E3$',
+    unicode: true);
+
+/// Ob [text] genau ein Emoji ist, auch zusammengesetzt wie 👨‍👩‍👧 oder 🇩🇪.
+bool isEmoji(String text) =>
+    text.characters.length == 1 && _emoji.hasMatch(text);
+
+/// Symbol oder Emoji einer Liste oder Kategorie. Größe und Farbe kommen wie
+/// bei [Icon] aus der Umgebung, Emojis behalten ihre eigenen Farben.
+/// Unbekannte Namen, etwa aus neueren Versionen, zeigen das Listensymbol.
+class ListIcon extends StatelessWidget {
+  const ListIcon(this.name, {super.key, this.size, this.color});
+
+  final String name;
+  final double? size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = listIcons[name]?.$1;
+    if (icon != null || !isEmoji(name)) {
+      return Icon(icon ?? Icons.checklist, size: size, color: color);
+    }
+    final box = size ?? IconTheme.of(context).size ?? 24;
+    return SizedBox.square(
+      dimension: box,
+      child: FittedBox(
+        child: Text(name,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+                fontSize: box,
+                height: 1.2,
+                // Durchscheinende Schrift ließe auch das Emoji verblassen.
+                color: Theme.of(context).colorScheme.onSurface)),
+      ),
+    );
+  }
+}

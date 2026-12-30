@@ -35,7 +35,7 @@ class ActivityScreen extends StatelessWidget {
                   final list = data.list(item.listId)!;
                   return Card(
                       child: ListTile(
-                    leading: Icon(listIcon(list.icon)),
+                    leading: ListIcon(list.icon),
                     title: Text(item.text),
                     subtitle:
                         Text('${formatChecked(item, data)} · ${list.name}'),
