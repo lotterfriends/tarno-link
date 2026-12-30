@@ -157,9 +157,10 @@ jobs:
 
   # Ist die Version in app/pubspec.yaml neu, entsteht auf main das Release, aus
   # dem sich die Android-App aktualisiert (app/lib/update/).
+  # Auch von Hand: Merges über die API lösen keinen Lauf aus.
   release:
     needs: [server, app, android]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
