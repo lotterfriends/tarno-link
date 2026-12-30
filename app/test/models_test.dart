@@ -89,13 +89,13 @@ void main() {
     expect(await preparePhoto(Uint8List.fromList([1, 2, 3])), isNull);
   }));
 
-  test('Persönliche Listen bleiben vom gemeinsamen Teil getrennt', () {
+  test('Listen für Eltern und persönliche bleiben vom gemeinsamen Teil getrennt', () {
     const l = PlannerList(id: 'l', sort: 1, name: 'Ideen', icon: 'gift');
     final d = AppData()
       ..put(l)
       ..put(const ListItem(id: 'i', sort: 1, listId: 'l', text: 'Buch'))
       ..put(PastItem(sort: 1, listId: 'l', text: 'Kette', count: 2));
-    final id = d.setPersonal(l, true);
+    final id = d.setAudience(l, Audience.personal);
     expect(d.list('l'), isNull);
     expect(d.list(id)!.icon, 'gift');
     expect(d.past(id, 'kette')!.count, 2);
@@ -103,11 +103,19 @@ void main() {
 
     // Auch ohne die Liste ist ein Eintrag als persönlich erkennbar.
     d.table(Kind.list).clear();
-    final shared = d.part(personal: false);
+    final shared = d.part(Audience.family);
     expect(Kind.values.expand((k) => shared.table(k).values), isEmpty);
-    expect(d.part(personal: true).items.single.text, 'Buch');
+    expect(d.part(Audience.personal).items.single.text, 'Buch');
 
     // Schickt der gemeinsame Abgleich etwas Persönliches, wird es verworfen.
-    expect(AppData.join(family: d, personal: AppData()).items, isEmpty);
+    expect(AppData().withPart(Audience.family, d).items, isEmpty);
+    expect(AppData().withPart(Audience.parents, d).items, isEmpty);
+    expect(d.withPart(Audience.parents, AppData()).items, hasLength(1));
+    expect(d.withPart(Audience.personal, AppData()).items, isEmpty);
+
+    d.put(PlannerList(id: id, sort: 1, name: 'Ideen'));
+    final shown = d.setAudience(d.list(id)!, Audience.parents);
+    expect(d.list(shown)!.audience, Audience.parents);
+    expect(d.items.single.audience, Audience.parents);
   });
 }

@@ -21,8 +21,8 @@ class ListEditor extends StatefulWidget {
 
   final PlannerList? list;
 
-  /// Bekommt die ID der gespeicherten Liste. Sie ändert sich, wenn eine Liste
-  /// persönlich wird oder nicht mehr ist.
+  /// Bekommt die ID der gespeicherten Liste. Sie ändert sich, wenn sich
+  /// ändert, wer die Liste sieht.
   final ValueChanged<String>? onSaved;
 
   /// Vorgaben für neue Listen.
@@ -40,7 +40,7 @@ class _ListEditorState extends State<ListEditor> {
   late String? _category = _old == null ? widget.categoryId : _old.categoryId;
   late String? _child = _old == null ? widget.childId : _old.childId;
   late bool _offers = _old?.offers ?? false;
-  late bool _personal = _old?.personal ?? false;
+  late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
   @override
@@ -56,17 +56,27 @@ class _ListEditorState extends State<ListEditor> {
       return false;
     }
     final state = context.read<AppState>();
+    if (!state.canUse(_audience)) {
+      // Das Konto ist inzwischen ein Kinderkonto.
+      setState(() => _audience = Audience.personal);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Listen nur für Eltern kann dein Konto nicht mehr '
+              'anlegen. Bitte wähle neu, wer die Liste sieht.')));
+      return false;
+    }
     if (_old != null &&
-        _old.personal &&
-        !_personal &&
+        _audience.index < _old.audience.index &&
         !await confirm(context,
-            title: 'Für alle sichtbar machen?',
-            text: 'Die ganze Familie sieht dann „$name“ mit allen Einträgen.',
+            title: _audience == Audience.family
+                ? 'Für alle sichtbar machen?'
+                : 'Für Eltern sichtbar machen?',
+            text: '${_audience == Audience.family ? 'Die ganze Familie sieht' : 'Alle Elternteile sehen'} '
+                'dann „$name“ mit allen Einträgen.',
             action: 'Sichtbar machen')) {
       return false;
     }
     final list = PlannerList(
-      id: _old?.id ?? (_personal ? newPersonalListId() : newId()),
+      id: _old?.id ?? newListId(_audience),
       sort: _old?.sort ?? newSort(),
       name: name,
       icon: _icon,
@@ -75,11 +85,11 @@ class _ListEditorState extends State<ListEditor> {
       offers: _offers,
     );
     late String id;
-    // Der neue Name einer gerade persönlich gewordenen Liste geht so nicht
-    // erst noch an die anderen: gespeichert wird beides in einem Schritt.
+    // Der neue Name einer Liste, die andere nicht mehr sehen sollen, geht so
+    // nicht erst noch an sie: gespeichert wird beides in einem Schritt.
     await state.update((d) {
       d.put(list);
-      id = d.setPersonal(list, _personal);
+      id = d.setAudience(list, _audience);
     });
     widget.onSaved?.call(id);
     return true;
@@ -90,7 +100,11 @@ class _ListEditorState extends State<ListEditor> {
     if (!await confirmDelete(context,
         title: 'Liste löschen?',
         text: '„${_old!.name}“ wird mit allen Einträgen '
-            '${_old.personal ? '' : 'bei allen '}gelöscht.')) {
+            '${switch (_old.audience) {
+          Audience.family => 'bei allen ',
+          Audience.parents => 'bei allen Eltern ',
+          Audience.personal => '',
+        }}gelöscht.')) {
       return false;
     }
     await state.delete(_old);
@@ -109,6 +123,10 @@ class _ListEditorState extends State<ListEditor> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
+    final audiences = [
+      for (final a in Audience.values)
+        if (state.canUse(a) || a == _old?.audience) a,
+    ];
     return EditorFrame(
       title: _old == null ? 'Neue Liste' : 'Liste',
       onSave: _save,
@@ -124,16 +142,27 @@ class _ListEditorState extends State<ListEditor> {
               prefixIcon: Icon(listIcon(_icon)),
               errorText: _error),
         ),
-        if (state.canHavePersonal || _personal)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            secondary: const Icon(Icons.lock_outline),
-            title: const Text('Persönlich'),
-            subtitle: Text('Nur du siehst diese Liste und ihre Einträge.'
-                '${_personal ? ' Kategorien sehen weiterhin alle.' : ''}'),
-            value: _personal,
-            onChanged: (v) => setState(() => _personal = v),
+        if (audiences.length > 1) ...[
+          const Text('Wer sieht die Liste?'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in audiences)
+                ChoiceChip(
+                  avatar: Icon(a.icon),
+                  showCheckmark: false,
+                  label: Text(a.label),
+                  selected: _audience == a,
+                  onSelected: (_) => setState(() => _audience = a),
+                ),
+            ],
           ),
+          Text(
+              '${_audience.description}'
+              '${_audience == Audience.family ? '' : ' Kategorien sehen weiterhin alle.'}',
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
         const Text('Kategorie'),
         Wrap(
           spacing: 8,

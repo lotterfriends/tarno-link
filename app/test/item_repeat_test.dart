@@ -191,7 +191,7 @@ void main() {
 
     test('Umzug der Liste erhält die Reihe', () {
       final d = data()..setDone('a', true, at: at);
-      final id = d.setPersonal(d.list('l')!, true);
+      final id = d.setAudience(d.list('l')!, Audience.personal);
       final done = d.itemsOf(id).firstWhere((i) => i.done);
       d.setDone(done.id, false, at: at);
       expect(d.items.single.repeat, isNotNull);

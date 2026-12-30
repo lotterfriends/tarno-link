@@ -164,7 +164,7 @@ void main() {
       (tester) async {
     init();
     final list =
-        PlannerList(id: newPersonalListId(), sort: 1, name: 'Geschenke');
+        PlannerList(id: newListId(Audience.personal), sort: 1, name: 'Geschenke');
     await state.put(list);
     await state.put(
         ListItem(id: 'i', sort: 1, listId: list.id, text: 'Halskette'));
@@ -181,18 +181,18 @@ void main() {
     expect(find.text('Rückgängig'), findsOneWidget);
     await tester.tap(find.byTooltip('Liste bearbeiten'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Persönlich'));
+    await tester.tap(find.text('Familie').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Abbrechen').last);
     await tester.pumpAndSettle();
-    expect(state.data.lists.single.personal, isTrue);
+    expect(state.data.lists.single.audience, Audience.personal);
     await tester.tap(find.text('Speichern'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sichtbar machen'));
     await tester.pumpAndSettle();
-    expect(state.data.lists.single.personal, isFalse);
+    expect(state.data.lists.single.audience, Audience.family);
     // Es bezöge sich noch auf die alte Liste.
     expect(find.text('Rückgängig'), findsNothing);
     // Die Liste bleibt offen, obwohl sie umgezogen ist.

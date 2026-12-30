@@ -522,10 +522,10 @@ class _ListScreenState extends State<ListScreen> {
                             style: titleStyle),
                       ),
                     ),
-                    if (list.personal)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 8),
-                        child: PersonalIcon(),
+                    if (list.audience != Audience.family)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: AudienceIcon(list.audience),
                       ),
                   ],
                 ),

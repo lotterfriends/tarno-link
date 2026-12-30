@@ -19,12 +19,12 @@ class AccountTiles extends StatelessWidget {
     final state = context.watch<AppState>();
     final sync = state.sync;
     return ListenableBuilder(
-      listenable: Listenable.merge([sync, state.personalSync]),
+      listenable: Listenable.merge([sync, for (final a in state.areas) a.sync]),
       builder: (context, _) {
         final account = sync.account;
         return Column(
           children: [
-            for (final s in [sync, state.personalSync])
+            for (final s in [sync, for (final a in state.areas) a.sync])
               if (s.notice case final notice?)
                 ValueTile(
                   leading: const Icon(Icons.info_outline),
@@ -37,21 +37,24 @@ class AccountTiles extends StatelessWidget {
                   ),
                 ),
             if (sync.enabled) ..._connection(context, sync),
-            if (state.personalError case final error?)
-              ValueTile(
-                leading: Icon(Icons.error_outline,
-                    color: Theme.of(context).colorScheme.error),
-                title: const Text('Persönliche Listen nur auf diesem Gerät'),
-                subtitle: Text('Der Server nimmt sie noch nicht an: $error'),
-              ),
-            if (sync.problem == null)
-              if (state.personalSync.problem case final problem?)
+            for (final area in state.areas) ...[
+              if (area.error case final error?)
                 ValueTile(
                   leading: Icon(Icons.error_outline,
                       color: Theme.of(context).colorScheme.error),
-                  title: const Text('Persönliche Listen nicht abgeglichen'),
-                  subtitle: Text(state.personalSync.error ?? problem.text),
+                  title: Text('${area.audience.lists} nur auf diesem Gerät'),
+                  subtitle:
+                      Text('Der Server nimmt sie noch nicht an: $error'),
                 ),
+              if (sync.problem == null)
+                if (area.sync.problem case final problem?)
+                  ValueTile(
+                    leading: Icon(Icons.error_outline,
+                        color: Theme.of(context).colorScheme.error),
+                    title: Text('${area.audience.lists} nicht abgeglichen'),
+                    subtitle: Text(area.sync.error ?? problem.text),
+                  ),
+            ],
             if (account == null)
               ValueTile(
                 leading: const Icon(Icons.login),

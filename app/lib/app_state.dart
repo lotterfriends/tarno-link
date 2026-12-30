@@ -8,9 +8,27 @@ import 'models.dart';
 import 'notifier.dart';
 import 'permissions.dart';
 import 'repository.dart';
+import 'sync/account_client.dart';
+import 'sync/sync_protocol.dart';
 import 'sync/sync_records.dart';
 import 'sync/sync_service.dart';
 import 'sync/tab_coordination.dart';
+
+/// Abgleich der Listen, die nicht die ganze Familie sieht: ein eigener Vault mit
+/// eigener Verbindung, den der Server nur berechtigten Konten öffnet.
+class PrivateArea {
+  PrivateArea._(this.audience, this.sync);
+
+  final Audience audience;
+  final SyncService sync;
+
+  /// Warum sich der Bereich nicht öffnen lässt; solange liegen seine Listen
+  /// nur auf diesem Gerät.
+  String? error;
+
+  bool _opening = false;
+  Timer? _retry;
+}
 
 /// Daten der App für die Oberfläche. Jede Änderung geht durch [update].
 class AppState extends ChangeNotifier {
@@ -23,24 +41,31 @@ class AppState extends ChangeNotifier {
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
-    sync = SyncService(_repo.family,
-        onRemoteData: _onRemoteData, networkChanges: networkChanges)
+    sync = SyncService(_repo.parts[Audience.family]!,
+        onRemoteData: (next) => _onRemoteData(Audience.family, next),
+        networkChanges: networkChanges)
       ..addListener(_onSyncChanged);
-    personalSync = SyncService(_repo.personal,
-        leaderLockName: 'tarno-link-personal-sync-leader',
-        onRemoteData: (next) => _replace(
-            AppData.join(family: data, personal: next)),
-        networkChanges: networkChanges);
+    PrivateArea area(Audience a) => PrivateArea._(
+        a,
+        SyncService(_repo.parts[a]!,
+            leaderLockName: 'tarno-link-${a.name}-sync-leader',
+            onRemoteData: (next) => _onRemoteData(a, next),
+            networkChanges: networkChanges));
+    personal = area(Audience.personal);
+    parents = area(Audience.parents);
+    parents.sync.addListener(_onParentsChanged);
     _tabs = otherTabChanges().listen((_) => _reload());
   }
 
   final Repository _repo;
   final Notifier _notifier;
 
-  /// Abgleich mit der Familie und, davon getrennt, der persönlichen Listen
-  /// zwischen den Geräten des eigenen Kontos.
+  /// Abgleich mit der Familie und, davon getrennt, der persönlichen Listen und
+  /// der Listen nur für Eltern.
   late final SyncService sync;
-  late final SyncService personalSync;
+  late final PrivateArea personal;
+  late final PrivateArea parents;
+  late final areas = [parents, personal];
   late final accounts = Accounts(this);
   late final StreamSubscription<void> _tabs;
 
@@ -57,13 +82,9 @@ class AppState extends ChangeNotifier {
   bool? _signedIn;
   bool? _backgroundSync;
   bool _rolesChecked = false;
-  bool _openingPersonal = false;
-  Timer? _personalRetry;
+  bool _checkingRole = false;
+  bool _droppingParents = false;
   bool _disposed = false;
-
-  /// Warum sich der persönliche Bereich nicht öffnen lässt; solange liegen
-  /// persönliche Listen nur auf diesem Gerät.
-  String? personalError;
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
@@ -71,82 +92,189 @@ class AppState extends ChangeNotifier {
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
 
-  /// Persönliche Listen gibt es nur mit Konto: Ohne sieht sie ohnehin niemand
-  /// sonst.
-  bool get canHavePersonal => sync.account != null;
+  /// Darf dieses Konto Listen für [audience] haben? Ohne Konto gibt es nur
+  /// gemeinsame, die sieht ohnehin niemand sonst.
+  bool canUse(Audience audience) => switch (audience) {
+        Audience.family => true,
+        Audience.parents =>
+          sync.account != null && can(Permission.parentLists),
+        Audience.personal => sync.account != null,
+      };
 
   Future<void> startSync() async {
     await sync.start();
     if (sync.account case final account?) {
       await claimPersonal(account.id);
-      await personalSync.start();
+      for (final area in areas) {
+        if (canUse(area.audience)) await area.sync.start();
+      }
     }
   }
 
   void pauseSync() {
     sync.pause();
-    personalSync.pause();
+    for (final area in areas) {
+      area.sync.pause();
+    }
   }
 
   void resumeSync() {
     sync.resume();
-    personalSync.resume();
+    for (final area in areas) {
+      area.sync.resume();
+    }
   }
 
-  /// Gibt es Änderungen, die der Server noch nicht hat? Ohne Abgleich ist
-  /// alles Persönliche noch nicht dort.
+  /// Gibt es Änderungen, die der Server noch nicht hat?
   Future<bool> hasPending() async =>
       await sync.hasPending() ||
-      (personalSync.enabled
-          ? await personalSync.hasPending()
-          : data.lists.any((l) => l.personal));
+      await _areaPending(parents) ||
+      await _areaPending(personal);
+
+  /// Ohne Abgleich ist noch nichts aus [area] auf dem Server.
+  Future<bool> _areaPending(PrivateArea area) async =>
+      area.sync.enabled ? area.sync.hasPending() : _holds(area);
+
+  bool _holds(PrivateArea area) =>
+      data.lists.any((l) => l.audience == area.audience);
 
   /// Merkt sich, dass die persönlichen Listen auf diesem Gerät dem Konto
   /// [accountId] gehören. Meldet sich jemand anderes an, verschwinden sie.
   Future<void> claimPersonal(String accountId) async {
     if (await _repo.loadPersonalOwner() == accountId) return;
     // Auch ohne bekannten Besitzer: Was hier liegt, gehört dann jemand anderem.
-    await _clearPersonal();
+    await _clearArea(personal);
     await _repo.savePersonalOwner(accountId);
   }
 
-  /// Liegen hier persönliche Listen, die nicht dem Konto [accountId] gehören?
-  Future<bool> holdsForeignPersonal(String? accountId) async =>
-      data.lists.any((l) => l.personal) &&
-      (accountId == null || await _repo.loadPersonalOwner() != accountId);
+  /// Gingen hier Listen verloren, wenn sich [accountId] anmeldet (`null` = ein
+  /// neues Konto)? Das sind persönliche eines anderen Kontos und, falls das
+  /// Konto die Listen nur für Eltern nicht behält ([keepsParents]), was davon
+  /// der Server noch nicht hat.
+  Future<bool> wouldDiscard(String? accountId,
+          {required bool keepsParents}) async =>
+      (_holds(personal) &&
+          (accountId == null ||
+              await _repo.loadPersonalOwner() != accountId)) ||
+      (!keepsParents && await _areaPending(parents));
 
-  Future<void> _clearPersonal() async {
-    personalError = null;
-    await personalSync.disable();
-    await _repo.exclusive(() => _repo.personal.saveAll(AppData()));
-    await _repo.savePersonalOwner(null);
-    _replace(data.part(personal: false));
+  Future<void> clearParents() => _clearArea(parents);
+
+  /// Entfernt alles aus [area] von diesem Gerät, nicht vom Server.
+  Future<void> _clearArea(PrivateArea area) async {
+    area.error = null;
+    await area.sync.disable();
+    await _repo
+        .exclusive(() => _repo.parts[area.audience]!.saveAll(AppData()));
+    if (area == personal) await _repo.savePersonalOwner(null);
+    if (!_disposed) _replace(data.withPart(area.audience, AppData()));
   }
 
-  void _openPersonal() {
-    if (_openingPersonal ||
-        personalSync.enabled ||
+  void _open(PrivateArea area) {
+    if (area._opening ||
+        area.sync.enabled ||
         sync.status != SyncStatus.online ||
-        sync.account == null) {
+        !canUse(area.audience)) {
       return;
     }
-    _openingPersonal = true;
-    unawaited(accounts.openPersonal().then((_) {
+    area._opening = true;
+    final token = sync.account!.token;
+    unawaited(accounts.openArea(area).then((_) {
       if (_disposed) return;
-      _openingPersonal = false;
-      personalError = null;
+      area
+        .._opening = false
+        ..error = null;
       notifyListeners();
       // Inzwischen kann sich ein anderes Konto angemeldet haben.
-      _openPersonal();
+      _open(area);
     }, onError: (Object e) {
       if (_disposed) return;
-      _openingPersonal = false;
-      personalError = '$e';
+      area._opening = false;
+      if (sync.account?.token != token) return _open(area);
+      if (area == parents &&
+          e is AccountException &&
+          e.code == SyncErrorCode.forbidden) {
+        // Wahrscheinlich ist dieses Konto jetzt ein Kinderkonto.
+        unawaited(_checkParentRole());
+      }
+      area.error = '$e';
       notifyListeners();
-      _personalRetry?.cancel();
-      _personalRetry = Timer(const Duration(minutes: 1), _openPersonal);
-      debugPrint('Persönliche Listen nicht abgeglichen: $e');
+      area._retry?.cancel();
+      area._retry = Timer(const Duration(minutes: 1), () => _open(area));
+      debugPrint('Bereich ${area.audience.name} nicht abgeglichen: $e');
     }));
+  }
+
+  /// Verweigert der Server den Bereich der Eltern, ist dieses Konto
+  /// wahrscheinlich jetzt ein Kinderkonto. Die Verbindung der Familie erfährt
+  /// das erst beim nächsten Verbinden.
+  void _onParentsChanged() {
+    if (parents.sync.forbidden &&
+        parents.sync.account?.token == sync.account?.token) {
+      unawaited(_checkParentRole());
+    }
+  }
+
+  Future<void> _checkParentRole() async {
+    if (_checkingRole || sync.account == null) return;
+    _checkingRole = true;
+    try {
+      final role = await accounts.refreshRole();
+      // Doch Elternteil: Dann kennt der Server den Bereich nicht mehr, etwa
+      // nach einer Wiederherstellung. Neu öffnen lädt die Listen wieder hoch.
+      if (role == Role.parent && parents.sync.forbidden && !_disposed) {
+        await parents.sync.disable();
+        _open(parents);
+      }
+    } catch (e) {
+      // Beim nächsten Versuch des Abgleichs erneut.
+      debugPrint('Rolle nicht abgefragt: $e');
+    } finally {
+      _checkingRole = false;
+    }
+  }
+
+  /// Kinderkonten behalten nichts, was nur für Eltern ist.
+  Future<void> _dropParents() async {
+    if (_droppingParents ||
+        sync.account == null ||
+        canUse(Audience.parents) ||
+        !(parents.sync.enabled || _holds(parents))) {
+      return;
+    }
+    _droppingParents = true;
+    try {
+      await _keepUnsentParents(sync.account!.id);
+      await _clearArea(parents);
+    } finally {
+      _droppingParents = false;
+    }
+  }
+
+  /// Macht Elternlisten, die nur auf diesem Gerät liegen, zu persönlichen:
+  /// War es vorher eine gemeinsame, ist die bei den anderen schon gelöscht, und
+  /// sie wäre sonst ganz verloren.
+  Future<void> _keepUnsentParents(String accountId) async {
+    if (await _repo.loadPersonalOwner() != accountId) return;
+    final enabled = parents.sync.enabled;
+    final pending = await parents.sync.pendingNames();
+    bool unsent(Entity e) =>
+        !enabled || pending.contains('${e.kind.prefix}:${e.id}');
+    List<PlannerList> only(AppData d) => [
+          for (final l in d.lists)
+            if (l.audience == Audience.parents &&
+                unsent(l) &&
+                d.itemsOf(l.id).every(unsent))
+              l,
+        ];
+    if (only(data).isEmpty) return;
+    await update((d) {
+      for (final l in only(d)) {
+        d.setAudience(l, Audience.personal);
+      }
+    });
+    sync.notice = 'Dein Konto ist jetzt ein Kinderkonto. Listen nur für '
+        'Eltern, die noch nicht abgeglichen waren, sind jetzt persönlich.';
   }
 
   void _onSyncChanged() {
@@ -157,7 +285,8 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     _checkRoles();
-    _openPersonal();
+    unawaited(_dropParents());
+    areas.forEach(_open);
     _updateBackgroundSync();
   }
 
@@ -183,7 +312,10 @@ class AppState extends ChangeNotifier {
   Future<void> listenBackground() =>
       _notifier.listen(() async {
         const timeout = Duration(seconds: 30);
-        await Future.wait([sync.syncNow(timeout), personalSync.syncNow(timeout)]);
+        await Future.wait([
+          sync.syncNow(timeout),
+          for (final area in areas) area.sync.syncNow(timeout),
+        ]);
       });
 
   void _updateBackgroundSync() {
@@ -198,7 +330,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onRemoteData(AppData next) {
+  void _onRemoteData(Audience audience, AppData part) {
+    final next = data.withPart(audience, part);
     final account = sync.account;
     if (notify && account != null) {
       final checked =
@@ -207,12 +340,14 @@ class AppState extends ChangeNotifier {
         unawaited(_notifier.show(n.id, n.title, n.body));
       }
     }
-    _replace(AppData.join(family: next, personal: data));
+    _replace(next);
   }
 
   void _localChanged() {
     sync.localChanged();
-    personalSync.localChanged();
+    for (final area in areas) {
+      area.sync.localChanged();
+    }
   }
 
   /// Ein anderer Tab hat gespeichert.
@@ -246,7 +381,9 @@ class AppState extends ChangeNotifier {
   /// Beendet den Sync und entfernt alle Daten von diesem Gerät.
   Future<void> clear() async {
     await sync.disable();
-    await _clearPersonal();
+    for (final area in areas) {
+      await _clearArea(area);
+    }
     await _repo.exclusive(() => _repo.saveAll(AppData()));
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
@@ -279,11 +416,14 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _tabs.cancel();
-    _personalRetry?.cancel();
     sync
       ..removeListener(_onSyncChanged)
       ..dispose();
-    personalSync.dispose();
+    parents.sync.removeListener(_onParentsChanged);
+    for (final area in areas) {
+      area._retry?.cancel();
+      area.sync.dispose();
+    }
     super.dispose();
   }
 }

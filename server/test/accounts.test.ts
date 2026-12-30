@@ -201,7 +201,7 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       const invite = b64(16);
       assert.equal((await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }))['error'], ErrorCode.sessionInvalid);
       await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }, a.token);
-      assert.deepEqual(await call({ op: 'invitation', invite }), { box: 'SU5W' });
+      assert.deepEqual(await call({ op: 'invitation', invite }), { box: 'SU5W', role: 'child' });
       // Ein vergebener Name verbraucht die Einladung nicht.
       const join = { op: 'register', auth: b64(32), vault: a.vault, box: 'QkJC', invite };
       assert.equal((await call({ ...join, user: a.user }))['error'], ErrorCode.userTaken);
@@ -379,6 +379,59 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       // Mit dem Konto verschwinden die Daten.
       await call({ op: 'remove', id: a.id }, b.token);
       assert.equal((await store.head(vaultHash(Buffer.from(vault, 'base64')))).deleted, true);
+    });
+
+    test('Bereich der Eltern: für alle Elternteile, nie für Kinder', async () => {
+      const a = await family();
+      const b = await join(a);
+      const kid = await join(a, 'child');
+      const vault = b64(16);
+      const create = { op: 'parents', vault, box: 'UEVS' };
+      assert.equal((await call(create, kid.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call(create, a.token), { box: 'UEVS' });
+      assert.deepEqual(await call({ ...create, vault: b64(16), box: 'QkJC' }, b.token), { box: 'UEVS' });
+      assert.equal((await call(create, kid.token))['error'], ErrorCode.forbidden);
+      // Weder ein persönlicher Bereich noch eine neue oder andere Familie.
+      const other = await family();
+      for (const [request, token] of [
+        [{ ...create, op: 'personal' }, kid.token],
+        [create, other.token],
+        [{ op: 'register', user: newUser(), auth: b64(32), vault, box: 'QUFB' }, undefined],
+      ] as const) {
+        assert.equal((await call(request, token))['error'], ErrorCode.forbidden);
+      }
+
+      const { conn } = await sync(vault, a.token);
+      const live = await sync(vault, b.token);
+      assert.equal(live.reply['frame'], Op.synced);
+      conn.ws.send(encodePush(1, [{ key: Buffer.alloc(16, 1), data: Buffer.from('geheim') }]));
+      assert.equal((await live.conn.next())[0], Op.changes);
+      assert.equal((await sync(vault, kid.token)).reply['error'], ErrorCode.forbidden);
+      assert.equal((await sync(vault, other.token)).reply['error'], ErrorCode.sessionInvalid);
+      assert.equal((await sync(vault)).reply['error'], ErrorCode.sessionInvalid);
+
+      // Löschen geht nur zusammen mit der Familie.
+      const vandal = await sync(vault, a.token);
+      assert.equal((await vandal.conn.next())[0], Op.synced);
+      vandal.conn.ws.send(Buffer.from([Op.deleteVault]));
+      assert.equal(parse(await vandal.conn.next())['error'], ErrorCode.forbidden);
+      assert.equal((await store.head(vaultHash(Buffer.from(vault, 'base64')))).deleted, false);
+
+      // Wer Kind wird, verliert den Zugang sofort, bleibt aber angemeldet.
+      await call({ op: 'role', id: b.id, role: 'child' }, a.token);
+      assert.equal(parse(await live.conn.next())['error'], ErrorCode.forbidden);
+      assert.equal((await sync(vault, b.token)).reply['error'], ErrorCode.forbidden);
+      assert.equal((await sync(a.vault, b.token)).reply['frame'], Op.synced);
+      await call({ op: 'role', id: kid.id, role: 'parent' }, a.token);
+      assert.equal((await sync(vault, kid.token)).reply['frame'], Op.changes);
+
+      // Geht ein Elternteil, bleiben die Daten, mit der Familie verschwinden sie.
+      const hash = vaultHash(Buffer.from(vault, 'base64'));
+      await call({ op: 'remove', id: b.id }, a.token);
+      await call({ op: 'remove', id: kid.id }, a.token);
+      assert.equal((await store.head(hash)).deleted, false);
+      await call({ op: 'remove', id: a.id }, a.token);
+      assert.equal((await store.head(hash)).deleted, true);
     });
 
     test('Passwort raten wird gebremst, ungültige Befehle werden abgewiesen', async () => {

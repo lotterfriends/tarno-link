@@ -230,11 +230,12 @@ class _AccountFormState extends State<AccountForm> {
   Future<bool> _confirmDiscard() async =>
       mounted &&
       await confirm(context,
-          title: 'Persönliche Listen entfernen?',
-          text: 'Auf diesem Gerät liegen persönliche Listen eines anderen '
-              'Kontos. Wenn du fortfährst, werden sie hier entfernt. Gibt es '
-              'das Konto nicht mehr, sind sie dann verloren. Sind es deine, '
-              'mach sie vorher in der App für alle sichtbar.',
+          title: 'Listen entfernen?',
+          text: 'Auf diesem Gerät liegen Listen, die das andere Konto nicht '
+              'sehen darf. Wenn du fortfährst, werden sie hier entfernt. Was '
+              'nur auf diesem Gerät ist oder zu einem gelöschten Konto '
+              'gehört, ist dann verloren. Sind es deine, mach sie vorher in '
+              'der App für alle sichtbar.',
           action: 'Entfernen und fortfahren');
 
   Future<void> _passkey() async {

@@ -2,7 +2,7 @@ import 'sync/sync_records.dart';
 
 /// Was nicht jedes Konto darf. Neue Einschränkungen gehören nur hierher.
 ///
-/// [manageFamily] setzt auch der Server durch. Alles andere prüft allein die
+/// [manageFamily] und [parentLists] setzt auch der Server durch. Alles andere prüft allein die
 /// App: Die Inhalte sind verschlüsselt, der Server kann sie nicht unterscheiden.
 enum Permission {
   /// Konten einladen, entfernen, Rollen ändern.
@@ -10,6 +10,9 @@ enum Permission {
 
   /// Kinder anlegen, bearbeiten, löschen.
   manageChildren,
+
+  /// Listen nur für Eltern sehen und anlegen.
+  parentLists,
 }
 
 const _childMay = <Permission>{};

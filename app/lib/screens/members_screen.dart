@@ -297,8 +297,10 @@ class _RoleDialogState extends State<_RoleDialog> {
               ),
               const SizedBox(height: 12),
               Text(_role == Role.parent
-                  ? 'Darf Kinder anlegen und die Konten der Familie verwalten.'
-                  : 'Darf keine Kinder anlegen und keine Konten verwalten.'),
+                  ? 'Darf Kinder anlegen und die Konten der Familie verwalten. '
+                      'Sieht auch Listen nur für Eltern.'
+                  : 'Darf keine Kinder anlegen und keine Konten verwalten. '
+                      'Sieht keine Listen nur für Eltern.'),
               if (_role == Role.child) ...[
                 const SizedBox(height: 16),
                 ChildDropdown(
