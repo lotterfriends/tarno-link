@@ -538,6 +538,17 @@ void main() {
     await tap(find.text('Bauchschmerzen'));
     expect(find.textContaining('Stärke: stark', findRichText: true),
         findsOneWidget);
+    await state.put(DiaryEntry(
+        id: 'alt',
+        sort: 1,
+        diaryId: state.data.diaries.single.id,
+        at: addDays(today(), -30)));
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Als PDF exportieren'));
+    expect(find.text('2 Einträge'), findsOneWidget);
+    await tap(find.text('Letzte 30 Tage'));
+    expect(find.text('1 Eintrag'), findsOneWidget);
+    await tap(find.text('Abbrechen'));
     // Übersteht einen Neustart.
     expect((await Repository().load()).diaries, hasLength(1));
     await tester.tap(find.byType(BackButton));

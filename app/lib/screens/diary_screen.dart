@@ -7,6 +7,7 @@ import '../icons.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/diary_export.dart';
 import '../widgets/diary_tile.dart';
 import 'diary_editors.dart';
 
@@ -47,6 +48,13 @@ class _DiaryScreenState extends State<DiaryScreen> {
         ]),
         actions: [
           if (diary.audience != Audience.family) AudienceIcon(diary.audience),
+          if (entries.isNotEmpty)
+            IconButton(
+              tooltip: 'Als PDF exportieren',
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              onPressed: () => showDialog<void>(
+                  context: context, builder: (_) => DiaryExportDialog(diary)),
+            ),
           IconButton(
             tooltip: 'Tagebuch bearbeiten',
             icon: const Icon(Icons.edit_outlined),

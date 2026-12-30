@@ -18,6 +18,10 @@ String formatDateShort(DateTime t) =>
     DateFormat(t.year == today().year ? 'E d. MMM' : 'E d. MMM y', _de)
         .format(t);
 
+/// „Di. 05.01.2027“, immer mit Jahr.
+String formatDateNumeric(DateTime t) =>
+    DateFormat('E dd.MM.y', _de).format(t);
+
 String formatMonth(DateTime t) => DateFormat('MMMM y', _de).format(t);
 
 /// „Heute“, „Morgen“, „Gestern“, sonst das Datum.
