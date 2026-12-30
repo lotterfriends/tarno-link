@@ -171,6 +171,7 @@ class _SearchScreenState extends State<SearchScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text('„${item.text}“ erledigt, der nächste Termin steht an'),
+        persist: false,
         action: SnackBarAction(
             label: 'Rückgängig', onPressed: () => state.setDone(item, false)),
       ));
