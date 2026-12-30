@@ -82,6 +82,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
     return Scaffold(
       appBar: AppBar(
         actions: [
+          FavoriteButton(recipe),
           IconButton(
             tooltip: 'Rezept bearbeiten',
             icon: const Icon(Icons.edit_outlined),
@@ -196,6 +197,29 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Herz, das ein Rezept für alle zum Lieblingsrezept macht.
+class FavoriteButton extends StatelessWidget {
+  const FavoriteButton(this.recipe, {super.key});
+
+  final Recipe recipe;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final on = state.data.isFavorite(recipe);
+    return IconButton(
+      tooltip: on
+          ? '${recipe.name} ist ein Lieblingsrezept, entfernen'
+          : '${recipe.name} als Lieblingsrezept merken',
+      isSelected: on,
+      icon: const Icon(Icons.favorite_border),
+      selectedIcon: Icon(Icons.favorite,
+          color: Theme.of(context).colorScheme.primary),
+      onPressed: () => state.update((d) => d.setFavorite(recipe.id, !on)),
     );
   }
 }

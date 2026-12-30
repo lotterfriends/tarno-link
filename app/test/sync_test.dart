@@ -89,6 +89,7 @@ AppData fullData() => AppData()
       steps: 'Kochen.',
       source: 'https://rezepte.example/suppe',
       photo: 'AAAA'))
+  ..put(const Favorite(id: 'r', sort: 12))
   ..put(Meal(
       id: 'p',
       sort: 10,
@@ -145,7 +146,7 @@ void main() {
   test('Alle Daten werden zu Datensätzen und zurück', () {
     final records = recordsOf(fullData());
     expect(records.keys, {
-      'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'c:p', //
+      'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'f:r', 'c:p', //
       'p:l:frische milch', 'd:d', 't:t',
     });
     final copy = AppData();

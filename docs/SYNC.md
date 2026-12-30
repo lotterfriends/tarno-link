@@ -108,6 +108,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
 | `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken), `seen?` (ms, siehe [Freigaben per Link](#freigaben-per-link)). `id` ist die der Liste |
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
+| `f` | Lieblingsrezept der Familie | nur `id` (dieselbe wie beim Rezept) und `sort`. Eigener Datensatz, damit ein Herz keine gleichzeitige Änderung am Rezept überschreibt |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 
@@ -121,4 +122,4 @@ Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms)
 
 **Tagebücher umziehen:** Wechselt ein Tagebuch den Bereich, stehen seine bisherigen IDs in `former`. Seine Einträge bekommen die ID `<neues Tagebuch>~<alte ID, nach dem letzten ~>`. Trifft später noch ein Eintrag für eine der früheren IDs ein, weil ein Gerät kein Netz hatte, zieht ihn der Client genauso um und löscht den alten.
 
-**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge, früheren Einträge und ihre Freigabe, bei einem Tagebuch dessen Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge, früheren Einträge und ihre Freigabe, bei einem Tagebuch dessen Einträge, bei einem Rezept das Herz. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.

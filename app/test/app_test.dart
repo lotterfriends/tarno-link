@@ -761,6 +761,50 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Lieblingsrezepte markieren und filtern', (tester) async {
+    init();
+    await state.put(const Recipe(id: 'a', sort: 0, name: 'Auflauf'));
+    await state.put(const Recipe(
+        id: 'b', sort: 1, name: 'Brot', steps: 'Backen.'));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lieblingsrezepte'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Noch keine Lieblingsrezepte'), findsOneWidget);
+    await tester.tap(find.text('Lieblingsrezepte'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Brot als Lieblingsrezept merken'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lieblingsrezepte'));
+    await tester.pumpAndSettle();
+    expect(find.text('Auflauf'), findsNothing);
+
+    // Bearbeiten lässt das Herz und den Rest stehen.
+    await tester.tap(find.text('Brot'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Rezept bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Fladen');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final r = state.data.recipe('b')!;
+    expect((r.name, r.steps, state.data.isFavorite(r)),
+        ('Fladen', 'Backen.', true));
+    await tester
+        .tap(find.byTooltip('Fladen ist ein Lieblingsrezept, entfernen'));
+    await tester.pumpAndSettle();
+    expect(state.data.isFavorite(r), isFalse);
+
+    // Mit dem Rezept verschwindet das Herz, und es kommt nicht zurück.
+    await state.update((d) => d.setFavorite('b', true));
+    await state.delete(r);
+    await state.update((d) => d.setFavorite('b', true));
+    expect(state.data.table(Kind.favorite), isEmpty);
+  });
+
   testWidgets('Gericht ohne Tag anlegen und einem Tag zuordnen',
       (tester) async {
     init();
