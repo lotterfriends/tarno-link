@@ -60,7 +60,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
-| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds), `title`, `text` |

@@ -199,6 +199,7 @@ class PlannerList extends Entity {
     this.categoryId,
     this.personId,
     this.offers = false,
+    this.showImages = false,
   });
 
   final String name;
@@ -215,6 +216,9 @@ class PlannerList extends Entity {
 
   /// Angebotsliste: Einträge haben Markt, Preis und Gültigkeit.
   final bool offers;
+
+  /// Bilder der Einträge schon in der Liste zeigen, nicht erst beim Öffnen.
+  final bool showImages;
 
   /// Was nicht alle sehen, wird getrennt gespeichert und abgeglichen, siehe
   /// [AppData.part]. Ändern mit [AppData.setAudience].
@@ -233,6 +237,7 @@ class PlannerList extends Entity {
         if (categoryId != null) 'category': categoryId,
         if (personId != null) 'child': personId,
         if (offers) 'offers': true,
+        if (showImages) 'images': true,
       };
 
   factory PlannerList.fromJson(Map<String, dynamic> j) => PlannerList(
@@ -243,6 +248,7 @@ class PlannerList extends Entity {
         categoryId: j['category'] as String?,
         personId: j['child'] as String?,
         offers: j['offers'] == true,
+        showImages: j['images'] == true,
       );
 }
 
@@ -1402,7 +1408,8 @@ class AppData {
         icon: old.icon,
         categoryId: old.categoryId,
         personId: old.personId,
-        offers: old.offers));
+        offers: old.offers,
+        showImages: old.showImages));
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
       put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));

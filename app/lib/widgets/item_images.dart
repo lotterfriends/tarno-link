@@ -98,33 +98,36 @@ class _StoredImageState extends State<StoredImage> {
       );
 }
 
-/// Erstes Bild eines Eintrags mit der Zahl der übrigen, öffnet alle groß.
-class ItemImagesButton extends StatelessWidget {
-  const ItemImagesButton(this.images, {super.key, required this.title});
+/// Bilder eines Eintrags in der Liste, Antippen zeigt sie groß.
+class ItemImagesRow extends StatelessWidget {
+  const ItemImagesRow(this.images, {super.key, required this.title});
 
   final List<ItemImage> images;
   final String title;
 
-  static const _size = 44.0;
+  static const _size = 96.0;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        label: 'Bilder zu $title',
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => showItemImages(context, images),
-          child: Badge(
-            isLabelVisible: images.length > 1,
-            label: Text('${images.length}'),
-            child: StoredImage(
-              images.first,
-              key: ValueKey(images.first.id),
-              size: _size,
-              builder: (jpeg) => ImageThumb(jpeg, size: _size),
+  Widget build(BuildContext context) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (i, image) in images.indexed)
+            Semantics(
+              key: ValueKey(image.id),
+              button: true,
+              label: 'Bild ${i + 1} zu $title',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => showItemImages(context, images, first: i),
+                child: StoredImage(
+                  image,
+                  size: _size,
+                  builder: (jpeg) => ImageThumb(jpeg, size: _size),
+                ),
+              ),
             ),
-          ),
-        ),
+        ],
       );
 }
 

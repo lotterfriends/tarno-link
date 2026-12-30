@@ -249,9 +249,16 @@ void main() {
     d.restore(moved, parts);
     expect(d.imagesOf(moved), hasLength(1));
 
+    // Zusammen gewählte bleiben in der gewählten Reihenfolge.
+    final more = NewItemImage.all(['B', 'C', 'D']);
+    for (final i in more) {
+      i.addTo(d, moved);
+    }
+    expect(d.imagesOf(moved).skip(1).map((i) => i.id), more.map((i) => i.id));
+
     // Unvollständig empfangen: noch nicht zeigen.
     d.table(Kind.image).remove(parts.first.id);
-    expect(d.imagesOf(moved), isEmpty);
+    expect(d.imagesOf(moved), hasLength(3));
     d.delete(d.list(id)!);
     expect(d.imageParts, isEmpty);
     // Die ID steht in Dateinamen.

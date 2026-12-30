@@ -384,10 +384,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Supermarkt'));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(Badge), matching: find.text('2')),
-        findsOneWidget);
+    // Bilder zeigt die Liste erst, wenn man es einschaltet.
+    expect(find.textContaining('2 Bilder', findRichText: true), findsOneWidget);
+    expect(find.byType(ImageThumb), findsNothing);
+    await tester.tap(find.byTooltip('Liste bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+        find.text('Bilder in der Liste zeigen'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Bilder in der Liste zeigen'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageThumb), findsNWidgets(2));
 
-    await tester.tap(find.byType(ItemImagesButton));
+    await tester.tap(find.byType(ImageThumb).first);
     await tester.pumpAndSettle();
     expect(find.text('1 von 2'), findsOneWidget);
     await tester.tap(find.byTooltip('Nächstes Bild'));

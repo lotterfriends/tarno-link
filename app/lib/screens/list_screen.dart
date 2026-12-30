@@ -81,7 +81,7 @@ class _ListScreenState extends State<ListScreen> {
       due: _due,
       repeat: _repeat,
     );
-    final images = _images.jpegs.map(NewItemImage.new).toList();
+    final images = NewItemImage.all(_images.jpegs);
     setState(() {
       _due = _repeat = null;
       _images.clear();
@@ -238,6 +238,12 @@ class _ListScreenState extends State<ListScreen> {
               : 'gültig bis ${formatDateShort(item.validUntil!)}',
           expired
         ),
+      if (images.isNotEmpty && !list.showImages)
+        (
+          Icons.image_outlined,
+          images.length == 1 ? '1 Bild' : '${images.length} Bilder',
+          false
+        ),
       if (item.note.isNotEmpty) (null, item.note, false),
     ];
     final tile = Dismissible(
@@ -270,45 +276,47 @@ class _ListScreenState extends State<ListScreen> {
                   ? TextStyle(color: scheme.onSurfaceVariant)
                   : null,
         ),
-        subtitle: details.isEmpty
+        subtitle: details.isEmpty && !(list.showImages && images.isNotEmpty)
             ? null
-            : Text.rich(
-                TextSpan(children: [
-                  for (final (i, (icon, text, red)) in details.indexed) ...[
-                    if (i > 0) const TextSpan(text: ' · '),
-                    if (icon != null)
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Icon(icon,
-                              size: 14,
-                              color: red
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant),
-                        ),
-                      ),
-                    TextSpan(
-                        text: text,
-                        style: red ? TextStyle(color: scheme.error) : null),
-                  ],
-                ]),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-        trailing: item.price == null && images.isEmpty
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 12,
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (item.price case final price?)
-                    Text(formatPrice(price),
-                        style: Theme.of(context).textTheme.titleMedium),
-                  if (images.isNotEmpty)
-                    ItemImagesButton(images, title: item.text),
+                  if (details.isNotEmpty)
+                    Text.rich(
+                        TextSpan(children: [
+                          for (final (i, (icon, text, red)) in details.indexed) ...[
+                            if (i > 0) const TextSpan(text: ' · '),
+                            if (icon != null)
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Icon(icon,
+                                      size: 14,
+                                      color: red
+                                          ? scheme.error
+                                          : scheme.onSurfaceVariant),
+                                ),
+                              ),
+                            TextSpan(
+                                text: text,
+                                style: red ? TextStyle(color: scheme.error) : null),
+                          ],
+                        ]),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  if (list.showImages && images.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: ItemImagesRow(images, title: item.text),
+                    ),
                 ],
               ),
+        trailing: item.price == null
+            ? null
+            : Text(formatPrice(item.price!),
+                style: Theme.of(context).textTheme.titleMedium),
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
       ),
     );

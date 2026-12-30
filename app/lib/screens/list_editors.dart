@@ -42,6 +42,7 @@ class _ListEditorState extends State<ListEditor> {
   late String? _category = _old == null ? widget.categoryId : _old.categoryId;
   late String? _person = _old == null ? widget.personId : _old.personId;
   late bool _offers = _old?.offers ?? false;
+  late bool _showImages = _old?.showImages ?? false;
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
 
@@ -78,6 +79,7 @@ class _ListEditorState extends State<ListEditor> {
       categoryId: _category,
       personId: _person,
       offers: _offers,
+      showImages: _showImages,
     );
     late String id;
     // Der neue Name einer Liste, die andere nicht mehr sehen sollen, geht so
@@ -186,6 +188,13 @@ class _ListEditorState extends State<ListEditor> {
             _offers = v;
             if (v && _icon == 'list') _icon = 'offer';
           }),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Bilder in der Liste zeigen'),
+          subtitle: const Text('Sonst erst beim Öffnen eines Eintrags'),
+          value: _showImages,
+          onChanged: (v) => setState(() => _showImages = v),
         ),
         const Text('Icon'),
         IconPicker(
@@ -320,7 +329,7 @@ class _ItemEditorState extends State<ItemEditor> {
     });
     if (_textError != null || _priceError != null) return false;
     final store = _store.text.trim();
-    final images = _added.jpegs.map(NewItemImage.new).toList();
+    final images = NewItemImage.all(_added.jpegs);
     await context.read<AppState>().update(images: {
       for (final i in images) ...i.contents,
     }, (d) {
