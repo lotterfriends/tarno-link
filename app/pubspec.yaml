@@ -34,6 +34,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_local_notifications: ^23.2.0
+  flutter_web_plugins:
+    sdk: flutter
+  http: ^1.7.0
   image: ^4.15.1
   intl: ^0.20.3
   material_ui: ^1.1.0

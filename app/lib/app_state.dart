@@ -10,6 +10,7 @@ import 'models.dart';
 import 'notifier.dart';
 import 'permissions.dart';
 import 'repository.dart';
+import 'shares.dart';
 import 'sync/account_client.dart';
 import 'sync/sync_protocol.dart';
 import 'sync/sync_records.dart';
@@ -57,6 +58,7 @@ class AppState extends ChangeNotifier {
     personal = area(Audience.personal);
     parents = area(Audience.parents);
     parents.sync.addListener(_onParentsChanged);
+    shares = Shares(this);
     _tabs = otherTabChanges().listen((_) => _reload());
   }
 
@@ -70,6 +72,7 @@ class AppState extends ChangeNotifier {
   late final PrivateArea parents;
   late final areas = [parents, personal];
   late final accounts = Accounts(this);
+  late final Shares shares;
   late final StreamSubscription<void> _tabs;
 
   AppData data;
@@ -407,6 +410,7 @@ class AppState extends ChangeNotifier {
           sync.syncNow(timeout),
           for (final area in areas) area.sync.syncNow(timeout),
         ]);
+        await shares.settle(timeout);
       });
 
   void _updateBackgroundSync() {
@@ -427,12 +431,40 @@ class AppState extends ChangeNotifier {
     if (notify && account != null) {
       final checked =
           newlyChecked(data, next, me: account.id, since: account.since);
-      for (final n in checkedNotices(next, checked)) {
-        unawaited(_notifier.show(n.id, n.title, n.body));
-      }
+      _showChecked(next, checked);
     }
-    _replace(next);
+    shares.remoteChange(() => _replace(next));
     if (next.hasLateEntries) unawaited(update((d) => d.adoptLateEntries()));
+  }
+
+  void _showChecked(AppData data, List<ListItem> checked) {
+    for (final n in checkedNotices(data, checked)) {
+      unawaited(_notifier.show(n.id, n.title, n.body));
+    }
+  }
+
+  /// Überträgt, was Besucher freigegebener Listen abgehakt haben. Die anderen
+  /// Geräte erfahren es wie jede Änderung über den Abgleich.
+  Future<void> applyGuestChecks(
+      List<({String listId, GuestCheck? check, DateTime at})> checks) async {
+    final changed = <String>{};
+    await update((d) {
+      for (final (:listId, :check, :at) in checks) {
+        final share = d.share(listId);
+        final ms = at.millisecondsSinceEpoch;
+        // Zurückgezogen, oder ein anderes Gerät war schneller.
+        if (share == null || ms <= share.seen) continue;
+        d.put(share.withSeen(ms));
+        if (check != null && d.applyGuestCheck(listId, check, at)) {
+          changed.add(check.itemId);
+        }
+      }
+    });
+    if (!notify) return;
+    _showChecked(data, [
+      for (final i in data.items)
+        if (changed.contains(i.id) && i.done && i.guest != null) i,
+    ]);
   }
 
   void _localChanged() {
@@ -521,6 +553,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _tabs.cancel();
+    shares.dispose();
     sync
       ..removeListener(_onSyncChanged)
       ..dispose();

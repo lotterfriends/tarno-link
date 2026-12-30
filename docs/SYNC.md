@@ -14,6 +14,10 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 | `{"op":"session","token"}` | `id`, `role`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
 | `{"op":"personal","vault","box"}` | `box`. Liefert den persönlichen Bereich des Kontos; gibt es noch keinen, wird er mit den mitgeschickten Werten angelegt |
 | `{"op":"parents","vault","box"}` | `box`. Ebenso für den Bereich der Eltern. Fehler 15: kein Elternteil |
+| `{"op":"shares","vault"}` | `shares`: Liste aus `id`, `rev`, `check` und `checks` (Vermerke von Besuchern mit `nr`, `box` und `at`), siehe [Freigaben per Link](#freigaben-per-link) |
+| `{"op":"share-put","vault","id","rev","box","check?","applied?"}` | – Fehler 3: zu groß, 7: voll, 15: Kinderkonten legen keine neuen an |
+| `{"op":"share-check","vault","id","check"}` | – stellt nur um, ob Besucher abhaken dürfen; `id` wie in der Antwort auf `shares`. Fehler 15: Kinderkonto |
+| `{"op":"share-remove","vault","id"}` | – `id` wie in der Antwort auf `shares` |
 | `{"op":"logout","token"}` | – |
 
 `auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
@@ -28,7 +32,22 @@ Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgegli
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t` und `b`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b` und `s`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+
+
+## Freigaben per Link
+
+Eine Liste ist freigegeben, solange es zu ihr einen Datensatz `s` gibt. Sein `code` hat dasselbe Format wie ein Sync-Code, ist aber nur für diese Freigabe. Der Link ist die Adresse der Webapp mit `#liste=<Code>`. Aus dem Code entstehen per HKDF-SHA256 mit dem Salt `tarno-link-share-v1` die ID (Info `id`, 16 Byte), der Schlüssel der `box` (Info `box`, 32 Byte) und der für `rev` (Info `rev`, 32 Byte).
+
+`box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `check?` (Besucher dürfen abhaken) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?` und `until?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
+
+`GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. Bilder an Einträgen gehören nicht zur Kopie. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
+
+Jedes Gerät, das mit dem Vault der Liste verbunden ist, hält die Kopien aktuell: Weicht `rev` ab, sendet es sie neu. Nach Änderungen anderer Geräte wartet es ein paar Sekunden und fragt vorher nach, ob die Kopie schon da ist. Kopien, zu denen es keinen Datensatz `s` (mehr) gibt, löscht es; kennt es sie noch gar nicht, wartet es damit zehn Sekunden, weil der Datensatz noch unterwegs sein kann.
+
+**Abhaken:** Steht im Datensatz `check`, dürfen Besucher abhaken. Das Gerät gibt `check` bei `share-put` mit, der Server übernimmt es nur von Elternteilen. Ein Besucher sendet mit `POST /share/<ID>` einen Vermerk: JSON mit `item` (ID des Eintrags), `done` und `name`, verschlüsselt wie die Liste, als Base64 höchstens 1000 Zeichen. 403 heißt, dass Abhaken nicht erlaubt ist, 507, dass schon 300 Vermerke warten. Der Server meldet den verbundenen Geräten des Vaults mit `SHARE_CHECKED` (`0x89`, ohne Inhalt), dass es Vermerke gibt.
+
+Die Geräte holen sie mit `shares` und übertragen sie der Reihe nach in die Liste: Der Eintrag bekommt `done`, `guest` (den Namen) und als `doneAt` den Zeitpunkt des Servers, `doneBy` fehlt. Aufhaken gilt nur für Einträge mit `guest`. Der Name wird auf eine Zeile und 40 Zeichen gekürzt; Vermerke ohne Namen, zu fremden, gelöschten oder pausierten Einträgen entfallen. Im Datensatz `s` steht danach in `seen` der Zeitpunkt `at` des letzten Vermerks, je Freigabe streng aufsteigend: Was nicht später kam, wirkt auf keinem Gerät noch einmal. Mit der nächsten Kopie nennt das Gerät in `applied` die Nummern der erledigten Vermerke, der Server löscht sie im selben Schritt. Bis dahin rechnet die Ansicht sie selbst ein.
 
 ## Schlüssel
 
@@ -61,7 +80,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
 | `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen) |
-| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?` |
+| `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds), `title`, `text` |
 | `m` | Familienmitglied | `name`, `color?` (Platz in der Palette; fehlt = ergibt sich aus der Reihenfolge), `photo?` (JPEG, base64), `child?` (verknüpftes Kind), `childRole?` (Konto mit der Rolle Kind), `removed?` (Konto entfernt). `id` ist die ID des Kontos. Zeigt `child` auf ein vorhandenes Kind, gilt alles, was dem Mitglied zugeordnet ist, als dem Kind zugeordnet |
@@ -70,6 +89,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `p` | Frühere Einträge | `list`, `text`, `count` (wie oft gelöscht), `hidden?` (ms: was bis dahin angelegt wurde, wird nicht vorgeschlagen). Für die Vorschläge; `id` ist `<Liste>:<Text>`, der Text klein geschrieben und mit einfachen Leerzeichen, höchstens 100 Zeichen. `sort` ist der Zeitpunkt, zu dem der jüngste Eintrag angelegt wurde |
 | `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten); `former?`: frühere IDs, siehe unten |
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
+| `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken), `seen?` (ms, siehe [Freigaben per Link](#freigaben-per-link)). `id` ist die der Liste |
 | `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
@@ -82,4 +102,4 @@ Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms)
 
 **Tagebücher umziehen:** Wechselt ein Tagebuch den Bereich, stehen seine bisherigen IDs in `former`. Seine Einträge bekommen die ID `<neues Tagebuch>~<alte ID, nach dem letzten ~>`. Trifft später noch ein Eintrag für eine der früheren IDs ein, weil ein Gerät kein Netz hatte, zieht ihn der Client genauso um und löscht den alten.
 
-**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge und früheren Einträge, bei einem Tagebuch dessen Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge, früheren Einträge und ihre Freigabe, bei einem Tagebuch dessen Einträge. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.

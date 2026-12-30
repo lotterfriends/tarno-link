@@ -18,6 +18,7 @@ class SyncOp {
   static const challenge = 0x86;
   static const authOk = 0x87;
   static const accountOk = 0x88;
+  static const shareChecked = 0x89;
   static const error = 0x8f;
 }
 
@@ -100,6 +101,11 @@ class AckMessage extends ServerMessage {
 
 class PongMessage extends ServerMessage {
   const PongMessage();
+}
+
+/// Ein Besucher hat in einer freigegebenen Liste etwas abgehakt.
+class ShareCheckedMessage extends ServerMessage {
+  const ShareCheckedMessage();
 }
 
 class VaultDeletedMessage extends ServerMessage {
@@ -186,6 +192,8 @@ ServerMessage decodeServerMessage(Uint8List buf) {
       return const PongMessage();
     case SyncOp.vaultDeleted:
       return const VaultDeletedMessage();
+    case SyncOp.shareChecked:
+      return const ShareCheckedMessage();
     case SyncOp.challenge:
       return ChallengeMessage(r.bytes(32));
     case SyncOp.authOk:

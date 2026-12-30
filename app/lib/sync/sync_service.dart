@@ -237,6 +237,9 @@ class SyncService extends ChangeNotifier {
   /// Wird aufgerufen, nachdem Änderungen anderer Geräte gespeichert wurden.
   void Function(AppData data)? onRemoteData;
 
+  /// Besucher einer freigegebenen Liste haben etwas abgehakt.
+  void Function()? onShareChecked;
+
   SyncStatus status = SyncStatus.off;
   String? url;
   String? code;
@@ -981,6 +984,8 @@ class SyncService extends ChangeNotifier {
       case AccountOkMessage(:final response):
         // Anmeldung angenommen, HELLO ist schon unterwegs.
         _enqueue(() => _onRole(gen, Role.of(response['role'])));
+      case ShareCheckedMessage():
+        onShareChecked?.call();
       case VaultDeletedMessage():
         // Sofort, nicht erst in der Warteschlange: Sonst verbindet der Retry
         // nach dem Trennen des Servers neu und bekommt die Meldung erneut.

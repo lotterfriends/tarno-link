@@ -5,6 +5,7 @@ import { TokenBucket } from './limits.ts';
 import { PasskeyVerifier } from './passkeys.ts';
 import type { Passkey, RelyingParty } from './passkeys.ts';
 import { ErrorCode, ProtocolError } from './protocol.ts';
+import type { ShareCommands } from './shares.ts';
 import type { Conn, Dialect, Row, Sql } from './sql.ts';
 import { newRecoveryCodes, normalizeRecoveryCode, totpStep } from './totp.ts';
 import type { WebFetcher } from './web-fetch.ts';
@@ -672,11 +673,13 @@ export class Accounts {
   private readonly verifier = new PasskeyVerifier();
 
   private readonly web: WebFetcher;
+  private readonly shares: ShareCommands;
 
-  constructor(store: AccountStore, hooks: AccountHooks, web: WebFetcher) {
+  constructor(store: AccountStore, hooks: AccountHooks, web: WebFetcher, shares: ShareCommands) {
     this.store = store;
     this.hooks = hooks;
     this.web = web;
+    this.shares = shares;
   }
 
   /** Vergisst Fehlversuche, die nicht mehr zählen. */
@@ -802,6 +805,11 @@ export class Accounts {
         if (!area) throw fail(ErrorCode.forbidden, 'Dieser Bereich ist schon vergeben');
         return { box: area.box };
       }
+      case 'shares':
+      case 'share-put':
+      case 'share-check':
+      case 'share-remove':
+        return this.shares.handle(await this.current(ctx), req);
       case 'security': {
         const { id } = this.require(ctx);
         const totp = (await this.current(ctx)).totp;
