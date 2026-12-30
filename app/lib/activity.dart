@@ -55,8 +55,12 @@ List<ListItem> recentlyChecked(AppData data) =>
     data.items.where((i) => i.done && i.doneAt != null).toList()
       ..sort((a, b) => b.doneAt!.compareTo(a.doneAt!));
 
-String memberName(AppData data, String? id) =>
-    data.member(id)?.name ?? 'Jemand';
+/// `doneBy` von Einträgen, die Home Assistant abgehakt hat.
+const homeAssistantId = 'home-assistant';
+
+String memberName(AppData data, String? id) => id == homeAssistantId
+    ? 'Home Assistant'
+    : data.member(id)?.name ?? 'Jemand';
 
 /// Gleich bleibende positive 31-Bit-Zahl (FNV-1a), auch im Browser.
 int _noticeId(String s) {

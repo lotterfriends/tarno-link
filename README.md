@@ -6,8 +6,9 @@ Familienplaner für **Web** und **Android**: Kalender, Listen und alles rund um 
 | --- | --- | --- |
 | App | [`app`](app) | Flutter |
 | Server | [`server`](server) | Node.js 26, MySQL, PostgreSQL oder SQLite |
+| Integration für [Home Assistant](#home-assistant) | [`custom_components/tarno_link`](custom_components/tarno_link) | Python |
 
-Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, steht in [docs/SYNC.md](docs/SYNC.md).
+Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 
 ## Funktionen
 
@@ -29,6 +30,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Tagebücher** je Person, zum Beispiel für Bauchschmerzen, mit eigenem Icon. Ein Eintrag hat ein Datum, auf Wunsch Uhrzeit und Notiz, dazu frei angelegte Felder (Text, Zahl, Ja/Nein, Auswahl). Die Übersicht zeigt, wie lange der letzte Eintrag her ist. Als PDF exportierbar, zum Beispiel für den Arztbesuch. Sichtbar für die Familie, nur für Eltern oder nur für das eigene Konto.
 - **Suche:** Die Lupe in Kalender, Listen, Kochen und Familie durchsucht alles, was das Konto sehen darf. Innerhalb einer Liste, eines Tagebuchs, der Familiennotizen und bei einer Person sucht sie nur dort. Gesucht wird auf dem Gerät, auch ohne Netz; der Server erfährt nichts davon.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
+- **Home Assistant:** sieht Listen und Kalender und kann selbst etwas eintragen, zum Beispiel wenn die Waschmaschine fertig ist. Siehe [unten](#home-assistant).
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link oder sucht sie auf einer Seite nach Bildern, ruft der Server die Seite ab und sieht dabei den Link. Dasselbe gilt für die Bilder daraus. Die Android-App ruft alles selbst ab.
 
@@ -45,6 +47,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 | Kinder anlegen und löschen, Name, Bild und Farbe aller ändern | ja | nein |
 | Listen per Link freigeben, Freigaben zurückziehen | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
+| Zugänge für Home Assistant einrichten und zurückziehen | ja | nein |
 
 Die Rechte an Konten, an Listen nur für Eltern und am Freigeben per Link setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
 
@@ -61,6 +64,72 @@ Die Rechte an Konten, an Listen nur für Eltern und am Freigeben per Link setzt 
 **Benachrichtigungen** kommen, wenn jemand anderes etwas abhakt, und zwar sofort, solange die App läuft oder die Webapp in einem Tab offen ist. Bei geschlossener Android-App dauert es etwa 15 Minuten, je nach Akkusparmodus auch länger. Bei geschlossener Webapp kommen keine.
 
 Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-Konto ist abgeschaltet, weil sie den Schlüssel enthielte.
+
+## Home Assistant
+
+Die Integration zeigt jede Liste als To-do-Liste, dazu einen Kalender für die ganze Familie und einen je Person. Automationen können Einträge und Termine lesen, anlegen, ändern, abhaken und löschen. Änderungen kommen in beide Richtungen sofort an.
+
+**Installieren** (ab Home Assistant 2026.10):
+
+1. Ab Home Assistant 2026.11 unter *Einstellungen → Marketplace*, davor in [HACS](https://hacs.xyz), `https://github.com/lotterfriends/tarno-link` als benutzerdefiniertes Repository vom Typ *Integration* hinzufügen.
+2. *Tarno Link* suchen, herunterladen und Home Assistant neu starten.
+
+Ohne beides den Ordner `custom_components/tarno_link` nach `config/custom_components` kopieren.
+
+**Verbinden:**
+
+1. In Tarno Link unter *Einstellungen → Home Assistant* einen Zugang einrichten und den Link kopieren. Das können nur Elternteile. Dabei legst du fest, ob Home Assistant auch Listen nur für Eltern sieht.
+2. In Home Assistant unter *Einstellungen → Geräte & Dienste → Integration hinzufügen* Tarno Link wählen und den Link einfügen.
+
+Zurückziehen lässt sich der Zugang jederzeit an derselben Stelle in Tarno Link. Er verfällt auch, wenn das Konto, das ihn eingerichtet hat, entfernt oder zum Kinderkonto wird; dann fragt Home Assistant nach einem neuen. Wer die Integration in Home Assistant löscht, gibt ihn damit zurück. Ein anderer Zugang, etwa mit Listen nur für Eltern, lässt sich über *Neu konfigurieren* an der Integration eintragen.
+
+**Beispiel Waschmaschine**, erkannt an einer Steckdose mit Leistungsmessung:
+
+```yaml
+alias: Waschmaschine fertig
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.waschmaschine_leistung
+    below: 5
+    for: "00:05:00"
+actions:
+  - action: todo.add_item
+    target:
+      entity_id: todo.tarno_link_haushalt
+    data:
+      item: Wäsche aufhängen
+      due_date: "{{ now().date() }}"
+```
+
+**Beispiel Müll**, am Vorabend um 18 Uhr, wenn der Abfallkalender die Abholung als ganztägigen Termin führt:
+
+```yaml
+alias: Müll rausbringen
+triggers:
+  - trigger: calendar
+    entity_id: calendar.abfall
+    event: start
+    offset: "-06:00:00"
+mode: queued
+actions:
+  - action: todo.add_item
+    target:
+      entity_id: todo.tarno_link_haushalt
+    data:
+      item: "{{ trigger.calendar_event.summary }} rausbringen"
+      due_datetime: "{{ now() + timedelta(hours=1) }}"
+```
+
+Termine legt `calendar.create_event` an, im Familienkalender oder in dem einer Person.
+
+**Gut zu wissen:**
+
+- Persönliche Listen sieht Home Assistant nie, Notizen, Tagebücher und Rezepte auch nicht. Pausierte Einträge blendet es aus. Listeneinträge mit Termin stehen dort nur in ihrer Liste, nicht im Kalender.
+- Was Home Assistant abhakt, steht in der App als von „Home Assistant“ abgehakt. Wiederholte Einträge rücken dabei wie gewohnt zum nächsten Termin.
+- Ist der Server nicht erreichbar, arbeitet Home Assistant mit dem letzten Stand weiter und schickt eigene Einträge später nach.
+- Home Assistant speichert die Daten und den Schlüssel der Familie unverschlüsselt in seinem Ordner `.storage`, sie stehen also auch in seinen Backups. Wer Home Assistant bedient, sieht die Listen. Das Zurückziehen des Zugangs sperrt den Weg zum Server, löscht aber nicht, was Home Assistant schon hat.
+- Wiederholte Termine kann es täglich, wöchentlich, alle zwei Wochen, monatlich und jährlich anlegen, jeweils am Tag des ersten Termins. Anderes lehnt es ab, weil Tarno Link es nicht kennt.
+- Marketplace und HACS richten sich nach den Releases dieses Repositorys und melden deshalb bei jeder neuen Version der App ein Update, auch wenn sich an der Integration nichts geändert hat.
 
 ## Server starten
 
@@ -140,11 +209,13 @@ cd app && flutter run -d chrome                                  # Server von Ha
 
 Tests: `npm run typecheck && npm test` im Server, `flutter analyze && flutter test` in der App. Die Servertests laufen mit SQLite, mit `TEST_DATABASE_URLS="mysql://… postgres://…"` auch gegen andere Datenbanken. Der Test des Abgleichs braucht einen laufenden Server, siehe [`app/test/sync_integration_test.dart`](app/test/sync_integration_test.dart).
 
+Die Tests der Integration verbinden Home Assistant mit dem echten Server (braucht Python 3.14 und `npm ci` im Server): `pip install -r home-assistant/requirements.txt`, dann `cd home-assistant && pytest`.
+
 **Android:** `flutter build apk --release`. Ohne `app/android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) wird mit dem Debug-Schlüssel signiert. Eine so signierte App lässt sich später nicht durch eine richtig signierte aktualisieren.
 
 ## Neue Version veröffentlichen
 
-`version` in `app/pubspec.yaml` erhöhen und nach `main` übernehmen. Die CI legt dann ein GitHub-Release mit APK und Serverdatei an. Die Android-App sucht dort höchstens alle 12 Stunden oder von Hand (*Einstellungen → Über*), prüft das APK mit der SHA-256 von GitHub und installiert es nach Bestätigung. Die Webapp kommt mit dem Server.
+`version` in `app/pubspec.yaml` und in `custom_components/tarno_link/manifest.json` erhöhen (die Tests achten darauf, dass beide gleich sind) und nach `main` übernehmen. Die CI legt dann ein GitHub-Release mit APK und Serverdatei an. Die Android-App sucht dort höchstens alle 12 Stunden oder von Hand (*Einstellungen → Über*), prüft das APK mit der SHA-256 von GitHub und installiert es nach Bestätigung. Die Webapp kommt mit dem Server.
 
 Dafür braucht das Repository zwei Secrets (*Settings → Secrets and variables → Actions*), sonst entsteht kein Release:
 

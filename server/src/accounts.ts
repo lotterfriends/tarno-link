@@ -66,11 +66,31 @@ export interface Invite {
  */
 export type AreaKind = 'personal' | 'parents';
 
+export type AreaOwner = Pick<Account, 'id' | 'vault'>;
+
 export interface Area {
   /** Gehashte Vault-ID. */
   vault: Buffer;
   /** Sein Sync-Code, verschlüsselt mit dem der Familie. */
   box: string;
+}
+
+/**
+ * Zugang für ein Gerät ohne eigenes Mitglied, etwa Home Assistant. Ein Elternteil
+ * richtet ihn ein und zieht ihn zurück. Er kommt an die Daten der Familie und mit
+ * [parents] an den Bereich der Eltern, nie an persönliche Bereiche, und kann
+ * nichts verwalten.
+ */
+export interface Access {
+  /** SHA-256 der ID, die wie bei Einladungen aus dem Code des Zugangs entsteht. */
+  id: Buffer;
+  vault: Buffer;
+  parents: boolean;
+  /** Die Sync-Codes, verschlüsselt mit dem Code des Zugangs. */
+  box: string;
+  /** Konto, das ihn eingerichtet hat. Verliert es die Rolle Elternteil, verfällt der Zugang. */
+  creator: string;
+  createdAt: number;
 }
 
 export type CreateResult = 'ok' | 'userTaken' | 'inviteInvalid' | 'vaultTaken';
@@ -91,7 +111,7 @@ export interface AccountStore {
   members(vault: Buffer): Promise<Account[]>;
   /**
    * Löscht das Konto samt Sitzungen und Passkeys und liefert die Zahl der
-   * übrigen Mitglieder. Mit dem letzten Konto verfallen auch die Einladungen.
+   * übrigen Mitglieder. Mit dem letzten Konto verfallen auch die Einladungen und Zugänge.
    * `null` und nichts gelöscht, wenn sonst nur Kinder übrig blieben.
    */
   remove(account: Account): Promise<number | null>;
@@ -113,7 +133,7 @@ export interface AccountStore {
   addInvite(invite: Invite): Promise<void>;
   /** `null`, wenn es sie nicht gibt oder sie abgelaufen ist. */
   invite(id: Buffer): Promise<Invite | null>;
-  area(kind: AreaKind, account: Account): Promise<Area | null>;
+  area(kind: AreaKind, account: AreaOwner): Promise<Area | null>;
   /**
    * Legt den Bereich an. Gibt es ihn schon, bleibt er und wird geliefert.
    * `null`, wenn der Vault schon ein anderer Bereich ist.
@@ -121,6 +141,11 @@ export interface AccountStore {
   addArea(kind: AreaKind, account: Account, area: Area): Promise<Area | null>;
   /** IDs der Konten, die an den Bereich [vault] dürfen; `null`, wenn er keiner ist. */
   areaMembers(vault: Buffer): Promise<string[] | null>;
+  addAccess(access: Access): Promise<void>;
+  access(id: Buffer): Promise<Access | null>;
+  /** Der älteste zuerst. */
+  accesses(vault: Buffer): Promise<Access[]>;
+  removeAccess(id: Buffer): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +157,7 @@ export class MemoryAccounts implements AccountStore {
   private readonly invites = new Map<string, Invite>();
   /** Nach Art und Konto bzw. Familie, siehe [areaKey]. */
   private readonly areas = new Map<string, Area>();
+  private readonly devices = new Map<string, Access>();
   private readonly touchVault: (vault: Buffer) => Promise<void>;
 
   /** [touchVault] legt den Vault an, falls er fehlt. */
@@ -184,7 +210,7 @@ export class MemoryAccounts implements AccountStore {
     const rest = await this.othersOf(account);
     if (rest.length > 0 && !rest.some((a) => a.role === 'parent')) return null;
     this.drop(account.id);
-    if (rest.length === 0) this.dropInvites(account.vault);
+    if (rest.length === 0) this.dropInvitesAndAccesses(account.vault);
     return rest.length;
   }
 
@@ -253,7 +279,7 @@ export class MemoryAccounts implements AccountStore {
     return i && i.expiresAt > Date.now() ? i : null;
   }
 
-  async area(kind: AreaKind, account: Account) {
+  async area(kind: AreaKind, account: AreaOwner) {
     return this.areas.get(areaKey(kind, account)) ?? null;
   }
 
@@ -280,17 +306,34 @@ export class MemoryAccounts implements AccountStore {
   async dropVault(vault: Buffer) {
     for (const a of await this.members(vault)) this.drop(a.id);
     this.areas.delete(`parents|${vault.toString('hex')}`);
-    this.dropInvites(vault);
+    this.dropInvitesAndAccesses(vault);
   }
 
-  private dropInvites(vault: Buffer) {
+  private dropInvitesAndAccesses(vault: Buffer) {
     for (const [k, i] of this.invites) if (i.vault.equals(vault)) this.invites.delete(k);
+    for (const [k, a] of this.devices) if (a.vault.equals(vault)) this.devices.delete(k);
+  }
+
+  async addAccess(access: Access) {
+    this.devices.set(access.id.toString('hex'), access);
+  }
+
+  async access(id: Buffer) {
+    return this.devices.get(id.toString('hex')) ?? null;
+  }
+
+  async accesses(vault: Buffer) {
+    return [...this.devices.values()].filter((a) => a.vault.equals(vault));
+  }
+
+  async removeAccess(id: Buffer) {
+    this.devices.delete(id.toString('hex'));
   }
 }
 
 // ---------------------------------------------------------------------------
 
-function areaKey(kind: AreaKind, account: Account): string {
+function areaKey(kind: AreaKind, account: AreaOwner): string {
   return `${kind}|${kind === 'personal' ? account.id : account.vault.toString('hex')}`;
 }
 
@@ -350,6 +393,20 @@ export const accountTables = (d: Dialect): Table[] => [
     indexes: { by_vault: 'vault' },
   },
   {
+    name: 'accesses',
+    columns: [
+      `nr ${d.serial}`,
+      `id ${d.bytes(32)} NOT NULL UNIQUE`,
+      `vault ${d.bytes(32)} NOT NULL`,
+      'parents BOOLEAN NOT NULL',
+      `box ${d.ascii(512)} NOT NULL`,
+      `creator ${d.ascii(16)} NOT NULL`,
+      `created_at ${d.big} NOT NULL`,
+      'FOREIGN KEY (vault) REFERENCES vaults (id) ON DELETE CASCADE',
+    ],
+    indexes: { by_vault: 'vault' },
+  },
+  {
     // `vault` ohne Fremdschlüssel: Läuft der Vault ab, bleibt der Sync-Code, und
     // die Geräte laden ihre Daten neu hoch.
     name: 'personal_vaults',
@@ -398,6 +455,17 @@ function passkeyOf(r: Row): Passkey {
     publicKey: r['public_key'],
     counter: Number(r['counter']),
     box: r['box'],
+    createdAt: Number(r['created_at']),
+  };
+}
+
+function accessOf(r: Row): Access {
+  return {
+    id: r['id'],
+    vault: r['vault'],
+    parents: Boolean(r['parents']),
+    box: r['box'],
+    creator: r['creator'],
     createdAt: Number(r['created_at']),
   };
 }
@@ -510,7 +578,10 @@ export class SqlAccounts implements AccountStore {
       const rest = await this.others(conn, account);
       if (rest.count > 0 && rest.parents === 0) return null;
       await conn.query('DELETE FROM accounts WHERE id = ?', [account.id]);
-      if (rest.count === 0) await conn.query('DELETE FROM invites WHERE vault = ?', [account.vault]);
+      if (rest.count === 0) {
+        await conn.query('DELETE FROM invites WHERE vault = ?', [account.vault]);
+        await conn.query('DELETE FROM accesses WHERE vault = ?', [account.vault]);
+      }
       return rest.count;
     });
   }
@@ -592,7 +663,7 @@ export class SqlAccounts implements AccountStore {
       : null;
   }
 
-  async area(kind: AreaKind, account: Account): Promise<Area | null> {
+  async area(kind: AreaKind, account: AreaOwner): Promise<Area | null> {
     const { table, owner } = areaTable[kind];
     const { rows } = await this.sql.query(`SELECT vault, box FROM ${table} WHERE ${owner} = ?`, [
       kind === 'personal' ? account.id : account.vault,
@@ -628,12 +699,39 @@ export class SqlAccounts implements AccountStore {
     ]);
     return rows.map((r) => r['id']);
   }
+
+  async addAccess(a: Access) {
+    await this.sql.query('INSERT INTO accesses (id, vault, parents, box, creator, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+      a.id,
+      a.vault,
+      a.parents,
+      a.box,
+      a.creator,
+      a.createdAt,
+    ]);
+  }
+
+  async access(id: Buffer) {
+    const { rows } = await this.sql.query('SELECT * FROM accesses WHERE id = ?', [id]);
+    return rows[0] ? accessOf(rows[0]) : null;
+  }
+
+  async accesses(vault: Buffer) {
+    const { rows } = await this.sql.query('SELECT * FROM accesses WHERE vault = ? ORDER BY nr', [vault]);
+    return rows.map(accessOf);
+  }
+
+  async removeAccess(id: Buffer) {
+    await this.sql.query('DELETE FROM accesses WHERE id = ?', [id]);
+  }
 }
 
 // ---------------------------------------------------------------------------
 
 /** So lange gilt eine Einladung. */
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Zugänge je Familie. */
+export const MAX_ACCESSES = 20;
 /** Fehlversuche je Konto und Adresse: so viele auf einmal, danach einer pro Minute. */
 const LOGIN_ATTEMPTS = 10;
 /** Zusätzlich je Konto über alle Adressen, denn ein TOTP-Code hat nur sechs Stellen: danach einer alle fünf Minuten. */
@@ -644,6 +742,8 @@ export const FETCHES = 60;
 /** Was die Verbindung eines Clients für die Kontobefehle mitbringt. */
 export interface AccountContext {
   account: Account | null;
+  /** Statt eines Kontos, siehe [Access]. */
+  access: Access | null;
   /** Client-IP, `undefined` wenn unbekannt. */
   ip: string | undefined;
   /** Für Passkeys: unter welcher Adresse der Client den Server erreicht. */
@@ -657,6 +757,8 @@ export interface AccountHooks {
   checkCapacity(vault: Buffer): Promise<void>;
   /** Trennt die laufenden Verbindungen eines Kontos, dessen Sitzungen beendet sind. */
   disconnect(account: Account): void;
+  /** Trennt die laufenden Verbindungen eines zurückgezogenen Zugangs. */
+  disconnectAccess(access: Access): void;
   /** Trennt [account] vom Bereich [vault], auf den es keinen Zugriff mehr hat. */
   leaveArea(account: Account, vault: Buffer): void;
   /** Löscht die Daten einer Familie ohne Mitglieder oder eines Bereichs. */
@@ -690,7 +792,8 @@ export class Accounts {
 
   /**
    * Führt einen Befehl aus und liefert die Antwort. Setzt bei `session`,
-   * `login`, `passkey-login` und `register` das Konto der Verbindung.
+   * `login`, `passkey-login` und `register` das Konto der Verbindung, bei
+   * `access` ihren Zugang.
    */
   async handle(ctx: AccountContext, req: Record<string, unknown>): Promise<Record<string, unknown>> {
     switch (req['op']) {
@@ -772,6 +875,7 @@ export class Accounts {
         if (!(await this.store.setRole(target, role))) throw lastParent();
         const parents = role === 'child' ? await this.store.area('parents', target) : null;
         if (parents) this.hooks.leaveArea(target, parents.vault);
+        if (role === 'child') await this.revokeAccessesOf(target);
         return {};
       }
       case 'remove': {
@@ -783,7 +887,10 @@ export class Accounts {
         const rest = await this.store.remove(target);
         if (rest === null) throw lastParent();
         if (rest === 0) await this.hooks.deleteVault(me.vault);
-        else this.hooks.disconnect(target);
+        else {
+          this.hooks.disconnect(target);
+          await this.revokeAccessesOf(target);
+        }
         if (personal) await this.hooks.deleteVault(personal.vault);
         if (parents && rest === 0) await this.hooks.deleteVault(parents.vault);
         return {};
@@ -804,6 +911,45 @@ export class Accounts {
         }
         if (!area) throw fail(ErrorCode.forbidden, 'Dieser Bereich ist schon vergeben');
         return { box: area.box };
+      }
+      case 'access-add': {
+        const { id: creator, vault } = await this.requireParent(ctx);
+        if (typeof req['parents'] !== 'boolean') throw fail(ErrorCode.badRequest, 'Feld parents ist ungültig');
+        const id = sha256(bytes(req, 'access', 16));
+        if (await this.store.access(id)) throw fail(ErrorCode.forbidden, 'Diesen Zugang gibt es schon');
+        if ((await this.store.accesses(vault)).length >= MAX_ACCESSES) {
+          throw fail(ErrorCode.quotaExceeded, 'Zu viele Zugänge. Bitte zieh erst einen alten zurück.');
+        }
+        const access = { id, vault, parents: req['parents'], box: boxOf(req), creator, createdAt: Date.now() };
+        await this.store.addAccess(access);
+        return {};
+      }
+      case 'accesses': {
+        const { vault } = await this.requireParent(ctx);
+        const accesses = await this.store.accesses(vault);
+        return {
+          accesses: accesses.map(({ id, parents, creator, createdAt }) => ({
+            id: id.toString('base64'),
+            parents,
+            creator,
+            createdAt,
+          })),
+        };
+      }
+      case 'access-remove': {
+        // Ohne `id` gibt sich ein Zugang selbst zurück.
+        const access =
+          req['id'] === undefined && ctx.access
+            ? ctx.access
+            : await this.accessOf(await this.requireParent(ctx), bytes(req, 'id', 32));
+        if (!access) return {};
+        await this.revokeAccess(access);
+        return {};
+      }
+      case 'access': {
+        ctx.access = await this.store.access(sha256(bytes(req, 'access', 16)));
+        if (!ctx.access) throw fail(ErrorCode.sessionInvalid, 'Dieser Zugang wurde zurückgezogen');
+        return { parents: ctx.access.parents, box: ctx.access.box };
       }
       case 'shares':
       case 'share-put':
@@ -893,6 +1039,32 @@ export class Accounts {
 
   private async memberOf(me: Account, req: Record<string, unknown>): Promise<Account | undefined> {
     return (await this.store.members(me.vault)).find((m) => m.id === req['id']);
+  }
+
+  private async revokeAccess(access: Access) {
+    await this.store.removeAccess(access.id);
+    this.hooks.disconnectAccess(access);
+  }
+
+  /** Sonst käme, wer die Familie verlassen muss, mit einem alten Link weiter hinein. */
+  private async revokeAccessesOf(account: Account) {
+    for (const access of await this.store.accesses(account.vault)) {
+      if (access.creator === account.id) await this.revokeAccess(access);
+    }
+  }
+
+  private async accessOf(me: Account, id: Buffer): Promise<Access | null> {
+    const access = await this.store.access(id);
+    return access?.vault.equals(me.vault) ? access : null;
+  }
+
+  /** Gilt [access] noch, und darf er an den Vault [vault]? */
+  async accessMay(access: Access, vault: Buffer): Promise<boolean> {
+    const now = await this.store.access(access.id);
+    if (!now) return false;
+    if (now.vault.equals(vault)) return true;
+    // Für den Bereich der Eltern zählt nur die Familie, nicht das Konto.
+    return now.parents && ((await this.store.area('parents', { id: '', vault: now.vault }))?.vault.equals(vault) ?? false);
   }
 
   /** Für Änderungen an der Anmeldung: Ein offen liegendes Gerät genügt nicht. */

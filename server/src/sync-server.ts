@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws';
 import type { RawData, WebSocket } from 'ws';
 
 import { Accounts } from './accounts.ts';
-import type { Account } from './accounts.ts';
+import type { Access, Account } from './accounts.ts';
 import { ServerAuth } from './auth.ts';
 import type { Config } from './config.ts';
 import { IpLimiter, TokenBucket, TrustedProxies, clientIp } from './limits.ts';
@@ -153,6 +153,8 @@ interface Connection {
   challenge: Buffer | null;
   /** Angemeldetes Konto (siehe accounts.ts). */
   account: Account | null;
+  /** Statt eines Kontos: Zugang eines Geräts wie Home Assistant. */
+  access: Access | null;
   /** Kontobefehle laufen nacheinander; HELLO wartet darauf. */
   accountTask: Promise<void>;
 }
@@ -200,14 +202,9 @@ export class SyncServer {
     this.accounts = new Accounts(store.accounts, {
       vaultHash,
       checkCapacity: (vault) => this.checkCapacity(vault),
-      disconnect: (account) => {
-        // Familie und Bereiche.
-        for (const c of [...this.rooms.values()].flatMap((room) => [...room.conns])) {
-          if (c.account?.id === account.id) {
-            this.fail(c, new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden'));
-          }
-        }
-      },
+      disconnect: (account) => this.signOut((c) => c.account?.id === account.id, 'Bitte neu anmelden'),
+      disconnectAccess: (access) =>
+        this.signOut((c) => c.access?.id.equals(access.id) ?? false, 'Dieser Zugang wurde zurückgezogen'),
       leaveArea: (account, vault) => {
         for (const c of [...(this.rooms.get(vault.toString('hex'))?.conns ?? [])]) {
           if (c.account?.id === account.id) this.fail(c, onlyParents());
@@ -286,6 +283,13 @@ export class SyncServer {
         this.accept(ws, ip, relyingParty(req.headers.host, this.config.androidFingerprints));
       });
     });
+  }
+
+  /** Trennt Verbindungen, deren Anmeldung nicht mehr gilt, in Familie und Bereichen. */
+  private signOut(gone: (c: Connection) => boolean, message: string): void {
+    for (const c of [...this.rooms.values()].flatMap((room) => [...room.conns])) {
+      if (gone(c)) this.fail(c, new ProtocolError(ErrorCode.sessionInvalid, message));
+    }
   }
 
   /** Startet den Server; gibt den tatsächlich verwendeten Port zurück. */
@@ -469,6 +473,7 @@ export class SyncServer {
       queuedBytes: 0,
       challenge: this.auth?.challenge() ?? null,
       account: null,
+      access: null,
       accountTask: Promise.resolve(),
     };
     if (this.config.helloTimeoutMs > 0) {
@@ -724,11 +729,14 @@ export class SyncServer {
       const area = await this.store.accounts.areaMembers(r.id);
       r.area = area !== null;
       if (!r.area && !(await this.store.head(r.id)).deleted) await this.checkCapacity(r.id);
-      // Hat die Familie Konten, kommen nur sie an die Daten, an einen Bereich
-      // nur, wer dafür berechtigt ist. Eben erst entfernte Konten fallen hier
+      // Hat die Familie Konten, kommen nur sie und ihre Zugänge an die Daten, an
+      // einen Bereich nur, wer dafür berechtigt ist. Eben erst entfernte Konten fallen hier
       // auf, weil frisch gelesen wird.
       const members = area ?? (await this.store.accounts.members(r.id)).map((m) => m.id);
-      if ((area || members.length > 0) && !members.includes(conn.account?.id ?? '')) {
+      const allowed =
+        members.includes(conn.account?.id ?? '') ||
+        (conn.access !== null && (await this.accounts.accessMay(conn.access, r.id)));
+      if ((area || members.length > 0) && !allowed) {
         // Ein Elternteil, das jetzt Kind ist, bleibt sonst angemeldet.
         const demoted = area && conn.account && (await this.store.accounts.byId(conn.account.id))?.role === 'child';
         throw demoted ? onlyParents() : new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden');

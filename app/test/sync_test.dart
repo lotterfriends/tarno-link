@@ -119,13 +119,15 @@ void main() {
     expect(hex(await c.recordKey('l:supermarkt')), '1fcd9343accddbae289cd6b0b1087bef');
   });
 
-  test('Passwort und Einladung: Ableitung bleibt gleich', () async {
+  test('Passwort, Einladung und Zugang: Ableitung bleibt gleich', () async {
     String hex(List<int> b) =>
         b.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
     final p = await SecretBoxKey.ofPassword('anna', 'geheimes Passwort');
     expect(hex(p.public), '3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536');
     final i = await SecretBoxKey.ofInvite('0123456789ABCDEFGHJKMNPQR');
     expect(hex(i.public), 'cd75c9ad88ddd14beb915076673f3d5e');
+    final a = await SecretBoxKey.ofAccess('0123456789ABCDEFGHJKMNPQR');
+    expect(hex(a.public), '0c1e94e5c5e9660f4f2164cd3fdee8fe');
     final box = await p.seal('Sync-Code');
     expect(await p.open(box), 'Sync-Code');
     await expectLater(i.open(box), throwsA(anything));

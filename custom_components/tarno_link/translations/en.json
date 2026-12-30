@@ -1,0 +1,62 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This family is already connected.",
+      "other_family": "This link belongs to a different family.",
+      "reauth_successful": "Connected again.",
+      "reconfigure_successful": "The new access is in use."
+    },
+    "error": {
+      "access_refused": "This link is no longer valid. Please create a new one in Tarno Link.",
+      "cannot_connect": "The Tarno Link server cannot be reached.",
+      "invalid_link": "This is not an access link for Home Assistant."
+    },
+    "step": {
+      "user": {
+        "title": "Connect to Tarno Link",
+        "description": "A parent creates the link in Tarno Link under \"Einstellungen → Home Assistant\".",
+        "data": {
+          "link": "Link"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Connect again",
+        "description": "The previous access is no longer valid. A parent creates a new link in Tarno Link under \"Einstellungen → Home Assistant\".",
+        "data": {
+          "link": "Link"
+        }
+      },
+      "reconfigure": {
+        "title": "Change access",
+        "description": "For example to include or leave out lists for parents only. The previous access is given up.",
+        "data": {
+          "link": "New link"
+        }
+      }
+    }
+  },
+  "entity": {
+    "calendar": {
+      "family": {
+        "name": "Family calendar"
+      }
+    }
+  },
+  "exceptions": {
+    "access_refused": {
+      "message": "The access to Tarno Link is no longer valid"
+    },
+    "cannot_connect": {
+      "message": "The Tarno Link server cannot be reached"
+    },
+    "event_not_found": {
+      "message": "The event no longer exists"
+    },
+    "too_large": {
+      "message": "The text is too long for Tarno Link"
+    },
+    "unsupported_rule": {
+      "message": "Tarno Link does not know this recurrence. Possible are daily, weekly, every two weeks, monthly and yearly, each on the day of the first event"
+    }
+  }
+}

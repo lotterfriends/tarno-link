@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../permissions.dart';
+import '../screens/access_screen.dart';
 import '../screens/account_screens.dart';
 import '../screens/members_screen.dart';
 import '../screens/security_screen.dart';
@@ -77,6 +79,13 @@ class AccountTiles extends StatelessWidget {
                 title: const Text('Familienmitglieder'),
                 onTap: () => openScreen(context, const MembersScreen()),
               ),
+              if (state.can(Permission.manageFamily))
+                ValueTile(
+                  leading: const Icon(Icons.home_outlined),
+                  title: const Text('Home Assistant'),
+                  subtitle: const Text('Zugriff auf Listen und Kalender'),
+                  onTap: () => openScreen(context, const AccessScreen()),
+                ),
               ValueTile(
                 leading: const Icon(Icons.security),
                 title: const Text('Anmeldung und Sicherheit'),
