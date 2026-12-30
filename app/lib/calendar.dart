@@ -45,16 +45,19 @@ class CalendarEntry {
       item?.overdueOn(today) ?? chore?.overdueOn(today) ?? false;
 
   /// Alle Beteiligten, auch wenn ihr Konto inzwischen entfernt ist; niemand =
-  /// Familie.
-  Set<Person> people(AppData data) => {
-        if (chore != null)
-          ...chore!.people(data)
-        else
-          for (final id in event == null
-              ? [list!.personId]
-              : [...event!.parentIds, ...event!.childIds])
-            ?data.person(id),
-      };
+  /// Familie. Ein Listeneintrag, der niemandem zugeordnet ist, gehört zu der
+  /// Person seiner Liste.
+  Set<Person> people(AppData data) {
+    if (chore case final chore?) return {...chore.people(data)};
+    if (item case final item?) {
+      final assigned = data.assignedTo(item);
+      return assigned.isNotEmpty ? assigned : {?data.person(list!.personId)};
+    }
+    return {
+      for (final id in [...event!.parentIds, ...event!.childIds])
+        ?data.person(id),
+    };
+  }
 
   DateTime get firstDay => dayOf(start);
 
@@ -215,15 +218,19 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
       ...items.where((i) => i.done).toList()
         ..sort((a, b) => (b.doneAt ?? b.sort).compareTo(a.doneAt ?? a.sort)),
     ])
-      if (series.add((i.listId, i.series)))
-        if (data.list(i.listId) case final list? when !list.memo)
-          CalendarEntry.item(i, list),
+      if (data.list(i.listId) case final list? when !list.memo)
+        if (CalendarEntry.item(i, list) case final e
+            // Zuerst der Filter: Eine Wiederholung kann die Person wechseln.
+            when filter.matches(e, data) && series.add((i.listId, i.series)))
+          e,
     for (final c in [
       ...data.openChores,
       ...data.doneChores
         ..sort((a, b) => b.turn!.doneAt.compareTo(a.turn!.doneAt)),
     ])
-      if (chores.add(c.chore.id)) CalendarEntry.chore(c),
+      if (CalendarEntry.chore(c) case final e
+          when filter.matches(e, data) && chores.add(c.chore.id))
+        e,
   ]) {
     if (!filter.matches(e, data)) continue;
     final over =

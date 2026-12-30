@@ -25,7 +25,7 @@ REPEATS = {"daily": 1, "weekly": 7, "biweekly": 14, "monthly": 31, "yearly": 366
 
 ITEM_FIELDS = (
     *("id", "sort", "list", "text", "done", "doneBy", "guest", "doneAt", "due", "repeat", "pause", "next", "note"),
-    *("links", "store", "price", "until", "tag"),
+    *("links", "store", "price", "until", "tag", "people"),
 )
 
 # Arten, die gebraucht werden, mit den Feldern, die sie nie weglassen. Von Bildern zählt nur, wozu sie gehören.

@@ -317,6 +317,7 @@ class ListItem extends Entity {
     this.price,
     this.validUntil,
     this.tag,
+    this.personIds = const [],
   });
 
   final String listId;
@@ -363,6 +364,10 @@ class ListItem extends Entity {
   /// Gilt nur, solange die Liste diesen Tag hat, siehe [AppData.tagOf].
   /// Beim Verschieben bleibt er stehen, damit es sich zurücknehmen lässt.
   final String? tag;
+
+  /// Wem der Eintrag zugeordnet ist ([Person]en); leer = niemandem. Siehe
+  /// [AppData.assignedTo].
+  final List<String> personIds;
 
   bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
@@ -433,6 +438,7 @@ class ListItem extends Entity {
     String? Function()? next,
     DateTime? Function()? validUntil,
     String? Function()? tag,
+    List<String>? personIds,
   }) =>
       ListItem(
         id: id ?? this.id,
@@ -454,6 +460,7 @@ class ListItem extends Entity {
         price: price,
         validUntil: validUntil == null ? this.validUntil : validUntil(),
         tag: tag == null ? this.tag : tag(),
+        personIds: personIds ?? this.personIds,
       );
 
   @override
@@ -482,6 +489,7 @@ class ListItem extends Entity {
         if (price != null) 'price': price,
         if (validUntil != null) 'until': formatDay(validUntil!),
         if (tag != null) 'tag': tag,
+        if (personIds.isNotEmpty) 'people': personIds,
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) {
@@ -508,6 +516,7 @@ class ListItem extends Entity {
       price: (j['price'] as num?)?.toInt(),
       validUntil: until == null ? null : parseWall(until),
       tag: j['tag'] as String?,
+      personIds: [...?(j['people'] as List?)?.whereType<String>()],
     );
   }
 }
@@ -1813,6 +1822,22 @@ class AppData {
     return child(m?.childId) ?? child(id) ?? m;
   }
 
+  /// Wem [item] zugeordnet ist, ohne Personen, die es nicht mehr gibt.
+  Set<Person> assignedTo(ListItem item) =>
+      {for (final id in item.personIds) ?person(id)};
+
+  /// Offene Einträge der Person [personId], die in keinem Kalender stehen,
+  /// weil sie keinen festen Termin haben.
+  List<ListItem> undatedItemsOf(String personId) => [
+        for (final i in items)
+          if (!i.done && assignedTo(i).any((p) => p.id == personId))
+            if (list(i.listId) case final l?
+                when l.memo ||
+                    i.due == null ||
+                    (i.pause != null && i.pause!.until == null))
+              i,
+      ];
+
   /// Konten, die zum Kind [childId] gehören.
   List<Member> accountsOf(String childId) =>
       members.where((m) => !m.removed && m.childId == childId).toList();
@@ -2292,6 +2317,10 @@ class AppData {
           kids.isEmpty && parents.isEmpty
               ? delete(ev)
               : put(ev.copyWith(childIds: kids, parentIds: parents));
+        }
+        // Der Eintrag gehört zur Liste und bleibt.
+        for (final i in items.where((i) => i.personIds.any(ids.contains))) {
+          put(i._copy(personIds: without(i.personIds)));
         }
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);

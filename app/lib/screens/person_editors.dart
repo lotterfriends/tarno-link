@@ -108,7 +108,8 @@ class _PersonEditorState extends State<PersonEditor> {
         title: '${_old!.name} löschen?',
         text: 'Auch die Listen, Notizen, Tagebücher und Termine von '
             '${_old.name} werden '
-            'bei allen gelöscht. Termine mit anderen Personen bleiben.'
+            'bei allen gelöscht. Termine mit anderen Personen und '
+            'Einträge in anderen Listen bleiben.'
             '${state.data.accountsOf(_old.id).isEmpty ? '' : ' Das Konto bleibt bestehen.'}')) {
       return false;
     }
