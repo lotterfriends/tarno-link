@@ -17,6 +17,10 @@ enum Permission {
   /// Module wie „Kochen“ für die ganze Familie ein- und ausschalten.
   manageModules,
 
+  /// Haushaltsaufgaben und Level anlegen, ändern und löschen, Erledigtes
+  /// anderer zurücknehmen.
+  manageChores,
+
   /// Listen per Link freigeben und Freigaben zurückziehen.
   shareLists,
 }

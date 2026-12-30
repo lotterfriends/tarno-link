@@ -246,10 +246,16 @@ class Accounts {
     }
     await _state.claimPersonal(account.id);
     // Sonst schaltete, wer mit eigenen Daten dazukommt, der Familie etwas ab.
+    // Ebenso gelten die Level der Familie, nicht die eigenen.
+    const settings = [Kind.module, Kind.choreLevels];
     if (!founding &&
         _sync.code != code &&
-        _state.data.table(Kind.module).isNotEmpty) {
-      await _state.update((d) => d.table(Kind.module).clear());
+        settings.any((k) => _state.data.table(k).isNotEmpty)) {
+      await _state.update((d) {
+        for (final k in settings) {
+          d.table(k).clear();
+        }
+      });
     }
     // Unter der neuen Adresse öffnen sich die Bereiche neu, die Listen
     // bleiben solange auf dem Gerät.

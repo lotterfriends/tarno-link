@@ -149,7 +149,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         if (_showOverdue) ...[
           for (final e
               in _allOverdue ? overdue : overdue.take(_fewOverdue))
-            EntryTile.overdue(e, key: ValueKey(e.item!.id)),
+            EntryTile.overdue(e, key: ValueKey(e.sourceId)),
           if (overdue.length > _fewOverdue)
             TextButton(
               onPressed: () => setState(() => _allOverdue = !_allOverdue),
