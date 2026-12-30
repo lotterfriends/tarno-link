@@ -97,13 +97,12 @@ class Accounts {
     String? invite,
     ConfirmDiscard? confirmDiscard,
   }) async {
-    // Ein neues Konto ist nie das bisherige, auch bei derselben Person.
-    await _checkDiscard(null, confirmDiscard);
     final client = AccountClient(server.url, serverKey: server.key);
     final key = await SecretBoxKey.ofPassword(user, password);
     String code;
     String? inviteId;
     String? childId;
+    var role = Role.parent;
     if (invite == null) {
       // Ein Sync von vor den Konten wird übernommen.
       code = _sync.code ?? SyncCrypto.generateCode();
@@ -111,11 +110,15 @@ class Accounts {
       final inviteKey = await SecretBoxKey.ofInvite(invite);
       inviteId = base64Encode(inviteKey.public);
       final r = await client.call({'op': 'invitation', 'invite': inviteId});
+      role = Role.of(r['role']);
       final content = jsonDecode(await _open(inviteKey, r['box'] as String))
           as Map<String, dynamic>;
       code = content['code'] as String;
       childId = content['child'] as String?;
     }
+    // Ein neues Konto ist nie das bisherige, auch bei derselben Person.
+    await _checkDiscard(confirmDiscard,
+        role: role, sameFamily: invite == null || _sync.code == code);
     final crypto = await SyncCrypto.fromCode(code);
     final account = _account(
         await client.call({
@@ -127,7 +130,7 @@ class Accounts {
           'invite': ?inviteId,
         }),
         user);
-    await _enter(server, code, account);
+    await _enter(server, code, account, founding: invite == null);
     await _state.put(Member(
         id: account.id,
         sort: newSort(),
@@ -152,7 +155,10 @@ class Accounts {
     });
     final code = await _open(key, r['box'] as String);
     final account = _account(r, user);
-    await _checkDiscard(account, confirmDiscard);
+    await _checkDiscard(confirmDiscard,
+        accountId: account.id,
+        role: account.role,
+        sameFamily: _sync.code == code);
     await _enter(server, code, account);
   }
 
@@ -166,14 +172,20 @@ class Accounts {
     final key = await SecretBoxKey.ofPasskey(p.secret);
     final code = await _open(key, r['box'] as String);
     final account = _account(r, r['user'] as String);
-    await _checkDiscard(account, confirmDiscard);
+    await _checkDiscard(confirmDiscard,
+        accountId: account.id,
+        role: account.role,
+        sameFamily: _sync.code == code);
     await _enter(server, code, account);
   }
 
-  /// Bricht ab, wenn die Anmeldung als [account] (`null` = neu) Listen verlieren
-  /// würde, die es nicht sehen darf, und [confirm] das nicht erlaubt.
-  Future<void> _checkDiscard(SyncAccount? account, ConfirmDiscard? confirm) async {
-    if (confirm == null || !await _state.wouldDiscard(account)) {
+  /// Bricht ab, wenn die Anmeldung als [accountId] (`null` = neu) Listen
+  /// verlieren würde, die es nicht sehen darf, und [confirm] das nicht erlaubt.
+  Future<void> _checkDiscard(ConfirmDiscard? confirm,
+      {String? accountId, required Role role, required bool sameFamily}) async {
+    if (confirm == null ||
+        !await _state.wouldDiscard(accountId,
+            keepsParents: role == Role.parent && sameFamily)) {
       return;
     }
     if (!await confirm()) {
@@ -193,12 +205,18 @@ class Accounts {
   }
 
   Future<void> _enter(
-      ServerAccess server, String code, SyncAccount account) async {
+      ServerAccess server, String code, SyncAccount account,
+      {bool founding = false}) async {
     if (_sync.code == code && _sync.url == server.url) {
       return _setAccess(account, server.key);
     }
     // Angemeldet bei einer anderen Familie: deren Daten nicht vermischen.
     if (_sync.enabled && _sync.code != code) await _state.clear();
+    // Ohne Anmeldung können hier noch Elternlisten einer gelöschten Familie
+    // liegen. Nur wer selbst eine neue gründet, nimmt sie mit.
+    if (account.role == Role.child || !(founding || _sync.code == code)) {
+      await _state.clearParents();
+    }
     await _state.claimPersonal(account.id);
     // Unter der neuen Adresse öffnen sich die Bereiche neu, die Listen
     // bleiben solange auf dem Gerät.
@@ -214,6 +232,9 @@ class Accounts {
   }
 
   Future<void> _setAccess(SyncAccount account, String? serverKey) async {
+    if (account.role == Role.child && account.id != _sync.account?.id) {
+      await _state.clearParents();
+    }
     await _sync.setAccess(account, serverKey);
     // Erst jetzt: Ein gerade noch laufendes [openArea] für das vorige
     // Konto merkt so, dass es zu spät kommt.
@@ -221,6 +242,18 @@ class Accounts {
     for (final area in _state.areas) {
       await area.sync.setAccess(account, serverKey);
     }
+  }
+
+  /// Fragt den Server nach der Rolle dieses Kontos und übernimmt sie.
+  Future<Role?> refreshRole() async {
+    final token = _sync.account!.token;
+    final r = await AccountClient(_sync.url!, serverKey: _sync.serverKey)
+        .call({'op': 'session', 'token': token});
+    // Inzwischen anders angemeldet?
+    if (_sync.account?.token != token) return null;
+    final role = Role.of(r['role']);
+    await _sync.setRole(role);
+    return role;
   }
 
   /// Schaltet den Abgleich von [area] ein. Der Bereich hat einen eigenen

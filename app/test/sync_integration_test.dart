@@ -108,9 +108,18 @@ class FakePhone {
       const GetPreferencesParameters(filter: PreferencesFilters()),
       const SharedPreferencesOptions()));
 
+  bool _stopped = false;
+
+  /// Beendet die App, der Speicher bleibt.
+  void stop() {
+    if (_stopped) return;
+    _stopped = true;
+    state.dispose();
+  }
+
   static Future<FakePhone> start() async {
     final phone = FakePhone._();
-    addTearDown(phone.state.dispose);
+    addTearDown(phone.stop);
     await phone.state.startSync();
     return phone;
   }
@@ -450,6 +459,7 @@ void main() {
     }
 
     final b = await join('Bernd', Role.parent);
+    final c = await join('Carla', Role.parent);
     final kid = await join('Kim', Role.child);
     expect(kid.state.canUse(Audience.parents), isFalse);
     expect(kid.state.canUse(Audience.personal), isTrue);
@@ -500,5 +510,65 @@ void main() {
     await waitFor(() => !a.state.parents.sync.enabled, 'Abgleich aus');
     expect(await a.stored(), isNot(contains('Halskette')));
     expect(b.state.data.itemsOf(id), hasLength(2));
+
+    // Bernd stellt ohne Netz „Einkauf“ um und wird derweil zum Kinderkonto:
+    // Die Liste ist dann seine persönliche, nicht verloren.
+    b.stop();
+    await b.repo.exclusive(() async {
+      final d = await b.repo.load();
+      d.put(const ListItem(id: 'x', sort: 1, listId: 'm', text: 'Milch'));
+      d.setAudience(d.list('m')!, Audience.parents);
+      await b.repo.saveAll(d);
+    });
+    await c.state.accounts.setRole(berndId, Role.child);
+    final again = AppState(b.repo, await b.repo.load(),
+        notifier: FakeNotifier([]), networkChanges: () => const Stream.empty());
+    await again.startSync();
+    await waitFor(
+        () =>
+            again.sync.account!.role == Role.child &&
+            !again.parents.sync.enabled &&
+            again.data.lists.length == 1,
+        'Bernd ist Kind');
+    expect(again.data.lists.single.audience, Audience.personal);
+    expect(again.data.items.single.text, 'Milch');
+    expect(again.sync.notice, contains('Kinderkonto'));
+    expect(await b.stored(), isNot(contains('Halskette')));
+
+    // Nach dem Löschen der Familie bleiben die Listen auf dem Gerät. In eine
+    // andere Familie kommen die der Eltern nicht mit, und davor wird gefragt.
+    final e = await FakePhone.start();
+    Future<void> asEmil(FakePhone p) => p.state.accounts.login(
+        server: server, user: 'emil$suffix', password: 'langes passwort');
+    await e.state.accounts.register(
+        server: server,
+        user: 'emil$suffix',
+        password: 'langes passwort',
+        name: 'Emil');
+    final e2 = await FakePhone.start();
+    await asEmil(e2);
+    await e2.state.put(PlannerList(
+        id: newListId(Audience.parents), sort: 1, name: 'Überraschung'));
+    await waitFor(() => e.state.data.lists.length == 1, 'zweites Gerät');
+    await e.state.accounts.remove(e.state.sync.account!.id);
+    await waitFor(() => !e2.state.sync.enabled && !e2.state.parents.sync.enabled,
+        'Familie gelöscht');
+    expect(e2.state.data.lists, hasLength(1));
+    var asked = 0;
+    await e2.state.accounts.register(
+        server: server,
+        user: 'fritz$suffix',
+        password: 'langes passwort',
+        name: 'Fritz',
+        invite:
+            parseInvite(await c.state.accounts.invite(Role.parent))!.code,
+        confirmDiscard: () async => ++asked == 1);
+    expect(asked, 1);
+    await waitFor(() => e2.state.parents.sync.status == SyncStatus.online,
+        'Bereich der neuen Familie');
+    await waitFor(() => e2.state.data.list(id) != null, 'Listen der neuen');
+    expect(e2.state.data.lists.map((l) => l.name),
+        isNot(contains('Überraschung')));
+    again.dispose();
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 }

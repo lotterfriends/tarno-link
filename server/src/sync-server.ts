@@ -559,7 +559,9 @@ export class SyncServer {
       case Op.deleteVault: {
         const room = this.requireRoom(conn);
         this.runIn(conn, room, async () => {
-          // Bei Familien mit Konten geht das nur über das letzte Konto.
+          // Bei Familien mit Konten geht das nur über das letzte Konto, bei
+          // Bereichen nur zusammen mit ihrem Besitzer.
+          if (room.area) throw new ProtocolError(ErrorCode.forbidden, 'Dieser Bereich lässt sich nicht löschen');
           if ((await this.store.accounts.members(room.id)).length > 0) {
             throw new ProtocolError(ErrorCode.forbidden, 'Diese Familie hat noch Mitglieder');
           }

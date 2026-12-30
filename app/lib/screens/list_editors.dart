@@ -54,6 +54,14 @@ class _ListEditorState extends State<ListEditor> {
       return false;
     }
     final state = context.read<AppState>();
+    if (!state.canUse(_audience)) {
+      // Das Konto ist inzwischen ein Kinderkonto.
+      setState(() => _audience = Audience.personal);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Listen nur für Eltern kann dein Konto nicht mehr '
+              'anlegen. Bitte wähle neu, wer die Liste sieht.')));
+      return false;
+    }
     if (_old != null &&
         _audience.index < _old.audience.index &&
         !await confirm(context,

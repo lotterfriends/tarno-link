@@ -740,7 +740,7 @@ export class Accounts {
       case 'invitation': {
         const invite = await this.store.invite(sha256(bytes(req, 'invite', 16)));
         if (!invite) throw inviteInvalid();
-        return { box: invite.box };
+        return { box: invite.box, role: invite.role };
       }
       case 'invite': {
         const { vault } = await this.requireParent(ctx);

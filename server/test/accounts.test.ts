@@ -201,7 +201,7 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       const invite = b64(16);
       assert.equal((await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }))['error'], ErrorCode.sessionInvalid);
       await call({ op: 'invite', invite, role: 'child', box: 'SU5W' }, a.token);
-      assert.deepEqual(await call({ op: 'invitation', invite }), { box: 'SU5W' });
+      assert.deepEqual(await call({ op: 'invitation', invite }), { box: 'SU5W', role: 'child' });
       // Ein vergebener Name verbraucht die Einladung nicht.
       const join = { op: 'register', auth: b64(32), vault: a.vault, box: 'QkJC', invite };
       assert.equal((await call({ ...join, user: a.user }))['error'], ErrorCode.userTaken);
@@ -409,6 +409,13 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       assert.equal((await sync(vault, kid.token)).reply['error'], ErrorCode.forbidden);
       assert.equal((await sync(vault, other.token)).reply['error'], ErrorCode.sessionInvalid);
       assert.equal((await sync(vault)).reply['error'], ErrorCode.sessionInvalid);
+
+      // Löschen geht nur zusammen mit der Familie.
+      const vandal = await sync(vault, a.token);
+      assert.equal((await vandal.conn.next())[0], Op.synced);
+      vandal.conn.ws.send(Buffer.from([Op.deleteVault]));
+      assert.equal(parse(await vandal.conn.next())['error'], ErrorCode.forbidden);
+      assert.equal((await store.head(vaultHash(Buffer.from(vault, 'base64')))).deleted, false);
 
       // Wer Kind wird, verliert den Zugang sofort, bleibt aber angemeldet.
       await call({ op: 'role', id: b.id, role: 'child' }, a.token);

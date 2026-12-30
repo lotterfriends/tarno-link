@@ -437,11 +437,14 @@ class SyncService extends ChangeNotifier {
       _enqueue(() => _onRole(_generation, role));
 
   /// Gibt es Änderungen, die der Server noch nicht hat?
-  Future<bool> hasPending() => _store.exclusive(() async {
+  Future<bool> hasPending() async => (await pendingNames()).isNotEmpty;
+
+  /// Namen der Datensätze, die der Server noch nicht hat (siehe [recordsOf]).
+  Future<Set<String>> pendingNames() => _store.exclusive(() async {
         final st = await _loadState();
-        if (st == null) return false;
+        if (st == null) return <String>{};
         st.diffLocal(recordsOf(await _store.load()));
-        return st.pending.isNotEmpty;
+        return st.pending.toSet();
       });
 
   static Uint8List frameBytes(dynamic msg) {

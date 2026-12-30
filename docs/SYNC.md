@@ -24,7 +24,7 @@ Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (he
 
 Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgeglichen über eine zweite Verbindung wie der der Familie. Der Server lässt nur das Konto hinein, dem er gehört. `box` enthält den Sync-Code, verschlüsselt wie oben; der Schlüssel entsteht per HKDF-SHA256 aus dem Sync-Code der Familie mit dem Salt `tarno-link-personal-v1` und der Info `box`.
 
-Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
+Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
 In beiden gibt es nur die Arten `l`, `i` und `p`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
 
