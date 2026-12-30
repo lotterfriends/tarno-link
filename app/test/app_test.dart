@@ -668,6 +668,8 @@ void main() {
     await start(tester);
     await tester.tap(find.text('Kochen').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Ohne Tag'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Gericht ohne Tag hinzufügen'));
     await tester.pumpAndSettle();
     expect(find.text('Abendessen'), findsNothing);
@@ -686,12 +688,15 @@ void main() {
     expect(state.data.mealsOn(today()).single.id, stock.id);
     expect(find.byTooltip('Suppe einem Tag zuordnen'), findsNothing);
     // Die Zutaten sind da, also nichts für den Wocheneinkauf.
+    await tester.tap(find.text('Kochplan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Zutaten der Woche auf die Einkaufsliste'));
     await tester.pumpAndSettle();
     expect(find.text('Hinzufügen'), findsNothing);
 
     // Zurück zu „Ohne Tag“, dann über das Rezept: kein zweiter Eintrag.
     await state.put(stock);
+    await tester.tap(find.text('Ohne Tag'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ListTile, 'Suppe'));
     await tester.pumpAndSettle();
