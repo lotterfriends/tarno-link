@@ -138,6 +138,10 @@ class SecretBoxKey {
   static Future<SecretBoxKey> ofInvite(String code) => _derive(
       SecretKey(utf8.encode(code)), 'tarno-link-invite-v1', 'id', 16);
 
+  /// Für den Zugang eines Geräts ohne Konto, etwa Home Assistant.
+  static Future<SecretBoxKey> ofAccess(String code) => _derive(
+      SecretKey(utf8.encode(code)), 'tarno-link-access-v1', 'id', 16);
+
   /// Aus dem geheimen Wert eines Passkeys (siehe passkeys.dart). [public]
   /// wird hier nicht gebraucht.
   static Future<SecretBoxKey> ofPasskey(List<int> secret) =>

@@ -73,6 +73,11 @@ void main() {
     expect(checkedNotices(d, d.items), hasLength(2));
   });
 
+  test('Von Home Assistant abgehakt', () {
+    expect(memberName(AppData(), homeAssistantId), 'Home Assistant');
+    expect(memberName(AppData(), 'weg'), 'Jemand');
+  });
+
   test('Einladungslink hin und zurück', () {
     const code = '0123456789ABCDEFGHJKMNPQR';
     final link = inviteLink('https://example.org/familie/', code);
