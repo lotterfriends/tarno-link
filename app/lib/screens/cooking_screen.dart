@@ -14,7 +14,9 @@ import 'cooking_editors.dart';
 import 'recipe_screen.dart';
 import 'search_screen.dart';
 
-/// Kochplan der Woche und Rezeptsammlung.
+enum _Page { week, withoutDay, recipes }
+
+/// Kochplan der Woche, Gerichte ohne Tag und Rezeptsammlung.
 class CookingScreen extends StatefulWidget {
   const CookingScreen({super.key});
 
@@ -23,7 +25,7 @@ class CookingScreen extends StatefulWidget {
 }
 
 class _CookingScreenState extends State<CookingScreen> {
-  bool _recipes = false;
+  var _page = _Page.week;
   DateTime _monday = mondayOf(today());
   final _search = TextEditingController();
 
@@ -33,14 +35,15 @@ class _CookingScreenState extends State<CookingScreen> {
     super.dispose();
   }
 
-  /// Zutaten aller Gerichte der Woche, die noch bevorstehen und noch auf
-  /// keiner Liste sind.
+  /// Zutaten aller Gerichte der Woche, die noch bevorstehen, soweit sie
+  /// weder zu Hause noch auf einer Liste sind.
   void _shopWeek(AppData data) {
     final meals = [
       for (var i = 0; i < 7; i++)
         if (addDays(_monday, i) case final day when !day.isBefore(today()))
           ...data.mealsOn(day).where((m) =>
               !m.shopped &&
+              !m.stocked &&
               (data.recipe(m.recipeId)?.ingredients.isNotEmpty ?? false)),
     ];
     if (meals.isEmpty) {
@@ -63,6 +66,21 @@ class _CookingScreenState extends State<CookingScreen> {
         ));
   }
 
+  /// Gibt einem Gericht ohne Tag einen.
+  Future<void> _assignDay(Meal meal, String name) async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    final day = await pickDay(context, today());
+    // Womöglich inzwischen woanders geändert oder gelöscht.
+    final now = state.data.meal(meal.id);
+    if (day == null || now == null) return;
+    await state.put(now.onDay(day));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+          SnackBar(content: Text('$name: ${formatDayName(day)}')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
@@ -71,13 +89,13 @@ class _CookingScreenState extends State<CookingScreen> {
         title: const Text('Kochen'),
         actions: [
           const SearchButton(),
-          if (_recipes)
+          if (_page == _Page.recipes)
             IconButton(
               tooltip: 'Rezept von einer Webseite übernehmen',
               icon: const Icon(Icons.add_link),
               onPressed: () => startRecipeImport(context),
             )
-          else
+          else if (_page == _Page.week)
             IconButton(
               tooltip: 'Zutaten der Woche auf die Einkaufsliste',
               icon: const Icon(Icons.add_shopping_cart),
@@ -86,34 +104,59 @@ class _CookingScreenState extends State<CookingScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: !_recipes
-          ? null
-          : AddButton(
-              tooltip: 'Neues Rezept',
-              onPressed: () => showEditor(context, const RecipeEditor()),
-            ),
+      floatingActionButton: switch (_page) {
+        _Page.week => null,
+        _Page.withoutDay => AddButton(
+            tooltip: 'Gericht ohne Tag hinzufügen',
+            onPressed: () => showEditor(context, const MealEditor(day: null)),
+          ),
+        _Page.recipes => AddButton(
+            tooltip: 'Neues Rezept',
+            onPressed: () => showEditor(context, const RecipeEditor()),
+          ),
+      },
       body: Narrow(
         child: ListView(
           // Beim Wechsel wieder oben anfangen.
-          key: ValueKey(_recipes),
+          key: ValueKey(_page),
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
           children: [
-            SegmentedButton<bool>(
+            SegmentedButton<_Page>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: false, label: Text('Kochplan')),
-                ButtonSegment(value: true, label: Text('Rezepte')),
+                ButtonSegment(value: _Page.week, label: Text('Kochplan')),
+                ButtonSegment(value: _Page.withoutDay, label: Text('Ohne Tag')),
+                ButtonSegment(value: _Page.recipes, label: Text('Rezepte')),
               ],
-              selected: {_recipes},
-              onSelectionChanged: (v) => setState(() => _recipes = v.single),
+              selected: {_page},
+              onSelectionChanged: (v) => setState(() => _page = v.single),
             ),
             const SizedBox(height: 8),
-            ...(_recipes ? _collection(context, data) : _week(context, data)),
+            ...switch (_page) {
+              _Page.week => _week(context, data),
+              _Page.withoutDay => _withoutDay(context, data),
+              _Page.recipes => _collection(context, data),
+            },
           ],
         ),
       ),
     );
   }
+
+  List<Widget> _withoutDay(BuildContext context, AppData data) => [
+        if (data.mealsWithoutDay.isEmpty)
+          const EmptyHint(
+            icon: Icons.kitchen_outlined,
+            text: 'Hier sammelst du Gerichte, für die alles da ist und die '
+                'noch keinen Tag haben.',
+          ),
+        for (final m in data.mealsWithoutDay)
+          Padding(
+            key: ValueKey(m.id),
+            padding: const EdgeInsets.only(bottom: rowGap),
+            child: _mealCard(context, m, data),
+          ),
+      ];
 
   List<Widget> _week(BuildContext context, AppData data) => [
         Row(
@@ -179,26 +222,42 @@ class _CookingScreenState extends State<CookingScreen> {
 
   Widget _mealCard(BuildContext context, Meal m, AppData data) {
     final recipe = data.recipe(m.recipeId);
+    final name = recipe?.name ?? m.name;
     final servings = m.servings ?? recipe?.servings;
     void edit() => showEditor(context, MealEditor(meal: m, day: m.day));
     final details = [
       ?m.time?.label,
       if (recipe != null)
         servings == 1 ? '1 Portion' : '$servings Portionen',
-      if (m.shopped) 'auf der Einkaufsliste',
+      if (m.shopped)
+        'auf der Einkaufsliste'
+      else if (m.stocked && recipe != null)
+        'Zutaten sind da',
     ].join(' · ');
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
         leading: RecipePhoto(recipe, width: 56, height: 44),
-        title: Text(recipe?.name ?? m.name),
+        title: Text(name),
         subtitle: details.isEmpty ? null : Text(details),
-        trailing: recipe == null
+        trailing: recipe == null && m.day != null
             ? null
-            : IconButton(
-                tooltip: '${recipe.name} umplanen',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: edit,
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (m.day == null)
+                    IconButton(
+                      tooltip: '$name einem Tag zuordnen',
+                      icon: const Icon(Icons.event_outlined),
+                      onPressed: () => _assignDay(m, name),
+                    ),
+                  if (recipe != null)
+                    IconButton(
+                      tooltip: '$name umplanen',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: edit,
+                    ),
+                ],
               ),
         onTap: recipe == null
             ? edit

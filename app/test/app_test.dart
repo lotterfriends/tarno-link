@@ -660,6 +660,98 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Gericht ohne Tag anlegen und einem Tag zuordnen',
+      (tester) async {
+    init();
+    await state.put(const Recipe(
+        id: 'r', sort: 0, name: 'Suppe', ingredients: ['1 l Brühe']));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ohne Tag'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Gericht ohne Tag hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abendessen'), findsNothing);
+    await tester.tap(find.text('Suppe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final stock = state.data.mealsWithoutDay.single;
+    expect((stock.recipeId, stock.stocked), ('r', true));
+
+    await tester.tap(find.byTooltip('Suppe einem Tag zuordnen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay, isEmpty);
+    expect(state.data.mealsOn(today()).single.id, stock.id);
+    expect(find.byTooltip('Suppe einem Tag zuordnen'), findsNothing);
+    // Die Zutaten sind da, also nichts für den Wocheneinkauf.
+    await tester.tap(find.text('Kochplan'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Zutaten der Woche auf die Einkaufsliste'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hinzufügen'), findsNothing);
+
+    // Zurück zu „Ohne Tag“, dann über das Rezept: kein zweiter Eintrag.
+    await state.put(stock);
+    await tester.tap(find.text('Ohne Tag'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Suppe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Einplanen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay, isEmpty);
+    expect(state.data.mealsOn(today()).single.stocked, isTrue);
+
+    // Mehr Portionen: Dafür reicht der Vorrat womöglich nicht.
+    await state.put(stock);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Suppe umplanen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Mehr Portionen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isFalse);
+  });
+
+  testWidgets('Nur verschoben: Ohne Tag gelten Zutaten nicht als vorhanden',
+      (tester) async {
+    init();
+    await state.put(const Recipe(
+        id: 'r', sort: 0, name: 'Suppe', ingredients: ['1 l Brühe']));
+    await state.put(Meal(
+        id: 'm', sort: 0, day: today(), name: 'Suppe', recipeId: 'r'));
+    await start(tester);
+    await tester.tap(find.text('Kochen').last);
+    await tester.pumpAndSettle();
+    final edit = find.byTooltip('Suppe umplanen');
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(PickerField), matching: find.byType(IconButton)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isFalse);
+
+    await tester.tap(find.text('Ohne Tag'));
+    await tester.pumpAndSettle();
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zutaten sind da'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.mealsWithoutDay.single.stocked, isTrue);
+  });
+
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
       (tester) async {
     init();

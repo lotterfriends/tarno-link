@@ -766,15 +766,17 @@ class Meal extends Entity {
   const Meal({
     required super.id,
     required super.sort,
-    required this.day,
+    this.day,
     required this.name,
     this.recipeId,
     this.time,
     this.servings,
     this.shopped = false,
+    this.stocked = false,
   });
 
-  final DateTime day;
+  /// `null` = noch ohne Tag.
+  final DateTime? day;
 
   /// Bei einem Rezept dessen Name beim Planen. Er bleibt stehen, wenn das
   /// Rezept gelöscht wird.
@@ -788,6 +790,10 @@ class Meal extends Entity {
   /// Zutaten stehen schon auf einer Einkaufsliste.
   final bool shopped;
 
+  /// Zutaten sind schon zu Hause. Bleibt stehen, wenn das Gericht einen Tag
+  /// bekommt, damit der Wocheneinkauf sie nicht noch einmal aufschreibt.
+  final bool stocked;
+
   Meal withShopped() => Meal(
         id: id,
         sort: sort,
@@ -799,6 +805,18 @@ class Meal extends Entity {
         shopped: true,
       );
 
+  Meal onDay(DateTime day) => Meal(
+        id: id,
+        sort: sort,
+        day: day,
+        name: name,
+        recipeId: recipeId,
+        time: time,
+        servings: servings,
+        shopped: shopped,
+        stocked: stocked,
+      );
+
   @override
   Kind get kind => Kind.meal;
 
@@ -806,23 +824,28 @@ class Meal extends Entity {
   Map<String, dynamic> toJson() => {
         'id': id,
         'sort': sort,
-        'day': formatDay(day),
+        if (day != null) 'day': formatDay(day!),
         'name': name,
         if (recipeId != null) 'recipe': recipeId,
         if (time != null) 'time': time!.name,
         if (servings != null) 'servings': servings,
         if (shopped) 'shopped': true,
+        if (stocked) 'stocked': true,
       };
 
   factory Meal.fromJson(Map<String, dynamic> j) => Meal(
         id: j['id'] as String,
         sort: _sortOf(j),
-        day: dayOf(parseWall(j['day'] as String)),
+        day: switch (j['day']) {
+          final String d => dayOf(parseWall(d)),
+          _ => null,
+        },
         name: j['name'] as String,
         recipeId: j['recipe'] as String?,
         time: MealTime.values.asNameMap()[j['time']],
         servings: (j['servings'] as num?)?.toInt(),
         shopped: j['shopped'] == true,
+        stocked: j['stocked'] == true,
       );
 }
 
@@ -1279,6 +1302,10 @@ class AppData {
         ...meals.where((m) => m.time == time),
     ];
   }
+
+  /// Gerichte, die noch keinen Tag haben.
+  List<Meal> get mealsWithoutDay =>
+      _sorted<Meal>(Kind.meal).where((m) => m.day == null).toList();
 
   List<Member> get parents => members.where((m) => m.isParent).toList();
 
