@@ -159,6 +159,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
   Future<bool> _save() async {
     final name = _name.text.trim();
     final minutes = int.tryParse(_minutes.text.trim());
+    final state = context.read<AppState>();
     final recipe = Recipe(
       id: _from?.id ?? newId(),
       sort: _from?.sort ?? newSort(),
@@ -172,6 +173,8 @@ class _RecipeEditorState extends State<RecipeEditor> {
       steps: _steps.text.trim(),
       source: _from?.source,
       photo: _photo,
+      // Womöglich seit dem Öffnen woanders umgestellt.
+      favorite: state.data.recipe(_old?.id)?.favorite ?? false,
     );
     // Etwas Luft für Namen, Zeitstempel und Verschlüsselung.
     final tooLong = utf8.encode(jsonEncode(recipe.toJson())).length >
@@ -188,7 +191,7 @@ class _RecipeEditorState extends State<RecipeEditor> {
           : null;
     });
     if (_nameError != null || _minutesError != null || tooLong) return false;
-    await context.read<AppState>().put(recipe);
+    await state.put(recipe);
     return true;
   }
 

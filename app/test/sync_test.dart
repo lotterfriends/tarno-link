@@ -88,7 +88,8 @@ AppData fullData() => AppData()
       ingredients: ['1 l Brühe'],
       steps: 'Kochen.',
       source: 'https://rezepte.example/suppe',
-      photo: 'AAAA'))
+      photo: 'AAAA',
+      favorite: true))
   ..put(Meal(
       id: 'p',
       sort: 10,

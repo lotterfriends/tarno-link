@@ -706,6 +706,7 @@ class Recipe extends Entity {
     this.steps = '',
     this.source,
     this.photo,
+    this.favorite = false,
   });
 
   static const defaultServings = 4;
@@ -732,6 +733,22 @@ class Recipe extends Entity {
   /// JPEG, base64-kodiert (siehe photo.dart).
   final String? photo;
 
+  /// Lieblingsrezept der Familie.
+  final bool favorite;
+
+  Recipe withFavorite(bool favorite) => Recipe(
+        id: id,
+        sort: sort,
+        name: name,
+        servings: servings,
+        minutes: minutes,
+        ingredients: ingredients,
+        steps: steps,
+        source: source,
+        photo: photo,
+        favorite: favorite,
+      );
+
   @override
   Kind get kind => Kind.recipe;
 
@@ -746,6 +763,7 @@ class Recipe extends Entity {
         if (steps.isNotEmpty) 'steps': steps,
         if (source != null) 'source': source,
         if (photo != null) 'photo': photo,
+        if (favorite) 'favorite': true,
       };
 
   factory Recipe.fromJson(Map<String, dynamic> j) => Recipe(
@@ -761,6 +779,7 @@ class Recipe extends Entity {
         steps: j['steps'] as String? ?? '',
         source: j['source'] as String?,
         photo: j['photo'] as String?,
+        favorite: j['favorite'] == true,
       );
 }
 

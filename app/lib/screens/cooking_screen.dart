@@ -26,6 +26,7 @@ class CookingScreen extends StatefulWidget {
 
 class _CookingScreenState extends State<CookingScreen> {
   var _page = _Page.week;
+  bool _favorites = false;
   DateTime _monday = mondayOf(today());
   final _search = TextEditingController();
 
@@ -282,28 +283,50 @@ class _CookingScreenState extends State<CookingScreen> {
         ),
       ];
     }
-    final found = searchRecipes(recipes, _search.text);
+    final found = [
+      for (final r in searchRecipes(recipes, _search.text))
+        if (!_favorites || r.favorite) r,
+    ];
     return [
       SearchField(
         controller: _search,
         hint: 'Name oder Zutat suchen',
         onChanged: () => setState(() {}),
       ),
-      const SizedBox(height: 8),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: FilterChip(
+            avatar:
+                Icon(_favorites ? Icons.favorite : Icons.favorite_border),
+            showCheckmark: false,
+            label: const Text('Lieblingsrezepte'),
+            selected: _favorites,
+            onSelected: (on) => setState(() => _favorites = on),
+          ),
+        ),
+      ),
       if (found.isEmpty)
-        const EmptyHint(icon: Icons.search_off, text: 'Kein Rezept gefunden.'),
+        _favorites && !recipes.any((r) => r.favorite)
+            ? const EmptyHint(
+                icon: Icons.favorite_border,
+                text: 'Noch keine Lieblingsrezepte. Tippe bei einem Rezept '
+                    'auf das Herz.')
+            : const EmptyHint(
+                icon: Icons.search_off, text: 'Kein Rezept gefunden.'),
       for (final r in found)
         Padding(
           key: ValueKey(r.id),
           padding: const EdgeInsets.only(bottom: rowGap),
           child: Card(
             child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
               leading: RecipePhoto(r, width: 84, height: 56),
               title: Text(r.name),
               subtitle:
                   r.minutes == null ? null : Text(formatMinutes(r.minutes!)),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: FavoriteButton(r),
               onTap: () => openRecipe(context, r.id),
             ),
           ),
