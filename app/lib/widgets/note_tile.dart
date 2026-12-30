@@ -4,6 +4,7 @@ import '../models.dart';
 import '../note_format.dart';
 import '../screens/note_screen.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// Eine Notiz, zum Lesen antippen.
 class NoteTile extends StatelessWidget {
@@ -27,7 +28,12 @@ class NoteTile extends StatelessWidget {
           subtitle: text.isEmpty
               ? null
               : Text(text, maxLines: 4, overflow: TextOverflow.ellipsis),
-          trailing: trailing,
+          trailing: note.audience == Audience.family
+              ? trailing
+              : Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+                  AudienceIcon(note.audience),
+                  ?trailing,
+                ]),
           onTap: () => openNote(context, note, personId: personId),
         ),
       ),

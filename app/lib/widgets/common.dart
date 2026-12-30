@@ -335,9 +335,9 @@ extension AudienceText on Audience {
 
   /// Was in dem Bereich liegt.
   String get content => switch (this) {
-        Audience.family => 'Gemeinsame Listen und Tagebücher',
-        Audience.parents => 'Listen und Tagebücher nur für Eltern',
-        Audience.personal => 'Persönliche Listen und Tagebücher',
+        Audience.family => 'Gemeinsame Listen, Tagebücher und Notizen',
+        Audience.parents => 'Listen, Tagebücher und Notizen nur für Eltern',
+        Audience.personal => 'Persönliche Listen, Tagebücher und Notizen',
       };
 
   String get description => switch (this) {

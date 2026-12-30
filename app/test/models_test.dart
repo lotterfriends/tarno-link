@@ -9,6 +9,7 @@ import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/photo.dart';
+import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/wall_time.dart';
 
 void main() {
@@ -388,6 +389,32 @@ void main() {
     d.delete(const Child(id: 'k', sort: 1, name: 'Mia'));
     expect(d.diaries, isEmpty);
     expect(d.table(Kind.diaryEntry), isEmpty);
+  });
+
+  test('Notiz: umstellen trennt sie vom gemeinsamen Teil', () {
+    const old =
+        Note(id: 'n', sort: 7, personId: 'k', title: 'Arzt', text: '**Mia**');
+    final d = AppData()
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(old);
+    final id = d.setNoteAudience(old, Audience.parents);
+    expect(d.notes.single.toJson(), {...old.toJson(), 'id': id});
+    expect(d.note('n'), isNull);
+    expect(d.part(Audience.family).notes, isEmpty);
+    expect(d.part(Audience.parents).notesOf(null), isEmpty);
+    expect(d.part(Audience.parents).note(id)!.title, 'Arzt');
+    // Ältere App-Versionen dürfen den Datensatz nicht als Notiz erkennen.
+    expect(recordsOf(d).keys, contains('v:$id'));
+    expect(recordsOf(d).keys.where((n) => n.startsWith('n:')), isEmpty);
+
+    final back = d.setNoteAudience(d.note(id)!, Audience.family);
+    expect(recordsOf(d).keys, contains('n:$back'));
+    expect(d.table(Kind.privateNote), isEmpty);
+
+    // Wer das Kind löscht, löscht auch, was nur Eltern sehen.
+    d.setNoteAudience(d.note(back)!, Audience.personal);
+    d.delete(d.child('k')!);
+    expect(d.notes, isEmpty);
   });
 
   test('Späte Einträge finden in das umgezogene Tagebuch', () {
