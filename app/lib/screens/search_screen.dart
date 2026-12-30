@@ -5,6 +5,7 @@ import '../app_state.dart';
 import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../note_format.dart';
 import '../search.dart';
 import '../theme.dart';
 import '../wall_time.dart';
@@ -222,7 +223,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return NoteTile(
       n,
       personId: n.personId,
-      text: query.excerpt(n.text),
+      text: query.excerpt(plainNote(n.text)),
       trailing: person == null || widget.scope.personId != null
           ? null
           : Tooltip(

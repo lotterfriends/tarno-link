@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:intl/date_symbol_data_local.dart';
@@ -1128,6 +1129,77 @@ void main() {
     await tester.pumpAndSettle();
     final a = state.data.member('a')!;
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
+  });
+
+  testWidgets('Notizen öffnen zum Lesen, bearbeiten über den Stift',
+      (tester) async {
+    init();
+    await state.put(const Note(
+        id: 'n',
+        sort: 1,
+        title: 'WLAN',
+        text: 'Siehe **hier**: https://example.org\n- Router\n- Repeater'));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Siehe hier: https'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('Als PDF exportieren'), findsOneWidget);
+    final links = <TextSpan>[];
+    for (final t in tester.widgetList<RichText>(find.byType(RichText))) {
+      t.text.visitChildren((s) {
+        if (s is TextSpan && s.recognizer != null) links.add(s);
+        return true;
+      });
+    }
+    expect(links.single.text, 'https://example.org');
+
+    // Alles kopieren behält die Zeilen.
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final region =
+        tester.state<SelectableRegionState>(find.byType(SelectableRegion).last);
+    region.selectAll();
+    await tester.pumpAndSettle();
+    region.contextMenuButtonItems
+        .firstWhere((b) => b.type == ContextMenuButtonType.copy)
+        .onPressed!();
+    await tester.pumpAndSettle();
+    expect(copied, 'Siehe hier: https://example.org\n• Router\n• Repeater');
+
+    await tester.tap(find.byTooltip('Notiz bearbeiten'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).last;
+    await tester.enterText(field, 'Neu');
+    await tester.tap(find.byTooltip('Fett'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Aufzählung'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.notes.single.text, '- **Neu**');
+    // Wieder in der Ansicht, ohne Formatzeichen.
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Neu'), findsOneWidget);
+
+    // Löschen führt zurück zur Übersicht.
+    await tester.tap(find.byTooltip('Notiz bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Löschen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Löschen'));
+    await tester.pumpAndSettle();
+    expect(state.data.notes, isEmpty);
+    expect(find.byTooltip('Familiennotiz anlegen'), findsOneWidget);
   });
 
   testWidgets('Rezepte in mehrere Kategorien einordnen und filtern',
