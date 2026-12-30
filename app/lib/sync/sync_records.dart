@@ -165,7 +165,7 @@ class SyncState {
   /// Stand der Datensatz-Arten, die diese App-Version versteht. Erhöhen,
   /// wenn eine Version neue Arten oder Felder synchronisiert – siehe
   /// [SyncState.fromJson].
-  static const schema = 21;
+  static const schema = 22;
 
   /// Server-Schlüssel, wenn der Server eine Anmeldung verlangt (siehe
   /// `ServerKey`); sonst `null`.
@@ -206,7 +206,11 @@ class SyncState {
       }
     });
     records.forEach((name, e) {
-      if (e.content != null && !current.containsKey(name)) {
+      // Unbekannte Arten stammen aus einem Tab mit neuerer App-Version: Dass
+      // sie hier fehlen, heißt nicht, dass sie jemand gelöscht hat.
+      if (e.content != null &&
+          !current.containsKey(name) &&
+          _split(name) != null) {
         e
           ..content = null
           ..modified = tick(now)

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'app_state.dart';
 import 'click_cursor.dart';
+import 'models.dart';
 import 'repository.dart';
 import 'screens/account_screens.dart';
 import 'screens/calendar_screen.dart';
@@ -86,15 +87,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Timer? _midnight;
 
   static const _settings = 4;
-  static const _pages = <(IconData, IconData, String, Widget)>[
+
+  /// Das Modul fehlt bei Seiten, die immer da sind.
+  static const _pages = <(IconData, IconData, String, Widget, AppModule?)>[
     (Icons.calendar_month_outlined, Icons.calendar_month, 'Kalender',
-      CalendarScreen()),
-    (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen()),
-    (Icons.restaurant_outlined, Icons.restaurant, 'Kochen', CookingScreen()),
+      CalendarScreen(), null),
+    (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen(), null),
+    (Icons.restaurant_outlined, Icons.restaurant, 'Kochen', CookingScreen(),
+      AppModule.cooking),
     (Icons.family_restroom_outlined, Icons.family_restroom, 'Familie',
-      FamilyScreen()),
+      FamilyScreen(), null),
     (Icons.settings_outlined, Icons.settings, 'Einstellungen',
-      SettingsScreen()),
+      SettingsScreen(), null),
   ];
 
   @override
@@ -170,10 +174,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final data = context.watch<AppState>().data;
+    final shown = [
+      for (final (i, page) in _pages.indexed)
+        if (page.$5 case final module when module == null || data.isOn(module)) i,
+    ];
+    // Ein anderes Gerät kann das offene Modul ausschalten.
+    if (!shown.contains(_index)) _index = 0;
+    final selected = shown.indexOf(_index);
+    void select(int n) => _go(shown[n]);
     final wide = MediaQuery.sizeOf(context).width >= wideLayout;
     final body = IndexedStack(
       index: _index,
-      children: [for (final p in _pages) p.$4],
+      children: [
+        // Ausgeblendetes behält seinen Platz, damit die anderen Seiten ihren
+        // Zustand nicht verlieren.
+        for (final (i, p) in _pages.indexed)
+          shown.contains(i) ? p.$4 : const SizedBox.shrink(),
+      ],
     );
     return Scaffold(
       body: !wide
@@ -183,14 +201,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 ClickCursorArea(
                   child: NavigationRail(
                     labelType: NavigationRailLabelType.all,
-                    selectedIndex: _index,
-                    onDestinationSelected: _go,
+                    selectedIndex: selected,
+                    onDestinationSelected: select,
                     destinations: [
-                      for (final (i, (icon, active, label, _)) in _pages.indexed)
+                      for (final i in shown)
                         NavigationRailDestination(
-                            icon: _icon(i, icon),
-                            selectedIcon: _icon(i, active),
-                            label: Text(label)),
+                            icon: _icon(i, _pages[i].$1),
+                            selectedIcon: _icon(i, _pages[i].$2),
+                            label: Text(_pages[i].$3)),
                     ],
                   ),
                 ),
@@ -210,14 +228,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       .textTheme
                       .labelSmall
                       ?.copyWith(letterSpacing: 0)),
-                  selectedIndex: _index,
-                  onDestinationSelected: _go,
+                  selectedIndex: selected,
+                  onDestinationSelected: select,
                   destinations: [
-                    for (final (i, (icon, active, label, _)) in _pages.indexed)
+                    for (final i in shown)
                       NavigationDestination(
-                          icon: _icon(i, icon),
-                          selectedIcon: _icon(i, active),
-                          label: label),
+                          icon: _icon(i, _pages[i].$1),
+                          selectedIcon: _icon(i, _pages[i].$2),
+                          label: _pages[i].$3),
                   ],
                 ),
               ),

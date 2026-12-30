@@ -22,7 +22,8 @@ enum Kind {
   share('s'),
   image('b'),
   favorite('f'),
-  tag('a');
+  tag('a'),
+  module('o');
 
   const Kind(this.prefix);
   final String prefix;
@@ -47,6 +48,7 @@ enum Kind {
         image => ItemImagePart.fromJson(j),
         favorite => Favorite.fromJson(j),
         tag => ListTag.fromJson(j),
+        module => ModuleSwitch.fromJson(j),
       };
 }
 
@@ -836,6 +838,40 @@ class Favorite extends Entity {
       Favorite(id: j['id'] as String, sort: _sortOf(j));
 }
 
+/// Bereiche der App, die sich für die ganze Familie abschalten lassen. Die Daten
+/// bleiben dabei erhalten und werden weiter abgeglichen, sind aber nirgends zu
+/// sehen. Der Name steht im Datensatz, nicht mehr ändern.
+///
+/// Ein neues Modul braucht seinen Reiter in main.dart, und was es zur Suche
+/// beiträgt, hängt dort an [AppData.isOn].
+enum AppModule {
+  cooking('Kochen', 'Rezepte und Kochplan');
+
+  const AppModule(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+/// Schalter eines [AppModule]; die ID ist dessen Name.
+class ModuleSwitch extends Entity {
+  ModuleSwitch(AppModule module, {required super.sort, required this.on})
+      : super(id: module.name);
+
+  const ModuleSwitch._(
+      {required super.id, required super.sort, required this.on});
+
+  final bool on;
+
+  @override
+  Kind get kind => Kind.module;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort, 'on': on};
+
+  factory ModuleSwitch.fromJson(Map<String, dynamic> j) => ModuleSwitch._(
+      id: j['id'] as String, sort: _sortOf(j), on: j['on'] as bool);
+}
+
 enum MealTime {
   breakfast('Frühstück'),
   lunch('Mittagessen'),
@@ -1437,6 +1473,10 @@ class AppData {
           .map((e) => e.value)
           .toList();
 
+  /// Ohne Schalter sind Module eingeschaltet.
+  bool isOn(AppModule m) =>
+      (table(Kind.module)[m.name] as ModuleSwitch?)?.on ?? true;
+
   bool isFavorite(Recipe r) => table(Kind.favorite).containsKey(r.id);
 
   void setFavorite(String recipeId, bool on) {
@@ -1980,7 +2020,8 @@ class AppData {
             ListShare() ||
             ItemImagePart() ||
             Favorite() ||
-            ListTag():
+            ListTag() ||
+            ModuleSwitch():
         break;
     }
     table(e.kind).remove(e.id);
