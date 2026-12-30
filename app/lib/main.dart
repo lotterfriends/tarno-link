@@ -152,6 +152,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _announced = version;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('Version $version ist verfügbar'),
+      persist: false,
       action: SnackBarAction(label: 'Ansehen', onPressed: () => _go(_settings)),
     ));
   }
