@@ -9,7 +9,7 @@ import { Accounts } from './accounts.ts';
 import type { Account } from './accounts.ts';
 import { ServerAuth } from './auth.ts';
 import type { Config } from './config.ts';
-import { IpLimiter, TrustedProxies, clientIp } from './limits.ts';
+import { IpLimiter, TokenBucket, TrustedProxies, clientIp } from './limits.ts';
 import { assetLinks, relyingParty } from './passkeys.ts';
 import type { RelyingParty } from './passkeys.ts';
 import {
@@ -29,6 +29,7 @@ import {
   encodeSynced,
 } from './protocol.ts';
 import type { ClientMessage, StoredRecord } from './protocol.ts';
+import { ShareCommands, shareHash } from './shares.ts';
 import { serverFull } from './store.ts';
 import type { Store } from './store.ts';
 import { serveWebApp } from './web-app.ts';
@@ -44,6 +45,12 @@ const HEARTBEAT_MS = 30_000;
 const EXPIRE_EVERY_MS = 60 * 60 * 1000;
 /** So lange gilt ein `/health`-Ergebnis, damit Abfragen die Datenbank nicht fluten. */
 const HEALTH_CACHE_MS = 2000;
+/**
+ * Abrufe freigegebener Listen je Adresse: so viele auf einmal, danach
+ * [SHARE_READS_PER_SECOND]. Eine offene Ansicht fragt alle zehn Sekunden.
+ */
+const SHARE_READS = 120;
+const SHARE_READS_PER_SECOND = 5;
 /** Abgelehnte Upgrade-Sockets werden spätestens danach geschlossen. */
 const REJECT_CLOSE_MS = 1000;
 /**
@@ -176,6 +183,8 @@ export class SyncServer {
   private warnedUntrusted = false;
   readonly drops = new DropStats();
   private readonly accounts: Accounts;
+  /** Abrufe freigegebener Listen je Adresse. */
+  private readonly shareReads = new Map<string, TokenBucket>();
 
   constructor(
     config: Config,
@@ -207,7 +216,7 @@ export class SyncServer {
         const room = this.roomOf(vault);
         await room.run(() => this.deleteVault(room)).finally(() => this.dropRoomIfIdle(room));
       },
-    }, fetcher);
+    }, fetcher, new ShareCommands(store.shares, store.accounts, vaultHash, config.maxTotalBytes));
     this.trustedProxies = new TrustedProxies(config.trustedProxies);
     this.auth = config.serverPrivateKey ? new ServerAuth(config.serverPrivateKey) : null;
     this.http = createServer((req, res) => void this.handleHttp(req, res));
@@ -288,6 +297,7 @@ export class SyncServer {
           this.checkAlive();
           this.ipLimits.sweep();
           this.accounts.sweep();
+          for (const [ip, b] of this.shareReads) if (b.full()) this.shareReads.delete(ip);
           this.drops.flush();
         }, HEARTBEAT_MS);
         if (this.config.vaultTtlDays > 0) {
@@ -343,6 +353,16 @@ export class SyncServer {
       else send(res, 503, { status: 'database unavailable' });
       return;
     }
+    if (pathOf(req).startsWith('/share/')) {
+      try {
+        await this.sendShare(req, res);
+      } catch (e) {
+        console.error('Fehler beim Ausliefern einer Freigabe:', e);
+        if (!res.headersSent) send(res, 500, { status: 'error' });
+        else res.destroy();
+      }
+      return;
+    }
     // Erlaubt der Android-App, Passkeys dieser Domain zu verwenden.
     if (req.method === 'GET' && pathOf(req) === '/.well-known/assetlinks.json') {
       const prints = this.config.androidFingerprints;
@@ -357,6 +377,34 @@ export class SyncServer {
       return;
     }
     send(res, 404, { status: 'not found' });
+  }
+
+  /**
+   * `GET /share/<ID>`: die verschlüsselte Liste einer Freigabe, ohne Konto und
+   * ohne Server-Schlüssel. Wer die ID kennt, hat auch den Link.
+   */
+  private async sendShare(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'GET') return send(res, 405, { status: 'method not allowed' });
+    const ip = clientIp(req, this.config.clientIpHeader, this.trustedProxies);
+    if (ip !== undefined) {
+      let reads = this.shareReads.get(ip);
+      if (!reads) this.shareReads.set(ip, (reads = new TokenBucket(SHARE_READS, SHARE_READS_PER_SECOND)));
+      if (!reads.take()) return send(res, 429, { status: 'too many requests' });
+    }
+    const id = /^\/share\/([0-9a-f]{32})$/.exec(pathOf(req))?.[1];
+    const share = id ? await this.store.shares.get(shareHash(Buffer.from(id, 'hex'))) : null;
+    if (!share) return send(res, 404, { status: 'not found' });
+    const headers = {
+      etag: `"${share.rev}"`,
+      'cache-control': 'no-store',
+      'x-robots-tag': 'noindex',
+      'x-content-type-options': 'nosniff',
+    };
+    if (req.headers['if-none-match'] === headers.etag) {
+      res.writeHead(304, headers).end();
+      return;
+    }
+    res.writeHead(200, { ...headers, 'content-type': 'text/plain; charset=utf-8' }).end(share.box);
   }
 
   /**

@@ -29,14 +29,19 @@ typedef Security = ({
 /// Einladung zum Weitergeben: im Browser ein Link, der die Webapp gleich mit
 /// dem Code öffnet. Der Code steht hinter dem `#` und wird deshalb nie an den
 /// Server übertragen.
-String inviteLink(String url, String code) {
+String inviteLink(String url, String code) =>
+    webLink(url, '$_inviteFragment${SyncCrypto.formatCode(code)}');
+
+/// Adresse der Webapp, die der Server [url] ausliefert, mit [fragment] hinter
+/// dem `#`.
+String webLink(String url, String fragment) {
   final u = SyncService.wsUri(url);
   return Uri(
     scheme: u.scheme == 'ws' ? 'http' : 'https',
     host: u.host,
     port: u.hasPort ? u.port : null,
     path: u.path.substring(0, u.path.length - 'sync'.length),
-    fragment: '$_inviteFragment${SyncCrypto.formatCode(code)}',
+    fragment: fragment,
   ).toString();
 }
 

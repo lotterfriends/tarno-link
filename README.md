@@ -16,6 +16,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste.
 - **Listen nur für Eltern:** Alle Elternteile sehen sie, Kinderkonten nicht.
 - **Persönliche Listen**, zum Beispiel für Geschenkideen: Nur das eigene Konto sieht sie, auf allen seinen Geräten. Auch bestehende Listen lassen sich umstellen, in beide Richtungen.
+- **Listen per Link freigeben:** Wer den Link hat, sieht die Liste im Browser, ohne Anmeldung und immer aktuell, kann aber nichts ändern. Der Link lässt sich jederzeit zurückziehen.
 - **Vorschläge:** Beim Hinzufügen schlägt eine Liste vor, was früher schon einmal darin stand, Häufiges und Neueres zuerst. Antippen genügt, lange drücken blendet einen Vorschlag aus.
 - **Angebote:** Listen, deren Einträge nach Supermarkt gruppiert sind, mit Preis und „Gültig bis“. Angebote werden von Hand eingetragen.
 - **Rezepte** mit Bild, Zutaten und Zubereitung, umrechenbar auf andere Portionen und durchsuchbar nach Name oder Zutat. Per Link lassen sie sich von Webseiten übernehmen, die ihre Rezepte maschinenlesbar anbieten (schema.org, das tun die meisten).
@@ -38,15 +39,18 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 | Eigene persönliche Listen, für alle anderen unsichtbar | ja | ja |
 | Listen nur für Eltern sehen, anlegen, ändern | ja | nein |
 | Kinder anlegen und löschen, Name, Bild und Farbe aller ändern | ja | nein |
+| Listen per Link freigeben, Freigaben zurückziehen | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 
-Die Rechte an Konten und an Listen nur für Eltern setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
+Die Rechte an Konten, an Listen nur für Eltern und am Freigeben per Link setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).
 
 **Anmeldung:** Unter *Einstellungen → Anmeldung und Sicherheit* lassen sich eine Bestätigung in zwei Schritten (TOTP) und Passkeys einrichten. Ein Passkey ersetzt Passwort und Code.
 
 **Persönliche Listen** gleicht jedes Konto über einen eigenen Bereich ab, den der Server nur diesem Konto gibt. Den Geräten der anderen schickt er davon nichts, auch keine Benachrichtigung. Den Schlüssel dazu schützt der Schlüssel der Familie: Wer zur Familie gehört und zugleich an die Datenbank des Servers kommt, könnte die Listen mit eigenem Aufwand entschlüsseln. Wird das Konto entfernt, löscht der Server sie. Kategorien sind immer für alle sichtbar. Wer auf einem Gerät ein anderes Konto anmeldet, entfernt dort die persönlichen Listen des vorigen, nach einer Rückfrage.
 
 **Listen nur für Eltern** liegen ebenso in einem eigenen Bereich, den der Server nur Konten mit der Rolle Elternteil öffnet. Wird ein Konto zum Kinderkonto, verschwinden sie von seinen Geräten, sobald diese verbunden sind. Wird es wieder Elternteil, sind sie nach dem nächsten Verbinden zurück. Für den Schlüssel gilt dasselbe wie bei persönlichen Listen.
+
+**Listen per Link freigeben:** In der Liste oben auf das Teilen-Symbol tippen. Der Link enthält einen eigenen Schlüssel, der nur diese eine Liste öffnet, nicht den der Familie. Er steht hinter dem `#` und kommt nie zum Server, der die Liste deshalb auch hier nicht lesen kann. Zu sehen sind Einträge mit Termin, Wiederholung, Notiz, Markt und Preis, nicht aber, wer sie abgehakt hat. Änderungen erscheinen nach wenigen Sekunden, sobald ein Gerät der Familie sie mit dem Server abgeglichen hat. Wer den Link weitergibt, gibt auch die Ansicht weiter. *Zurückziehen* löscht die Kopie auf dem Server; ohne Netz geschieht das beim nächsten Verbinden. Ändert sich, wer die Liste in der Familie sieht, endet die Freigabe ebenfalls.
 
 **Vergessenes Passwort:** Der Server kann es nicht zurücksetzen, weil es die Daten entschlüsselt. Wer noch einen Passkey hat, kommt damit hinein; sonst entfernt ein Elternteil das Konto und lädt neu ein. Verliert das einzige Mitglied seinen Zugang, sind die Daten nicht wiederherstellbar. Am besten haben zwei Erwachsene ein Konto als Elternteil.
 

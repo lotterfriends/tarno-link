@@ -8,6 +8,7 @@ import 'models.dart';
 import 'notifier.dart';
 import 'permissions.dart';
 import 'repository.dart';
+import 'shares.dart';
 import 'sync/account_client.dart';
 import 'sync/sync_protocol.dart';
 import 'sync/sync_records.dart';
@@ -54,6 +55,7 @@ class AppState extends ChangeNotifier {
     personal = area(Audience.personal);
     parents = area(Audience.parents);
     parents.sync.addListener(_onParentsChanged);
+    shares = Shares(this);
     _tabs = otherTabChanges().listen((_) => _reload());
   }
 
@@ -67,6 +69,7 @@ class AppState extends ChangeNotifier {
   late final PrivateArea parents;
   late final areas = [parents, personal];
   late final accounts = Accounts(this);
+  late final Shares shares;
   late final StreamSubscription<void> _tabs;
 
   AppData data;
@@ -442,6 +445,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _tabs.cancel();
+    shares.dispose();
     sync
       ..removeListener(_onSyncChanged)
       ..dispose();

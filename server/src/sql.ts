@@ -24,6 +24,8 @@ export interface Dialect {
   big: string;
   bytes(n: number): string;
   blob: string;
+  /** Für mehr als 64 KB. */
+  largeBlob: string;
   /** Text aus ASCII-Zeichen, Groß- und Kleinschreibung zählt. */
   ascii(n: number): string;
   text(n: number): string;
@@ -80,6 +82,7 @@ class MySql implements Sql {
     big: 'BIGINT UNSIGNED',
     bytes: (n) => `BINARY(${n})`,
     blob: 'BLOB',
+    largeBlob: 'MEDIUMBLOB',
     ascii: (n) => `VARCHAR(${n}) CHARACTER SET ascii COLLATE ascii_bin`,
     text: (n) => `VARCHAR(${n}) CHARACTER SET utf8mb4`,
     time: 'TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP',
@@ -157,6 +160,7 @@ class Postgres implements Sql {
     big: 'BIGINT',
     bytes: () => 'BYTEA',
     blob: 'BYTEA',
+    largeBlob: 'BYTEA',
     ascii: (n) => `VARCHAR(${n}) COLLATE "C"`,
     text: (n) => `VARCHAR(${n})`,
     time: 'TIMESTAMPTZ NOT NULL DEFAULT now()',
@@ -241,6 +245,7 @@ class Sqlite implements Sql {
     big: 'INTEGER',
     bytes: () => 'BLOB',
     blob: 'BLOB',
+    largeBlob: 'BLOB',
     ascii: () => 'TEXT',
     text: () => 'TEXT',
     time: 'INTEGER NOT NULL DEFAULT (unixepoch())',

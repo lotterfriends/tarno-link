@@ -161,7 +161,8 @@ class _ListEditorState extends State<ListEditor> {
           ),
           Text(
               '${_audience.description}'
-              '${_audience == Audience.family ? '' : ' Kategorien sehen weiterhin alle.'}',
+              '${_audience == Audience.family ? '' : ' Kategorien sehen weiterhin alle.'}'
+              '${_old != null && _audience != _old.audience && data.share(_old.id) != null ? ' Der Link zum Ansehen wird dabei zurückgezogen.' : ''}',
               style: Theme.of(context).textTheme.bodySmall),
         ],
         const Text('Kategorie'),

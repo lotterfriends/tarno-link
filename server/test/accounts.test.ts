@@ -514,6 +514,68 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       assert.equal((await login())['error'], ErrorCode.passkeyInvalid);
     });
 
+    test('Listen per Link freigeben: ansehen ohne Konto, ändern nur in der Familie', async () => {
+      const a = await family();
+      await sync(a.vault, a.token);
+      const id = randomBytes(16);
+      const view = (headers = {}) => fetch(`http://localhost:${port}/share/${id.toString('hex')}`, { headers });
+      const put = { op: 'share-put', vault: a.vault, id: id.toString('base64'), rev: b64(16), box: b64(200_000) };
+      assert.equal((await view()).status, 404);
+      assert.equal((await call(put))['error'], ErrorCode.sessionInvalid);
+      const kid = await join(a, 'child');
+      assert.equal((await call(put, kid.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call(put, a.token), {});
+
+      const seen = await view();
+      assert.equal(await seen.text(), put.box);
+      assert.equal((await view({ 'if-none-match': seen.headers.get('etag')! })).status, 304);
+
+      // Auch ein Kinderkonto hält die Freigabe aktuell.
+      const next = { ...put, rev: b64(16), box: b64(100) };
+      assert.deepEqual(await call(next, kid.token), {});
+      assert.equal(await (await view({ 'if-none-match': seen.headers.get('etag')! })).text(), next.box);
+      const list = { op: 'shares', vault: a.vault };
+      const hash = createHash('sha256').update(id).digest('base64');
+      assert.deepEqual(await call(list, kid.token), { shares: [{ id: hash, rev: next.rev }] });
+
+      // Andere Familien kommen nicht heran, auch nicht über ihren eigenen Vault.
+      const other = await family();
+      await sync(other.vault, other.token);
+      const remove = { op: 'share-remove', vault: a.vault, id: hash };
+      for (const req of [list, put, remove]) {
+        assert.equal((await call(req, other.token))['error'], ErrorCode.forbidden);
+      }
+      assert.equal((await call({ ...put, vault: other.vault }, other.token))['error'], ErrorCode.forbidden);
+      await call({ ...remove, vault: other.vault }, other.token);
+      assert.equal((await view()).status, 200);
+
+      assert.equal((await call({ ...put, box: 'A'.repeat(350_004) }, a.token))['error'], ErrorCode.tooLarge);
+      assert.equal((await call({ ...put, box: '<b>' }, a.token))['error'], ErrorCode.badRequest);
+      await call(remove, a.token);
+      assert.equal((await view()).status, 404);
+
+      // Mit der Familie verschwinden auch ihre Freigaben.
+      await call(put, a.token);
+      await call({ op: 'remove', id: kid.id }, a.token);
+      await call({ op: 'remove', id: a.id }, a.token);
+      assert.equal((await view()).status, 404);
+    });
+
+    test('Freigaben persönlicher Listen gehören nur dem eigenen Konto', async () => {
+      const a = await family();
+      const b = await join(a);
+      const vault = b64(16);
+      await call({ op: 'personal', vault, box: 'UEVS' }, a.token);
+      await sync(vault, a.token);
+      const put = { op: 'share-put', vault, id: b64(16), rev: b64(16), box: b64(50) };
+      assert.equal((await call(put, b.token))['error'], ErrorCode.forbidden);
+      assert.deepEqual(await call(put, a.token), {});
+      assert.equal((await call({ op: 'shares', vault }, b.token))['error'], ErrorCode.forbidden);
+      for (let i = 1; i < 50; i++) assert.deepEqual(await call({ ...put, id: b64(16) }, a.token), {});
+      assert.equal((await call({ ...put, id: b64(16) }, a.token))['error'], ErrorCode.quotaExceeded);
+      assert.deepEqual(await call({ ...put, rev: b64(16) }, a.token), {});
+    });
+
     test('Mit der Familie laufen auch ihre Konten ab', async () => {
       const a = await family();
       await new Promise((r) => setTimeout(r, 1100));

@@ -103,7 +103,7 @@ class _Part implements SyncStore {
       '${_family ? 'data' : _audience.name}.${kind.prefix}';
 
   Iterable<Kind> get _kinds =>
-      _family ? Kind.values : const [Kind.list, Kind.item, Kind.past];
+      _family ? Kind.values : const [Kind.list, Kind.item, Kind.past, Kind.share];
 
   @override
   Future<T> exclusive<T>(Future<T> Function() action) =>

@@ -10,7 +10,9 @@ import '../suggestions.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/item_text.dart';
 import '../widgets/repeat_picker.dart';
+import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
@@ -185,28 +187,6 @@ class _ListScreenState extends State<ListScreen> {
   Widget _tile(BuildContext context, ListItem item, PlannerList list) {
     final state = context.read<AppState>();
     final scheme = Theme.of(context).colorScheme;
-    final expired = item.expiredOn(today());
-    final overdue =
-        !item.done && item.due != null && dayOf(item.due!).isBefore(today());
-    final details = <(IconData?, String, bool)>[
-      if (item.doneAt != null) (null, formatChecked(item, state.data), false),
-      if (item.due != null)
-        (
-          Icons.calendar_today_outlined,
-          formatDue(item.due!, item.dueHasTime),
-          overdue
-        ),
-      if (item.repeat != null) (Icons.repeat, item.repeat!.label, false),
-      if (item.validUntil != null)
-        (
-          null,
-          expired
-              ? 'abgelaufen'
-              : 'gültig bis ${formatDateShort(item.validUntil!)}',
-          expired
-        ),
-      if (item.note.isNotEmpty) (null, item.note, false),
-    ];
     final tile = Dismissible(
       key: ValueKey(item.id),
       background: Container(
@@ -225,40 +205,11 @@ class _ListScreenState extends State<ListScreen> {
           value: item.done,
           onChanged: (v) => state.setDone(item, v),
         ),
-        title: Text(
-          item.text,
-          style: item.done
-              ? TextStyle(
-                  decoration: TextDecoration.lineThrough,
-                  color: scheme.onSurfaceVariant)
-              : null,
-        ),
-        subtitle: details.isEmpty
-            ? null
-            : Text.rich(
-                TextSpan(children: [
-                  for (final (i, (icon, text, red)) in details.indexed) ...[
-                    if (i > 0) const TextSpan(text: ' · '),
-                    if (icon != null)
-                      WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Icon(icon,
-                              size: 14,
-                              color: red
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant),
-                        ),
-                      ),
-                    TextSpan(
-                        text: text,
-                        style: red ? TextStyle(color: scheme.error) : null),
-                  ],
-                ]),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+        title: ItemTitle(item),
+        subtitle: itemDetails(context, item,
+            checked:
+                item.doneAt == null ? null : formatChecked(item, state.data),
+            maxLines: 2),
         trailing: item.price == null
             ? null
             : Text(formatPrice(item.price!),
@@ -410,32 +361,6 @@ class _ListScreenState extends State<ListScreen> {
         ),
       );
 
-  /// Offene Einträge einer Angebotsliste, je Markt ein Abschnitt.
-  List<Widget> _byStore(
-      BuildContext context, List<ListItem> open, PlannerList list) {
-    final groups = <String, List<ListItem>>{};
-    for (final i in open) {
-      (groups[i.store ?? ''] ??= []).add(i);
-    }
-    final names = groups.keys.toList()
-      // Ohne Markt ans Ende.
-      ..sort((a, b) => a.isEmpty
-          ? 1
-          : b.isEmpty
-              ? -1
-              : a.toLowerCase().compareTo(b.toLowerCase()));
-    return [
-      for (final n in names) ...[
-        Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: SectionTitle(n.isEmpty ? 'Ohne Supermarkt' : n,
-              leading: const Icon(Icons.storefront_outlined, size: 20)),
-        ),
-        for (final i in groups[n]!) _tile(context, i, list),
-      ],
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
@@ -467,10 +392,7 @@ class _ListScreenState extends State<ListScreen> {
 
     final wide = MediaQuery.sizeOf(context).width >= wideLayout;
     final theme = Theme.of(context);
-    final scaler =
-        MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6);
-    final titleStyle = theme.appBarTheme.titleTextStyle!
-        .copyWith(fontSize: 28, height: 1.25);
+    final shared = data.share(list.id) != null;
     return PopScope(
       canPop: wide || !_adding,
       // „Zurück“ schließt zuerst die Eingabe.
@@ -480,6 +402,13 @@ class _ListScreenState extends State<ListScreen> {
       child: Scaffold(
         appBar: AppBar(
           actions: [
+            if (context.read<AppState>().shares.allowed)
+              IconButton(
+                tooltip: 'Per Link freigeben',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => showDialog<void>(
+                    context: context, builder: (_) => ShareDialog(list)),
+              ),
             IconButton(
               tooltip: 'Liste bearbeiten',
               icon: const Icon(Icons.edit_outlined),
@@ -500,37 +429,21 @@ class _ListScreenState extends State<ListScreen> {
               ),
             const SizedBox(width: 8),
           ],
-          bottom: PreferredSize(
-            preferredSize: Size.fromHeight(scaler.scale(35) + 16),
-            child: Narrow(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: Row(
-                  children: [
-                    person == null
-                        ? ListIcon(list.icon,
-                            size: 30, color: theme.colorScheme.primary)
-                        : PersonAvatar(person, radius: 16),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(list.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textScaler: scaler,
-                            style: titleStyle),
-                      ),
-                    ),
-                    if (list.audience != Audience.family)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: AudienceIcon(list.audience),
-                      ),
-                  ],
+          bottom: ListHeader(
+            leading: person == null
+                ? ListIcon(list.icon, size: 30, color: theme.colorScheme.primary)
+                : PersonAvatar(person, radius: 16),
+            name: list.name,
+            scaler: ListHeader.scalerOf(context),
+            trailing: [
+              if (shared)
+                Tooltip(
+                  message: 'Per Link freigegeben',
+                  child: Icon(Icons.link,
+                      size: 20, color: theme.colorScheme.onSurfaceVariant),
                 ),
-              ),
-            ),
+              if (list.audience != Audience.family) AudienceIcon(list.audience),
+            ],
           ),
         ),
         floatingActionButton: wide || _adding
@@ -562,7 +475,8 @@ class _ListScreenState extends State<ListScreen> {
                               leading: ListIcon(list.icon),
                               text: 'Diese Liste ist noch leer.'),
                         if (list.offers)
-                          ..._byStore(context, open, list)
+                          ...itemsByStore(
+                              open, (i) => _tile(context, i, list))
                         else
                           for (final i in open) _tile(context, i, list),
                         if (done.isNotEmpty) ...[

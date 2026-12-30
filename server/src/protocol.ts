@@ -166,8 +166,8 @@ function bad(message: string): ProtocolError {
   return new ProtocolError(ErrorCode.badRequest, message);
 }
 
-/** Größte Nachricht mit einem Kontobefehl. */
-const MAX_ACCOUNT_BYTES = 16 * 1024;
+/** Größte Nachricht mit einem Kontobefehl; am meisten braucht eine freigegebene Liste. */
+const MAX_ACCOUNT_BYTES = 360 * 1024;
 
 function jsonObject(buf: Buffer): Record<string, unknown> {
   if (buf.length > MAX_ACCOUNT_BYTES) throw new ProtocolError(ErrorCode.tooLarge, 'Nachricht zu groß');

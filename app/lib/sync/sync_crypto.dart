@@ -161,6 +161,44 @@ class SecretBoxKey {
       secretKey: _key));
 }
 
+/// Schlüssel einer per Link freigegebenen Liste, abgeleitet aus dem Code im Link
+/// (Format wie beim Sync-Code). Er öffnet nur diese eine Freigabe.
+class ShareKey {
+  ShareKey._(this._box, this._mac);
+
+  final SecretBoxKey _box;
+  final SecretKey _mac;
+
+  static final _hmac = Hmac.sha256();
+
+  static Future<ShareKey> fromCode(String code) async {
+    final ikm = SecretKey(utf8.encode(code));
+    const salt = 'tarno-link-share-v1';
+    return ShareKey._(
+        await SecretBoxKey._derive(ikm, salt, 'id', 16),
+        await Hkdf(hmac: _hmac, outputLength: 32).deriveKey(
+            secretKey: ikm,
+            nonce: utf8.encode(salt),
+            info: utf8.encode('rev')));
+  }
+
+  /// Unter dieser ID (16 Byte) liegt die Freigabe auf dem Server.
+  Uint8List get id => _box.public;
+
+  /// Wie der Server die Freigabe in seiner Übersicht nennt (base64).
+  Future<String> get listedId async =>
+      base64Encode((await Sha256().hash(id)).bytes);
+
+  /// Kennung von [text]: gleich bei gleichem Inhalt, ohne ihn zu verraten.
+  Future<String> rev(String text) async => base64Encode(
+      (await _hmac.calculateMac(utf8.encode(text), secretKey: _mac))
+          .bytes
+          .sublist(0, 16));
+
+  Future<String> seal(String text) => _box.seal(text);
+  Future<String> open(String box) => _box.open(box);
+}
+
 /// Server-Schlüssel für Server mit Anmeldung (`SERVER_PRIVATE_KEY`) –
 /// Gegenstück zu server/src/auth.ts.
 ///

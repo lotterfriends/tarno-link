@@ -16,7 +16,8 @@ enum Kind {
   member('m'),
   recipe('r'),
   meal('c'),
-  past('p');
+  past('p'),
+  share('s');
 
   const Kind(this.prefix);
   final String prefix;
@@ -35,6 +36,7 @@ enum Kind {
         recipe => Recipe.fromJson(j),
         meal => Meal.fromJson(j),
         past => PastItem.fromJson(j),
+        share => ListShare.fromJson(j),
       };
 }
 
@@ -804,6 +806,31 @@ class PastItem extends Entity {
       );
 }
 
+/// Freigabe einer Liste per Link (siehe shares.dart). Je Liste gibt es höchstens
+/// eine, ihre ID ist die der Liste. Verschwindet der Eintrag, gilt der Link nicht
+/// mehr.
+class ListShare extends Entity {
+  const ListShare({required String listId, required super.sort, required this.code})
+      : super(id: listId);
+
+  /// Geheimnis im Link; öffnet nur diese eine Liste.
+  final String code;
+
+  String get listId => id;
+
+  @override
+  Audience get audience => Audience.of(id);
+
+  @override
+  Kind get kind => Kind.share;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort, 'code': code};
+
+  factory ListShare.fromJson(Map<String, dynamic> j) => ListShare(
+      listId: j['id'] as String, sort: _sortOf(j), code: j['code'] as String);
+}
+
 /// Alle Daten der App.
 class AppData {
   AppData();
@@ -927,6 +954,8 @@ class AppData {
   Recipe? recipe(String? id) => table(Kind.recipe)[id] as Recipe?;
   Meal? meal(String? id) => table(Kind.meal)[id] as Meal?;
 
+  ListShare? share(String listId) => table(Kind.share)[listId] as ListShare?;
+
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
 
@@ -1029,8 +1058,8 @@ class AppData {
   ///
   /// Sie zieht dafür samt Inhalt in eine neue um, und die alte wird gelöscht:
   /// Bei den anderen verschwindet sie so ganz normal, auch in älteren
-  /// App-Versionen, und deren spätere Änderungen treffen nur die alte. Liefert
-  /// die ID der neuen Liste.
+  /// App-Versionen, und deren spätere Änderungen treffen nur die alte. Eine
+  /// Freigabe per Link endet damit auch. Liefert die ID der neuen Liste.
   String setAudience(PlannerList old, Audience audience) {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
@@ -1091,6 +1120,7 @@ class AppData {
       case PlannerList():
         table(Kind.item).removeWhere((_, i) => (i as ListItem).listId == e.id);
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
+        table(Kind.share).remove(e.id);
       case ListItem():
         _remember(e);
       case ListCategory() ||
@@ -1099,7 +1129,8 @@ class AppData {
             Member() ||
             Recipe() ||
             Meal() ||
-            PastItem():
+            PastItem() ||
+            ListShare():
         break;
     }
     table(e.kind).remove(e.id);
