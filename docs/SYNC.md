@@ -57,8 +57,8 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | Art | Inhalt | Felder (optionale fehlen, wenn sie leer sind) |
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
-| `g` | Kategorie | `name`, `icon` |
-| `l` | Liste | `name`, `icon`, `category?`, `child?`, `offers?` (Angebotsliste) |
+| `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?`, `offers?` (Angebotsliste) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `doneAt?` (ms), `due?`, `repeat?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child`, `title`, `text` |

@@ -139,7 +139,7 @@ class _ListEditorState extends State<ListEditor> {
           decoration: InputDecoration(
               labelText: 'Name',
               hintText: 'z. B. Supermarkt',
-              prefixIcon: Icon(listIcon(_icon)),
+              prefixIcon: ListIcon(_icon),
               errorText: _error),
         ),
         if (audiences.length > 1) ...[
@@ -175,7 +175,7 @@ class _ListEditorState extends State<ListEditor> {
             ),
             for (final c in data.categories)
               ChoiceChip(
-                avatar: Icon(listIcon(c.icon)),
+                avatar: ListIcon(c.icon),
                 showCheckmark: false,
                 label: Text(c.name),
                 selected: _category == c.id,
@@ -279,7 +279,7 @@ class _CategoryEditorState extends State<CategoryEditor> {
             decoration: InputDecoration(
                 labelText: 'Name',
                 hintText: 'z. B. Einkaufen',
-                prefixIcon: Icon(listIcon(_icon)),
+                prefixIcon: ListIcon(_icon),
                 errorText: _error),
           ),
           const Text('Icon'),

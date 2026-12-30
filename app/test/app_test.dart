@@ -5,11 +5,13 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/calendar.dart';
+import 'package:tarno_link/icons.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
+import 'package:tarno_link/screens/list_editors.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/common.dart';
 
@@ -61,6 +63,58 @@ void main() {
     expect(state.data.items.single.text, 'Milch');
     // Übersteht einen Neustart.
     expect((await Repository().load()).items.single.text, 'Milch');
+  });
+
+  test('Emojis werden erkannt', () {
+    for (final e in [...suggestedEmojis, '🇩🇪', '👍🏽', '1️⃣']) {
+      expect(isEmoji(e), isTrue, reason: e);
+    }
+    for (final t in ['', 'a', '1', 'ä', '🍎🍎', 'burger', ...listIcons.keys]) {
+      expect(isEmoji(t), isFalse, reason: t);
+    }
+  });
+
+  testWidgets('Emoji als Icon einer Liste, eingegeben oder angetippt',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await start(tester);
+    showEditor(tester.element(find.byType(Scaffold).first),
+        ListEditor(list: state.data.list('l')));
+    await tester.pumpAndSettle();
+    Future<void> open() async {
+      await tester.ensureVisible(find.byTooltip('Emoji wählen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Emoji wählen'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    final field = find.widgetWithText(TextField, 'Anderes Emoji');
+    await tester.enterText(field, 'abc');
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte genau ein Emoji eingeben'), findsOneWidget);
+    await tester.enterText(field, '🦥');
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    // Im Namensfeld so groß wie ein Symbol, obwohl dort mehr Platz ist.
+    expect(
+        tester
+            .getSize(find
+                .ancestor(
+                    of: find.text('🦥').first, matching: find.byType(FittedBox))
+                .first)
+            .width,
+        24);
+    expect(find.text('🦥'), findsWidgets);
+    await open();
+    await tester.tap(find.text('🍔'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.list('l')!.icon, '🍔');
+    expect((await Repository().load()).list('l')!.icon, '🍔');
   });
 
   testWidgets('Früheres wird vorgeschlagen und mit einem Tippen eingetragen',
@@ -294,8 +348,10 @@ void main() {
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
       (tester) async {
     init();
-    await state.put(const PlannerList(
-        id: 's', sort: 1, name: 'Supermarkt', icon: 'basket'));
+    await state.put(const PlannerList(id: 'h', sort: 0, name: 'Haushalt'));
+    // Auch mit Emoji statt Einkaufssymbol die Vorgabe für Zutaten.
+    await state.put(
+        const PlannerList(id: 's', sort: 1, name: 'Supermarkt', icon: '🛒'));
     await start(tester);
     await tester.tap(find.text('Kochen').last);
     await tester.pumpAndSettle();
