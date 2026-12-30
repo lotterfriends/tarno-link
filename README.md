@@ -11,7 +11,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 
 ## Funktionen
 
-- **Familienkalender:** Termine der Familie, einzelner Elternteile und der Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
+- **Familienkalender:** Termine der Familie, einzelner Eltern und Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender.
 - **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste.
 - **Listen nur für Eltern:** Alle Elternteile sehen sie, Kinderkonten nicht.
@@ -22,7 +22,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
-- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen und Notizen. Elternteile erscheinen, sobald sie ein Konto haben.
+- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen und Notizen. Wer ein Konto hat, erscheint von selbst. Gibt es das Kind schon als Eintrag, verknüpft man das Konto beim Bearbeiten des Kindes, dann bleibt es bei einem Eintrag.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link, ruft der Server die Seite ab und sieht dabei den Link. Die Android-App ruft sie selbst ab.

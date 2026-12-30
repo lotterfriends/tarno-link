@@ -194,34 +194,37 @@ class AddButton extends StatelessWidget {
       );
 }
 
-/// Auswahl eines Kindes oder keines.
-class ChildDropdown extends StatelessWidget {
-  const ChildDropdown({
+/// Auswahl einer Person oder keiner.
+class PersonDropdown extends StatelessWidget {
+  const PersonDropdown({
     super.key,
     required this.label,
     required this.none,
-    required this.kids,
+    required this.people,
     required this.value,
     required this.onChanged,
+    this.helper,
   });
 
   final String label;
+  final String? helper;
 
-  /// Text für „kein Kind“.
+  /// Text für „niemand“.
   final String none;
-  final List<Child> kids;
+  final List<Person> people;
   final String? value;
   final ValueChanged<String?> onChanged;
 
   @override
   Widget build(BuildContext context) => DropdownButtonFormField<String?>(
         isExpanded: true,
-        initialValue: kids.any((c) => c.id == value) ? value : null,
-        decoration: InputDecoration(labelText: label),
+        initialValue: people.any((p) => p.id == value) ? value : null,
+        decoration: InputDecoration(
+            labelText: label, helperText: helper, helperMaxLines: 3),
         items: [
           DropdownMenuItem(child: Text(none)),
-          for (final c in kids)
-            DropdownMenuItem(value: c.id, child: Text(c.name)),
+          for (final p in people)
+            DropdownMenuItem(value: p.id, child: Text(p.name)),
         ],
         onChanged: onChanged,
       );

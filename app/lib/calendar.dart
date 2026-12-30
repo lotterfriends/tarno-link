@@ -25,20 +25,14 @@ class CalendarEntry {
   bool get allDay => event?.allDay ?? !item!.dueHasTime;
   bool get done => item?.done ?? false;
 
-  /// Beteiligte Kinder, die es noch gibt.
-  List<Child> children(AppData data) => [
-        for (final id in event?.childIds ?? [?list!.personId])
-          ?data.child(id),
-      ];
-
-  /// Beteiligte Elternteile, auch wenn ihr Konto inzwischen entfernt ist.
-  List<Member> parents(AppData data) => [
-        for (final id in event?.parentIds ?? [?list!.personId])
-          ?data.member(id),
-      ];
-
-  /// Alle Beteiligten; niemand = Familie.
-  List<Person> people(AppData data) => [...parents(data), ...children(data)];
+  /// Alle Beteiligten, auch wenn ihr Konto inzwischen entfernt ist; niemand =
+  /// Familie.
+  Set<Person> people(AppData data) => {
+        for (final id in event == null
+            ? [list!.personId]
+            : [...event!.parentIds, ...event!.childIds])
+          ?data.person(id),
+      };
 
   DateTime get firstDay => dayOf(start);
 

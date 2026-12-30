@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/photo.dart';
@@ -63,6 +64,40 @@ void main() {
       ..put(d.member('ben')!.copyWith(removed: true));
     expect(d.people.map((p) => p.id), ['mia', 'anna']);
     expect(d.listsOf('anna'), hasLength(1));
+  });
+
+  test('Kinderkonten erscheinen von selbst und gehen im verknüpften Kind auf',
+      () {
+    const oskar = Member(id: 'o', sort: 1, name: 'Oskar', childRole: true);
+    const kid = Child(id: 'k', sort: 1, name: 'Oskar');
+    final d = AppData()
+      ..put(oskar)
+      ..put(kid)
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'A', personId: 'o'))
+      ..put(const Note(id: 'n', sort: 1, personId: 'o'))
+      ..put(CalendarEvent(
+          id: 'e',
+          sort: 1,
+          title: 'e',
+          start: DateTime.utc(2027),
+          end: DateTime.utc(2027),
+          childIds: const ['k'],
+          parentIds: const ['o']));
+    expect(d.people.map((p) => p.id), ['k', 'o']);
+
+    d.put(oskar.copyWith(childId: () => 'k'));
+    expect(d.people.map((p) => p.id), ['k']);
+    expect(d.accountsOf('k').single.id, 'o');
+    expect(d.listsOf('k').single.id, 'l');
+    expect(d.notesOf('k').single.id, 'n');
+    final day = DateTime.utc(2027);
+    expect(entriesBetween(d, day, day).single.people(d).map((p) => p.id),
+        ['k']);
+
+    // Ohne das Kind steht das Konto wieder für sich.
+    d.delete(kid);
+    expect(d.people.map((p) => p.id), ['o']);
+    expect(d.listsOf('o').single.id, 'l');
   });
 
   test('Kategorie löschen behält die Listen', () {

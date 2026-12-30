@@ -427,7 +427,7 @@ class CalendarEvent extends Entity {
   final DateTime end;
   final bool allDay;
 
-  /// Beteiligte Kinder und Elternteile (IDs der [Member]); beides leer =
+  /// Beteiligte Kinder und Konten (IDs der [Member]); beides leer =
   /// Termin der ganzen Familie.
   final List<String> childIds;
   final List<String> parentIds;
@@ -864,21 +864,34 @@ class AppData {
   List<Member> get parents => members.where((m) => m.isParent).toList();
 
   /// Alle, denen sich Termine, Listen und Notizen zuordnen lassen: Eltern,
-  /// Kinder und wer kein Elternteil mehr ist, aber noch Listen oder Notizen
-  /// hat. Die wären sonst nirgends mehr zu finden.
+  /// Kinder und jedes weitere Konto, das zu keinem Kind gehört. Entfernte
+  /// Konten nur, solange sie noch Listen oder Notizen haben: Die wären sonst
+  /// nirgends mehr zu finden.
   List<Person> get people {
     final owners = {
       for (final l in lists) l.personId,
       for (final n in notes) n.personId,
     };
+    final others =
+        members.where((m) => !m.isParent && child(m.childId) == null).toList();
     return [
       ...parents,
       ...children,
-      ...members.where((m) => !m.isParent && owners.contains(m.id)),
+      ...others.where((m) => !m.removed),
+      ...others.where((m) => m.removed && owners.contains(m.id)),
     ];
   }
 
-  Person? person(String? id) => child(id) ?? member(id);
+  /// Die Person mit der ID [id]. Gehört ein Konto zu einem Kind, ist es das
+  /// Kind: Was vor dem Verknüpfen dem Konto zugeordnet war, steht so bei ihm.
+  Person? person(String? id) {
+    final m = member(id);
+    return child(m?.childId) ?? child(id) ?? m;
+  }
+
+  /// Konten, die zum Kind [childId] gehören.
+  List<Member> accountsOf(String childId) =>
+      members.where((m) => !m.removed && m.childId == childId).toList();
 
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
@@ -899,7 +912,7 @@ class AppData {
       lists.where((l) => person(l.personId)?.id == personId).toList();
 
   List<Note> notesOf(String personId) =>
-      notes.where((n) => n.personId == personId).toList();
+      notes.where((n) => person(n.personId)?.id == personId).toList();
 
   /// Hakt den Eintrag [id] am Tag von [at] ab bzw. wieder auf.
   ///

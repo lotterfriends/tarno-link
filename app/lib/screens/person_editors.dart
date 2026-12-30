@@ -26,6 +26,9 @@ class _PersonEditorState extends State<PersonEditor> {
       ? _freeColor()
       : personColorIndex(context.read<AppState>().data, _old);
   late String? _photo = _old?.photo;
+  late final _accountBefore =
+      context.read<AppState>().data.accountsOf(_old?.id ?? '').firstOrNull?.id;
+  late String? _account = _accountBefore;
   bool _loading = false;
   String? _error;
   String? _photoError;
@@ -82,13 +85,23 @@ class _PersonEditorState extends State<PersonEditor> {
       await state.update((d) => d.put((d.member(old.id) ?? old)
           .copyWith(name: name, color: _color, photo: () => _photo)));
     } else {
-      await state.put(Child(
-        id: _old?.id ?? newId(),
-        sort: _old?.sort ?? newSort(),
-        name: name,
-        color: _color,
-        photo: _photo,
-      ));
+      final id = _old?.id ?? newId();
+      await state.update((d) {
+        d.put(Child(
+          id: id,
+          sort: _old?.sort ?? newSort(),
+          name: name,
+          color: _color,
+          photo: _photo,
+        ));
+        if (_account == _accountBefore) return;
+        for (final m in d.accountsOf(id)) {
+          d.put(m.copyWith(childId: () => null));
+        }
+        if (d.member(_account) case final m?) {
+          d.put(m.copyWith(childId: () => id));
+        }
+      });
     }
     return true;
   }
@@ -107,6 +120,17 @@ class _PersonEditorState extends State<PersonEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final data = state.data;
+    // Kinderkonten, die noch frei sind oder schon zu diesem Kind gehören.
+    final accounts = [
+      if (_old is! Member && state.sync.account != null)
+        for (final m in data.members)
+          if (!m.removed &&
+              (m.id == _accountBefore ||
+                  m.childRole && data.child(m.childId) == null))
+            m,
+    ];
     final preview = Child(
         id: '', sort: 0, name: _name.text.trim(), color: _color, photo: _photo);
     return EditorFrame(
@@ -114,7 +138,8 @@ class _PersonEditorState extends State<PersonEditor> {
         null => 'Neues Kind',
         Child() => 'Kind',
         Member(isParent: true) => 'Elternteil',
-        Member() => 'Person',
+        Member(removed: true) => 'Person',
+        Member() => 'Kind',
       },
       onSave: _save,
       onDelete: _old is Child ? _delete : null,
@@ -152,6 +177,21 @@ class _PersonEditorState extends State<PersonEditor> {
           decoration: InputDecoration(labelText: 'Name', errorText: _error),
           onChanged: (_) => setState(() {}),
         ),
+        if (_old is! Member && state.sync.account != null)
+          accounts.isEmpty
+              ? Text(
+                  'Noch kein Konto. Lade es unter „Familienmitglieder“ mit der '
+                  'Rolle Kind ein, danach lässt es sich hier verknüpfen.',
+                  style: Theme.of(context).textTheme.bodySmall)
+              : PersonDropdown(
+                  label: 'Verknüpftes Konto',
+                  none: 'Kein Konto',
+                  helper: 'Mit Konto gibt es nur einen Eintrag für beide. Was '
+                      'dem Konto zugeordnet war, steht dann beim Kind.',
+                  people: accounts,
+                  value: _account,
+                  onChanged: (v) => _account = v,
+                ),
         const Text('Farbe im Kalender'),
         Wrap(
           spacing: 8,
