@@ -6,6 +6,7 @@ import '../icons.dart';
 import '../models.dart';
 import '../screens/list_screen.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// Karten der Listen, je nach Platz in mehreren Spalten.
 class ListGrid extends StatelessWidget {
@@ -48,7 +49,10 @@ class ListGrid extends StatelessWidget {
             color: Theme.of(context).colorScheme.primary),
         title: Text(list.name),
         subtitle: Text(open == 0 ? 'Nichts offen' : '$open offen'),
-        trailing: const Icon(Icons.chevron_right),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (list.personal) const PersonalIcon(),
+          const Icon(Icons.chevron_right),
+        ]),
         onTap: () => Navigator.push(
             context,
             MaterialPageRoute<void>(

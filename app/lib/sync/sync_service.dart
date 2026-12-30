@@ -179,6 +179,7 @@ class SyncService extends ChangeNotifier {
   SyncService(
     this._store, {
     this.onRemoteData,
+    this._leaderLockName = 'tarno-link-sync-leader',
     Stream<void> Function()? networkChanges,
     FutureOr<void Function()> Function(String name)? leaderLock,
   })  : _networkChanges = networkChanges ?? platformNetworkChanges,
@@ -221,11 +222,13 @@ class SyncService extends ChangeNotifier {
 
   /// Fehler, die sich nicht von selbst beheben (Kontingent voll, zu alte App).
   static const _permanentRetry = Duration(minutes: 5);
-  static const _leaderLockName = 'tarno-link-sync-leader';
 
   final SyncStore _store;
   final Stream<void> Function() _networkChanges;
   final FutureOr<void Function()> Function(String name) _leaderLock;
+
+  /// Je Abgleich ein eigener Name, sonst schlössen sie sich gegenseitig aus.
+  final String _leaderLockName;
 
   /// Wird aufgerufen, nachdem Änderungen anderer Geräte gespeichert wurden.
   void Function(AppData data)? onRemoteData;

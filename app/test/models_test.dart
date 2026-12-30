@@ -88,4 +88,26 @@ void main() {
     expect(base64Decode(wide).length, lessThanOrEqualTo(recipePhoto.maxBytes));
     expect(await preparePhoto(Uint8List.fromList([1, 2, 3])), isNull);
   }));
+
+  test('Persönliche Listen bleiben vom gemeinsamen Teil getrennt', () {
+    const l = PlannerList(id: 'l', sort: 1, name: 'Ideen', icon: 'gift');
+    final d = AppData()
+      ..put(l)
+      ..put(const ListItem(id: 'i', sort: 1, listId: 'l', text: 'Buch'))
+      ..put(PastItem(sort: 1, listId: 'l', text: 'Kette', count: 2));
+    final id = d.setPersonal(l, true);
+    expect(d.list('l'), isNull);
+    expect(d.list(id)!.icon, 'gift');
+    expect(d.past(id, 'kette')!.count, 2);
+    expect(d.itemsOf(id).single.id, isNot('i'));
+
+    // Auch ohne die Liste ist ein Eintrag als persönlich erkennbar.
+    d.table(Kind.list).clear();
+    final shared = d.part(personal: false);
+    expect(Kind.values.expand((k) => shared.table(k).values), isEmpty);
+    expect(d.part(personal: true).items.single.text, 'Buch');
+
+    // Schickt der gemeinsame Abgleich etwas Persönliches, wird es verworfen.
+    expect(AppData.join(family: d, personal: AppData()).items, isEmpty);
+  });
 }

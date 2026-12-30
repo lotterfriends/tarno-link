@@ -28,7 +28,7 @@ Future<void> main() async {
       notify: await repo.loadFlag(Repository.kNotify));
   final invite = takeInviteLink();
   // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.
-  await state.sync.start();
+  await state.startSync();
   unawaited(state.listenBackground());
   unawaited(UpdateService.instance.start());
   runApp(TarnoLinkApp(state: state, invite: invite));
@@ -109,13 +109,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final sync = context.read<AppState>().sync;
+    final app = context.read<AppState>();
     if (state == AppLifecycleState.resumed) {
-      sync.resume();
+      app.resumeSync();
       _announceUpdate();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      sync.pause();
+      app.pauseSync();
     }
   }
 

@@ -23,15 +23,24 @@ class AppState extends ChangeNotifier {
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
-    sync = SyncService(_repo,
+    sync = SyncService(_repo.family,
         onRemoteData: _onRemoteData, networkChanges: networkChanges)
       ..addListener(_onSyncChanged);
+    personalSync = SyncService(_repo.personal,
+        leaderLockName: 'tarno-link-personal-sync-leader',
+        onRemoteData: (next) => _replace(
+            AppData.join(family: data, personal: next)),
+        networkChanges: networkChanges);
     _tabs = otherTabChanges().listen((_) => _reload());
   }
 
   final Repository _repo;
   final Notifier _notifier;
+
+  /// Abgleich mit der Familie und, davon getrennt, der persönlichen Listen
+  /// zwischen den Geräten des eigenen Kontos.
   late final SyncService sync;
+  late final SyncService personalSync;
   late final accounts = Accounts(this);
   late final StreamSubscription<void> _tabs;
 
@@ -48,12 +57,75 @@ class AppState extends ChangeNotifier {
   bool? _signedIn;
   bool? _backgroundSync;
   bool _rolesChecked = false;
+  bool _openingPersonal = false;
+  Timer? _personalRetry;
 
   /// Darf die App benutzt werden, oder ist zuerst eine Anmeldung nötig?
   bool get unlocked => sync.enabled || localOnly;
 
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
+
+  /// Persönliche Listen gibt es nur mit Konto: Ohne sieht sie ohnehin niemand
+  /// sonst.
+  bool get canHavePersonal => sync.account != null;
+
+  Future<void> startSync() async {
+    await sync.start();
+    if (sync.account case final account?) {
+      await claimPersonal(account.id);
+      await personalSync.start();
+    }
+  }
+
+  void pauseSync() {
+    sync.pause();
+    personalSync.pause();
+  }
+
+  void resumeSync() {
+    sync.resume();
+    personalSync.resume();
+  }
+
+  /// Gibt es Änderungen, die der Server noch nicht hat? Ohne Abgleich ist
+  /// alles Persönliche noch nicht dort.
+  Future<bool> hasPending() async =>
+      await sync.hasPending() ||
+      (personalSync.enabled
+          ? await personalSync.hasPending()
+          : data.lists.any((l) => l.personal));
+
+  /// Merkt sich, dass die persönlichen Listen auf diesem Gerät dem Konto
+  /// [accountId] gehören. Meldet sich jemand anderes an, verschwinden sie.
+  Future<void> claimPersonal(String accountId) async {
+    final owner = await _repo.loadPersonalOwner();
+    if (owner == accountId) return;
+    if (owner != null) await _clearPersonal();
+    await _repo.savePersonalOwner(accountId);
+  }
+
+  Future<void> _clearPersonal() async {
+    await personalSync.disable();
+    await _repo.exclusive(() => _repo.personal.saveAll(AppData()));
+    await _repo.savePersonalOwner(null);
+    _replace(data.part(personal: false));
+  }
+
+  void _openPersonal() {
+    if (_openingPersonal ||
+        personalSync.enabled ||
+        sync.status != SyncStatus.online ||
+        sync.account == null) {
+      return;
+    }
+    _openingPersonal = true;
+    unawaited(accounts.openPersonal().then((_) {}, onError: (Object e) {
+      _personalRetry?.cancel();
+      _personalRetry = Timer(const Duration(minutes: 1), _openPersonal);
+      debugPrint('Persönliche Listen nicht abgeglichen: $e');
+    }).whenComplete(() => _openingPersonal = false));
+  }
 
   void _onSyncChanged() {
     // Den Verbindungsstatus zeigen nur die Einstellungen, die selbst zuhören.
@@ -63,6 +135,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     _checkRoles();
+    _openPersonal();
     _updateBackgroundSync();
   }
 
@@ -86,7 +159,10 @@ class AppState extends ChangeNotifier {
   /// Erst aufrufen, wenn der Sync gestartet ist: Android holt darüber den
   /// Stand des Servers, auch bei geschlossener App.
   Future<void> listenBackground() =>
-      _notifier.listen(() => sync.syncNow(const Duration(seconds: 30)));
+      _notifier.listen(() async {
+        const timeout = Duration(seconds: 30);
+        await Future.wait([sync.syncNow(timeout), personalSync.syncNow(timeout)]);
+      });
 
   void _updateBackgroundSync() {
     final active = sync.enabled && notify;
@@ -109,14 +185,19 @@ class AppState extends ChangeNotifier {
         unawaited(_notifier.show(n.id, n.title, n.body));
       }
     }
-    _replace(next);
+    _replace(AppData.join(family: next, personal: data));
+  }
+
+  void _localChanged() {
+    sync.localChanged();
+    personalSync.localChanged();
   }
 
   /// Ein anderer Tab hat gespeichert.
   Future<void> _reload() async {
     localOnly = await _repo.loadFlag(Repository.kLocalOnly);
     _replace(await _repo.exclusive(_repo.load));
-    sync.localChanged();
+    _localChanged();
   }
 
   /// Ändert die Daten: immer auf dem gespeicherten Stand, damit keine
@@ -129,7 +210,7 @@ class AppState extends ChangeNotifier {
       return d;
     });
     _replace(next);
-    sync.localChanged();
+    _localChanged();
   }
 
   Future<void> put(Entity e) => update((d) => d.put(e));
@@ -143,6 +224,7 @@ class AppState extends ChangeNotifier {
   /// Beendet den Sync und entfernt alle Daten von diesem Gerät.
   Future<void> clear() async {
     await sync.disable();
+    await _clearPersonal();
     await _repo.exclusive(() => _repo.saveAll(AppData()));
     localOnly = false;
     await _repo.saveFlag(Repository.kLocalOnly, false);
@@ -174,9 +256,11 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _tabs.cancel();
+    _personalRetry?.cancel();
     sync
       ..removeListener(_onSyncChanged)
       ..dispose();
+    personalSync.dispose();
     super.dispose();
   }
 }

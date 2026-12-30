@@ -168,8 +168,9 @@ class Accounts {
 
   Future<void> _enter(
       ServerAccess server, String code, SyncAccount account) async {
+    await _state.claimPersonal(account.id);
     if (_sync.code == code && _sync.url == server.url) {
-      return _sync.setAccess(account, server.key);
+      return _setAccess(account, server.key);
     }
     // Angemeldet bei einer anderen Familie: deren Daten nicht vermischen.
     if (_sync.enabled && _sync.code != code) await _state.clear();
@@ -178,6 +179,37 @@ class Accounts {
         code: code,
         join: true,
         serverKey: server.key,
+        account: account);
+  }
+
+  Future<void> _setAccess(SyncAccount account, String? serverKey) async {
+    await _sync.setAccess(account, serverKey);
+    await _state.personalSync.setAccess(account, serverKey);
+  }
+
+  /// Schaltet den Abgleich der persönlichen Listen ein. Sie haben einen
+  /// eigenen Sync-Code, den der Server nur diesem Konto gibt.
+  Future<void> openPersonal() async {
+    final account = _sync.account!;
+    final family = _sync.code!;
+    final url = _sync.url!;
+    final serverKey = _sync.serverKey;
+    final key = await SecretBoxKey.ofFamily(family);
+    // Gilt nur, wenn das Konto noch keinen hat.
+    final offer = SyncCrypto.generateCode();
+    final r = await _client.call({
+      'op': 'personal',
+      'vault': base64Encode((await SyncCrypto.fromCode(offer)).vaultId),
+      'box': await key.seal(offer),
+    });
+    final code = await _open(key, r['box'] as String);
+    // Inzwischen abgemeldet oder anders angemeldet?
+    if (_sync.account?.token != account.token || _sync.code != family) return;
+    await _state.personalSync.enable(
+        url: url,
+        code: code,
+        join: true,
+        serverKey: serverKey,
         account: account);
   }
 
@@ -203,7 +235,7 @@ class Accounts {
       'newAuth': base64Encode(newKey.public),
       'box': await newKey.seal(_sync.code!),
     });
-    await _sync.setAccess(_account(r, old.user), _sync.serverKey);
+    await _setAccess(_account(r, old.user), _sync.serverKey);
   }
 
   Future<List<ServerMember>> members() async {

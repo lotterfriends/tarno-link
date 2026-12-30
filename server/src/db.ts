@@ -55,7 +55,9 @@ function schema(d: Dialect): string[] {
   });
 }
 
-const COUNT_VAULTS = 'SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE';
+const COUNT_VAULTS =
+  'SELECT COUNT(*) AS n FROM vaults WHERE seq > 0 AND deleted = FALSE ' +
+  'AND NOT EXISTS (SELECT 1 FROM personal_vaults p WHERE p.vault = vaults.id)';
 
 /** So lange gilt die zwischengespeicherte Gesamtbelegung des Servers. */
 const TOTAL_TTL_MS = 10_000;

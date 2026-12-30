@@ -13,14 +13,17 @@ class ListEditor extends StatefulWidget {
   const ListEditor(
       {super.key,
       this.list,
-      this.newListId,
       this.categoryId,
-      this.childId});
+      this.childId,
+      this.onSaved});
 
   final PlannerList? list;
 
+  /// Bekommt die ID der gespeicherten Liste. Sie ändert sich, wenn eine Liste
+  /// persönlich wird oder nicht mehr ist.
+  final ValueChanged<String>? onSaved;
+
   /// Vorgaben für neue Listen.
-  final String? newListId;
   final String? categoryId;
   final String? childId;
 
@@ -35,6 +38,7 @@ class _ListEditorState extends State<ListEditor> {
   late String? _category = _old == null ? widget.categoryId : _old.categoryId;
   late String? _child = _old == null ? widget.childId : _old.childId;
   late bool _offers = _old?.offers ?? false;
+  late bool _personal = _old?.personal ?? false;
   String? _error;
 
   @override
@@ -49,15 +53,33 @@ class _ListEditorState extends State<ListEditor> {
       setState(() => _error = 'Bitte einen Namen eingeben');
       return false;
     }
-    await context.read<AppState>().put(PlannerList(
-          id: _old?.id ?? widget.newListId ?? newId(),
-          sort: _old?.sort ?? newSort(),
-          name: name,
-          icon: _icon,
-          categoryId: _category,
-          childId: _child,
-          offers: _offers,
-        ));
+    final state = context.read<AppState>();
+    if (_old != null &&
+        _old.personal &&
+        !_personal &&
+        !await confirm(context,
+            title: 'Für alle sichtbar machen?',
+            text: 'Die ganze Familie sieht dann „$name“ mit allen Einträgen.',
+            action: 'Sichtbar machen')) {
+      return false;
+    }
+    final list = PlannerList(
+      id: _old?.id ?? (_personal ? newPersonalListId() : newId()),
+      sort: _old?.sort ?? newSort(),
+      name: name,
+      icon: _icon,
+      categoryId: _category,
+      childId: _child,
+      offers: _offers,
+    );
+    late String id;
+    // Der neue Name einer gerade persönlich gewordenen Liste geht so nicht
+    // erst noch an die anderen: gespeichert wird beides in einem Schritt.
+    await state.update((d) {
+      d.put(list);
+      id = d.setPersonal(list, _personal);
+    });
+    widget.onSaved?.call(id);
     return true;
   }
 
@@ -65,7 +87,8 @@ class _ListEditorState extends State<ListEditor> {
     final state = context.read<AppState>();
     if (!await confirmDelete(context,
         title: 'Liste löschen?',
-        text: '„${_old!.name}“ wird mit allen Einträgen bei allen gelöscht.')) {
+        text: '„${_old!.name}“ wird mit allen Einträgen '
+            '${_old.personal ? '' : 'bei allen '}gelöscht.')) {
       return false;
     }
     await state.delete(_old);
@@ -82,7 +105,8 @@ class _ListEditorState extends State<ListEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     return EditorFrame(
       title: _old == null ? 'Neue Liste' : 'Liste',
       onSave: _save,
@@ -98,6 +122,18 @@ class _ListEditorState extends State<ListEditor> {
               prefixIcon: Icon(listIcon(_icon)),
               errorText: _error),
         ),
+        if (state.canHavePersonal || _personal)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(_personal ? Icons.lock_outline : Icons.group_outlined),
+            title: const Text('Persönlich'),
+            subtitle: Text(_personal
+                ? 'Nur du siehst diese Liste und ihre Einträge. Kategorien '
+                    'sehen weiterhin alle.'
+                : 'Die ganze Familie sieht diese Liste'),
+            value: _personal,
+            onChanged: (v) => setState(() => _personal = v),
+          ),
         const Text('Kategorie'),
         Wrap(
           spacing: 8,

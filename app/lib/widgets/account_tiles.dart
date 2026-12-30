@@ -19,23 +19,32 @@ class AccountTiles extends StatelessWidget {
     final state = context.watch<AppState>();
     final sync = state.sync;
     return ListenableBuilder(
-      listenable: sync,
+      listenable: Listenable.merge([sync, state.personalSync]),
       builder: (context, _) {
         final account = sync.account;
         return Column(
           children: [
-            if (sync.notice case final notice?)
-              ValueTile(
-                leading: const Icon(Icons.info_outline),
-                title: Text(notice),
-                keepTrailing: true,
-                trailing: IconButton(
-                  tooltip: 'Ausblenden',
-                  icon: const Icon(Icons.close),
-                  onPressed: sync.clearNotice,
+            for (final s in [sync, state.personalSync])
+              if (s.notice case final notice?)
+                ValueTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(notice),
+                  keepTrailing: true,
+                  trailing: IconButton(
+                    tooltip: 'Ausblenden',
+                    icon: const Icon(Icons.close),
+                    onPressed: s.clearNotice,
+                  ),
                 ),
-              ),
             if (sync.enabled) ..._connection(context, sync),
+            if (sync.problem == null)
+              if (state.personalSync.problem case final problem?)
+                ValueTile(
+                  leading: Icon(Icons.error_outline,
+                      color: Theme.of(context).colorScheme.error),
+                  title: const Text('Persönliche Listen nicht abgeglichen'),
+                  subtitle: Text(state.personalSync.error ?? problem.text),
+                ),
             if (account == null)
               ValueTile(
                 leading: const Icon(Icons.login),
@@ -124,7 +133,7 @@ class AccountTiles extends StatelessWidget {
       };
 
   Future<void> _logout(BuildContext context, AppState state) async {
-    final pending = await state.sync.hasPending();
+    final pending = await state.hasPending();
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,

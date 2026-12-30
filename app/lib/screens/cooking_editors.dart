@@ -475,11 +475,11 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
   }
 
   Future<void> _newList() async {
-    final id = newId();
-    await showEditor(context, ListEditor(newListId: id));
-    if (mounted && context.read<AppState>().data.list(id) != null) {
-      setState(() => _chosen = id);
-    }
+    await showEditor(
+        context,
+        ListEditor(onSaved: (id) {
+          if (mounted) setState(() => _chosen = id);
+        }));
   }
 
   static List<PlannerList> _lists(AppData data) =>
@@ -537,7 +537,13 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
               ChoiceChip(
                 avatar: Icon(listIcon(l.icon)),
                 showCheckmark: false,
-                label: Text(l.name),
+                label: l.personal
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(child: Text(l.name)),
+                        const SizedBox(width: 4),
+                        const PersonalIcon(size: 16),
+                      ])
+                    : Text(l.name),
                 selected: l.id == target?.id,
                 onSelected: (_) => setState(() => _chosen = l.id),
               ),

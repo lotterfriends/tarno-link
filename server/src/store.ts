@@ -102,7 +102,7 @@ export interface Store {
   touch(vault: Buffer): Promise<void>;
   /**
    * Zahl der belegten Plätze für `MAX_VAULTS`: Vaults mit Daten, die nicht
-   * gelöscht sind. Leere Vaults (nur verbunden, nie etwas hochgeladen)
+   * gelöscht sind, ohne die persönlichen Bereiche der Konten. Leere Vaults (nur verbunden, nie etwas hochgeladen)
    * zählen nicht – sonst ließe sich der Server mit bloßen Verbindungen füllen.
    */
   vaultCount(): Promise<number>;
@@ -189,7 +189,9 @@ export class MemoryStore implements Store {
 
   async vaultCount() {
     let n = 0;
-    for (const v of this.vaults.values()) if (v.seq > 0 && !v.deleted) n++;
+    for (const [k, v] of this.vaults) {
+      if (v.seq > 0 && !v.deleted && !(await this.accounts.personalOwner(Buffer.from(k, 'hex')))) n++;
+    }
     return n;
   }
 

@@ -107,6 +107,8 @@ class Room {
   readonly id: Buffer;
   readonly key: string;
   readonly conns = new Set<Connection>();
+  /** Persönlicher Bereich eines Kontos (siehe accounts.ts), kein Vault einer Familie. */
+  personal = false;
   private queue: Promise<void> = Promise.resolve();
   pending = 0;
 
@@ -189,14 +191,14 @@ export class SyncServer {
       vaultHash,
       checkCapacity: (vault) => this.checkCapacity(vault),
       disconnect: (account) => {
-        const room = this.rooms.get(account.vault.toString('hex'));
-        for (const c of [...(room?.conns ?? [])]) {
+        // Familie und persönlicher Bereich.
+        for (const c of [...this.rooms.values()].flatMap((room) => [...room.conns])) {
           if (c.account?.id === account.id) {
             this.fail(c, new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden'));
           }
         }
       },
-      deleteFamily: async (vault) => {
+      deleteVault: async (vault) => {
         const room = this.roomOf(vault);
         await room.run(() => this.deleteVault(room)).finally(() => this.dropRoomIfIdle(room));
       },
@@ -530,7 +532,7 @@ export class SyncServer {
               maxRecords: this.config.maxVaultRecords,
               maxBytes: this.config.maxVaultBytes,
               maxTotalBytes: this.config.maxTotalBytes,
-              maxVaults: this.config.maxVaults,
+              maxVaults: room.personal ? 0 : this.config.maxVaults,
             });
             if (first === null) {
               this.sendWs(conn.ws, VAULT_DELETED);
@@ -648,12 +650,15 @@ export class SyncServer {
     this.runIn(conn, r, async () => {
       // Neue (und leere) Vaults schon hier abweisen, nicht erst beim ersten
       // PUSH – so erfährt es der Nutzer beim Einrichten. Gelöschte erfahren
-      // unten, dass sie gelöscht sind.
-      if (!(await this.store.head(r.id)).deleted) await this.checkCapacity(r.id);
-      // Hat die Familie Konten, kommen nur sie an die Daten. Eben erst
-      // entfernte Konten fallen hier auf, weil frisch gelesen wird.
-      const members = await this.store.accounts.members(r.id);
-      if (members.length > 0 && !members.some((m) => m.id === conn.account?.id)) {
+      // unten, dass sie gelöscht sind; persönliche Bereiche zählen nicht.
+      const owner = await this.store.accounts.personalOwner(r.id);
+      r.personal = owner !== null;
+      if (!r.personal && !(await this.store.head(r.id)).deleted) await this.checkCapacity(r.id);
+      // Hat die Familie Konten, kommen nur sie an die Daten, an einen
+      // persönlichen Bereich nur sein Konto. Eben erst entfernte Konten fallen
+      // hier auf, weil frisch gelesen wird.
+      const allowed = owner !== null ? [owner] : (await this.store.accounts.members(r.id)).map((m) => m.id);
+      if (allowed.length > 0 && !allowed.includes(conn.account?.id ?? '')) {
         throw new ProtocolError(ErrorCode.sessionInvalid, 'Bitte neu anmelden');
       }
       // Erst anlegen, dann lesen: So trägt schon das erste SYNCED die Epoche,

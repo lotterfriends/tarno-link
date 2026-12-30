@@ -34,6 +34,7 @@ class ListScreen extends StatefulWidget {
 }
 
 class _ListScreenState extends State<ListScreen> {
+  late String _listId = widget.listId;
   final _text = TextEditingController();
   final _focus = FocusNode();
   String? _store;
@@ -372,7 +373,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   Widget build(BuildContext context) {
     final data = context.watch<AppState>().data;
-    final list = data.list(widget.listId);
+    final list = data.list(_listId);
     if (list == null) {
       // Hier oder auf einem anderen Gerät gelöscht.
       return Scaffold(
@@ -413,7 +414,11 @@ class _ListScreenState extends State<ListScreen> {
             IconButton(
               tooltip: 'Liste bearbeiten',
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => showEditor(context, ListEditor(list: list)),
+              onPressed: () => showEditor(
+                  context,
+                  ListEditor(
+                      list: list,
+                      onSaved: (id) => setState(() => _listId = id))),
             ),
             if (expired.isNotEmpty)
               PopupMenuButton<void>(
@@ -448,6 +453,11 @@ class _ListScreenState extends State<ListScreen> {
                             style: titleStyle),
                       ),
                     ),
+                    if (list.personal)
+                      const Padding(
+                        padding: EdgeInsets.only(left: 8),
+                        child: PersonalIcon(),
+                      ),
                   ],
                 ),
               ),

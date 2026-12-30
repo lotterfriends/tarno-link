@@ -313,7 +313,27 @@ class SectionTitle extends StatelessWidget {
 
 /// Fragt vor dem Löschen nach.
 Future<bool> confirmDelete(BuildContext context,
-    {required String title, String? text, String action = 'Löschen'}) async {
+        {required String title, String? text, String action = 'Löschen'}) =>
+    confirm(context, title: title, text: text, action: action);
+
+/// Schloss an persönlichen Listen.
+class PersonalIcon extends StatelessWidget {
+  const PersonalIcon({super.key, this.size = 20});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'Persönlich: nur du siehst diese Liste',
+        child: Icon(Icons.lock_outline,
+            size: size,
+            color: Theme.of(context).colorScheme.onSurfaceVariant),
+      );
+}
+
+/// Rückfrage vor etwas, das sich nicht zurücknehmen lässt.
+Future<bool> confirm(BuildContext context,
+    {required String title, String? text, required String action}) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(

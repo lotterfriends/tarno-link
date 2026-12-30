@@ -1,6 +1,6 @@
 // Test gegen einen laufenden Server:
 //
-//   (cd ../server && STORE=memory PORT=18080 npm run dev) &
+//   (cd ../server && STORE=memory PORT=18080 CONNECTS_PER_IP_PER_MINUTE=0 npm run dev) &
 //   SYNC_TEST_URL=http://127.0.0.1:18080 flutter test test/sync_integration_test.dart
 //
 // Ohne SYNC_TEST_URL wird er übersprungen.
@@ -9,7 +9,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:material_ui/material_ui.dart' show ThemeMode;
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:tarno_link/accounts.dart';
 import 'package:tarno_link/app_state.dart';
 import 'package:tarno_link/format.dart';
@@ -82,36 +84,34 @@ class FakeNotifier extends Notifier {
   Future<void> setBackgroundSync(bool active) async {}
 }
 
-/// Speicher einer ganzen App.
-class FakeRepository extends FakeStorage implements Repository {
-  final flags = <String, bool>{};
-
-  @override
-  Future<bool> loadFlag(String key) async => flags[key] ?? false;
-
-  @override
-  Future<void> saveFlag(String key, bool on) async => flags[key] = on;
-
-  @override
-  Future<ThemeMode> loadThemeMode() async => ThemeMode.system;
-
-  @override
-  Future<void> saveThemeMode(ThemeMode mode) async {}
-}
-
 /// Ein Gerät mit der ganzen App dahinter, nur ohne Oberfläche.
 class FakePhone {
   FakePhone._();
   final shown = <String>[];
-  late final state = AppState(FakeRepository(), AppData(),
+
+  /// Jedes Gerät hat seinen eigenen Speicher.
+  final prefs = InMemorySharedPreferencesAsync.empty();
+  late final repo = _repository(prefs);
+  late final state = AppState(repo, AppData(),
       notify: true,
       notifier: FakeNotifier(shown),
       networkChanges: () => const Stream.empty());
 
+  static Repository _repository(SharedPreferencesAsyncPlatform prefs) {
+    SharedPreferencesAsyncPlatform.instance = prefs;
+    // Merkt sich den Speicher, der beim Anlegen gilt.
+    return Repository();
+  }
+
+  /// Alles, was im Speicher des Geräts steht.
+  Future<String> stored() async => jsonEncode(await prefs.getPreferences(
+      const GetPreferencesParameters(filter: PreferencesFilters()),
+      const SharedPreferencesOptions()));
+
   static Future<FakePhone> start() async {
     final phone = FakePhone._();
     addTearDown(phone.state.dispose);
-    await phone.state.sync.start();
+    await phone.state.startSync();
     return phone;
   }
 }
@@ -290,6 +290,97 @@ void main() {
     expect(a2.state.data.lists, isEmpty);
     expect(a2.state.unlocked, isFalse);
     await a.state.accounts.remove(a.state.sync.account!.id);
+    expect(a.state.data.lists, isEmpty);
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Persönliche Listen: auf allen eigenen Geräten, bei niemandem sonst',
+      () async {
+    final server = (url: url!, key: null);
+    final suffix = DateTime.now().microsecondsSinceEpoch;
+    final a = await FakePhone.start();
+    await a.state.accounts.register(
+        server: server,
+        user: 'andrea$suffix',
+        password: 'langes passwort',
+        name: 'Andrea');
+    await a.state.put(const PlannerList(id: 'l', sort: 1, name: 'Ideen'));
+    await a.state.put(item('Fahrrad'));
+    final link = parseInvite(await a.state.accounts.invite(Role.parent))!;
+    final b = await FakePhone.start();
+    await b.state.accounts.register(
+        server: server,
+        user: 'ben$suffix',
+        password: 'noch ein passwort',
+        name: 'Ben',
+        invite: link.code);
+    await waitFor(() => b.state.data.items.length == 1, 'Ben sieht die Liste');
+
+    // Persönlich machen: Bei Ben verschwindet sie samt Eintrag.
+    late String id;
+    await a.state.update((d) => id = d.setPersonal(d.list('l')!, true));
+    expect(a.state.data.lists.single.personal, isTrue);
+    expect(a.state.data.items.single.text, 'Fahrrad');
+    await waitFor(() => b.state.data.lists.isEmpty && b.state.data.items.isEmpty,
+        'bei Ben verschwunden');
+
+    // Danach Eingetragenes, Gelöschtes und Abgehaktes geht nur an die eigenen Geräte.
+    final due = DateTime.utc(2027, 5, 1);
+    final gift = ListItem(
+        id: newId(), sort: 2, listId: id, text: 'Halskette', due: due);
+    await a.state.put(gift);
+    await a.state.setDone(gift, true);
+    final past = ListItem(id: newId(), sort: 3, listId: id, text: 'Ohrringe');
+    await a.state.put(past);
+    await a.state.delete(past);
+    final a2 = await FakePhone.start();
+    await a2.state.accounts.login(
+        server: server, user: 'andrea$suffix', password: 'langes passwort');
+    await waitFor(
+        () =>
+            a2.state.data.items.length == 2 &&
+            a2.state.data.past(id, 'Ohrringe') != null,
+        'zweites Gerät');
+    expect(a2.shown, isEmpty);
+
+    // Was danach gemeinsam eingetragen wird, ist bei Ben: Alles davor wäre
+    // auch schon da.
+    await a.state.put(const PlannerList(id: 'm', sort: 1, name: 'Einkauf'));
+    await waitFor(() => b.state.data.list('m') != null, 'Einkauf');
+    expect(b.state.data.lists, hasLength(1));
+    expect(b.shown, isEmpty);
+    final stored = await b.stored();
+    expect(stored, contains('Einkauf'));
+    for (final secret in ['Halskette', 'Ohrringe', id]) {
+      expect(stored, isNot(contains(secret)));
+    }
+
+    // Übersteht ein neues Passwort, auf beiden Geräten.
+    await a.state.accounts.changePassword('langes passwort', 'neues passwort');
+    await waitFor(() => a2.state.sync.problem == SyncProblem.signedOut,
+        'zweites Gerät abgemeldet');
+    await a2.state.accounts.login(
+        server: server, user: 'andrea$suffix', password: 'neues passwort');
+    await a.state.put(
+        ListItem(id: newId(), sort: 4, listId: id, text: 'Buch'));
+    await waitFor(() => a2.state.data.items.length == 3, 'Buch');
+
+    // Meldet sich Ben auf Andreas Gerät an, sieht er ihre Listen nicht.
+    await a2.state.accounts.login(
+        server: server, user: 'ben$suffix', password: 'noch ein passwort');
+    expect(a2.state.data.lists.map((l) => l.name), ['Einkauf']);
+    expect(await a2.stored(), isNot(contains('Halskette')));
+    await waitFor(() => a2.state.personalSync.status == SyncStatus.online,
+        'Bens eigener Bereich');
+    expect(a2.state.data.items, isEmpty);
+
+    // Wieder für alle sichtbar.
+    await a.state
+        .update((d) => id = d.setPersonal(d.list(id)!, false));
+    await waitFor(() => b.state.data.items.length == 3, 'Ben sieht alles');
+    expect(b.state.data.list(id)!.personal, isFalse);
+
+    await a.state.accounts.logout();
+    expect(a.state.personalSync.enabled, isFalse);
     expect(a.state.data.lists, isEmpty);
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 }
