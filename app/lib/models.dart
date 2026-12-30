@@ -203,6 +203,7 @@ class PlannerList extends Entity {
     this.personId,
     this.offers = false,
     this.showImages = false,
+    this.memo = false,
   });
 
   final String name;
@@ -223,6 +224,10 @@ class PlannerList extends Entity {
   /// Bilder der Einträge schon in der Liste zeigen, nicht erst beim Öffnen.
   final bool showImages;
 
+  /// Merkliste: Ihre Punkte lassen sich nicht abhaken. Hatten sie vorher einen
+  /// Termin, ruht er, siehe [ListItem.asPoint].
+  final bool memo;
+
   /// Was nicht alle sehen, wird getrennt gespeichert und abgeglichen, siehe
   /// [AppData.part]. Ändern mit [AppData.setAudience].
   @override
@@ -241,6 +246,7 @@ class PlannerList extends Entity {
         if (personId != null) 'child': personId,
         if (offers) 'offers': true,
         if (showImages) 'images': true,
+        if (memo) 'memo': true,
       };
 
   factory PlannerList.fromJson(Map<String, dynamic> j) => PlannerList(
@@ -252,6 +258,7 @@ class PlannerList extends Entity {
         personId: j['child'] as String?,
         offers: j['offers'] == true,
         showImages: j['images'] == true,
+        memo: j['memo'] == true,
       );
 }
 
@@ -359,6 +366,11 @@ class ListItem extends Entity {
 
   ListItem withText(String text) => _copy(text: text);
 
+  /// So, wie eine Merkliste ihn zeigt: ohne Termin und Wiederholung.
+  ListItem get asPoint => due == null
+      ? this
+      : _copy(due: () => null, repeat: () => null, pause: () => null);
+
   /// Kopie für eine andere Liste, mit neuer Reihe [series].
   ListItem copyTo(String listId, {required String series}) => _copy(
       id: series + id.substring(this.series.length),
@@ -374,7 +386,7 @@ class ListItem extends Entity {
     String? Function()? doneBy,
     String? Function()? guest,
     int? Function()? doneAt,
-    DateTime? due,
+    DateTime? Function()? due,
     ItemRepeat? Function()? repeat,
     ItemPause? Function()? pause,
     String? Function()? next,
@@ -389,7 +401,7 @@ class ListItem extends Entity {
         doneBy: doneBy == null ? this.doneBy : doneBy(),
         guest: guest == null ? this.guest : guest(),
         doneAt: doneAt == null ? this.doneAt : doneAt(),
-        due: due ?? this.due,
+        due: due == null ? this.due : due(),
         dueHasTime: dueHasTime,
         repeat: repeat == null ? this.repeat : repeat(),
         pause: pause == null ? this.pause : pause(),
@@ -1461,12 +1473,14 @@ class AppData {
   ///
   /// Wiederholt er sich, entsteht beim Abhaken der nächste mit neuem Termin.
   /// Beim Aufhaken verschwindet dieser wieder und gibt die Wiederholung
-  /// zurück, solange er offen und unverändert ist.
+  /// zurück, solange er offen und unverändert ist. In einer Merkliste lässt
+  /// sich nichts abhaken.
   void setDone(String id, bool done,
       {String? by, String? guest, required DateTime at}) {
     final item = _item(id);
     // Gelöscht oder schon auf einem anderen Gerät abgehakt.
     if (item == null || item.done == done) return;
+    if (done && _inMemo(item)) return;
     final changed = item.withDone(done, by: by, guest: guest, at: at);
     if (!done) {
       final next = _item(item.next);
@@ -1495,7 +1509,10 @@ class AppData {
   /// sich etwas geändert hat.
   bool applyGuestCheck(String listId, GuestCheck check, DateTime at) {
     final item = _item(check.itemId);
-    if (item == null || item.listId != listId || item.done == check.done) {
+    if (item == null ||
+        item.listId != listId ||
+        item.done == check.done ||
+        _inMemo(item)) {
       return false;
     }
     if (!check.done && item.guest == null) return false;
@@ -1510,7 +1527,7 @@ class AppData {
     if (item == null || item.done || item.repeat == null) return;
     final pause = ItemPause(from: item.due!, until: until);
     put(item._copy(
-        due: pause.dueIn(item.repeat!, item.due!), pause: () => pause));
+        due: () => pause.dueIn(item.repeat!, item.due!), pause: () => pause));
   }
 
   /// Setzt die pausierte Wiederholung des Eintrags [id] von Hand fort.
@@ -1518,16 +1535,21 @@ class AppData {
     final item = _item(id);
     if (item == null || !item.pausedOn(today)) return;
     put(item._copy(
-        due: item.pause!.dueAfter(item.repeat!, item.due!, today),
+        due: () => item.pause!.dueAfter(item.repeat!, item.due!, today),
         pause: () => null));
   }
+
+  bool _inMemo(ListItem item) => list(item.listId)?.memo ?? false;
+
+  /// Listen, in denen Aufgaben stehen können.
+  List<PlannerList> get taskLists => lists.where((l) => !l.memo).toList();
 
   ListItem? _item(String? id) => table(Kind.item)[id] as ListItem?;
 
   /// Der Eintrag, der auf [item] folgt, wenn es am Tag von [at] abgehakt wird.
   ListItem _following(ListItem item, String id, DateTime at) => item._copy(
         id: id,
-        due: item.repeat!.next(item.due!, dayOf(at)),
+        due: () => item.repeat!.next(item.due!, dayOf(at)),
         pause: () => null,
         // Galt nur für das bisherige Angebot.
         validUntil: () => null,
@@ -1598,7 +1620,8 @@ class AppData {
         categoryId: old.categoryId,
         personId: old.personId,
         offers: old.offers,
-        showImages: old.showImages));
+        showImages: old.showImages,
+        memo: old.memo));
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
       put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));

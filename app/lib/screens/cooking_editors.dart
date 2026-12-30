@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../format.dart';
-import '../icons.dart';
 import '../ingredients.dart';
 import '../models.dart';
 import '../search.dart';
@@ -490,16 +489,8 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
         (lists.length == 1 ? lists.single : null);
   }
 
-  Future<void> _newList() async {
-    await showEditor(
-        context,
-        ListEditor(onSaved: (id) {
-          if (mounted) setState(() => _chosen = id);
-        }));
-  }
-
   static List<PlannerList> _lists(AppData data) =>
-      data.lists.where((l) => !l.offers).toList();
+      data.taskLists.where((l) => !l.offers).toList();
 
   PlannerList? _target(AppData data) =>
       data.list(_chosen) ?? _default(_lists(data));
@@ -549,34 +540,12 @@ class _ShoppingEditorState extends State<ShoppingEditor> {
       onSave: _save,
       children: [
         const Text('Liste'),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final l in _lists(data))
-              ChoiceChip(
-                avatar: ListIcon(l.icon),
-                showCheckmark: false,
-                label: l.audience != Audience.family
-                    ? Row(mainAxisSize: MainAxisSize.min, children: [
-                        Flexible(child: Text(l.name)),
-                        const SizedBox(width: 4),
-                        AudienceIcon(l.audience, size: 16),
-                      ])
-                    : Text(l.name),
-                selected: l.id == target?.id,
-                onSelected: (_) => setState(() => _chosen = l.id),
-              ),
-            ActionChip(
-              avatar: const Icon(Icons.add),
-              label: const Text('Neue Liste'),
-              onPressed: _newList,
-            ),
-          ],
+        ListPicker(
+          lists: _lists(data),
+          selected: target?.id,
+          missing: _missing,
+          onChanged: (id) => setState(() => _chosen = id),
         ),
-        if (_missing && target == null)
-          Text('Bitte eine Liste wählen',
-              style: TextStyle(color: Theme.of(context).colorScheme.error)),
         const Text('Was schon da ist, abwählen:'),
         Column(
           children: [

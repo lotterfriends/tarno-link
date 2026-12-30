@@ -173,6 +173,18 @@ class DoneCheckbox extends StatelessWidget {
       );
 }
 
+/// Steht in Merklisten anstelle des Hakens, genauso breit.
+class PointMark extends StatelessWidget {
+  const PointMark({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: kMinInteractiveDimension,
+        child: Icon(Icons.circle,
+            size: 8, color: Theme.of(context).colorScheme.primary),
+      );
+}
+
 /// Runder Knopf zum Anlegen.
 class AddButton extends StatelessWidget {
   const AddButton(

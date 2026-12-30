@@ -43,13 +43,24 @@ class ListGrid extends StatelessWidget {
   }
 
   Widget _card(BuildContext context, PlannerList list, AppData data) {
-    final open = data.itemsOf(list.id).where((i) => !i.done && !i.pausedOn(today())).length;
+    final open = data
+        .itemsOf(list.id)
+        .where((i) => !i.done && (list.memo || !i.pausedOn(today())))
+        .length;
     return Card(
       child: ListTile(
         leading: ListIcon(list.icon,
             color: Theme.of(context).colorScheme.primary),
         title: Text(list.name),
-        subtitle: Text(open == 0 ? 'Nichts offen' : '$open offen'),
+        subtitle: Text(list.memo
+            ? switch (open) {
+                0 => 'Noch leer',
+                1 => '1 Punkt',
+                _ => '$open Punkte',
+              }
+            : open == 0
+                ? 'Nichts offen'
+                : '$open offen'),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           if (list.audience != Audience.family) AudienceIcon(list.audience),
           const Icon(Icons.chevron_right),

@@ -15,6 +15,7 @@ Was weitere Clients wissen müssen, steht in [docs/SYNC.md](docs/SYNC.md).
 - **Familienkalender:** Termine der Familie, einzelner Eltern und Kinder in einer Monatsansicht, nach Familie oder Person filterbar. Ein Termin kann mehrere Personen betreffen; Elternteile stehen zur Wahl, sobald sie ein Konto haben. Ganztägig, mehrtägig und mit Wiederholung (täglich bis jährlich); einzelne Wiederholungen lassen sich löschen.
 - **Listen** mit eigenem Icon oder Emoji, geordnet in Kategorien (z. B. „Einkaufen“ mit Supermarkt und Drogeriemarkt). Jeder Eintrag kann einen Termin haben und steht dann auch im Kalender; Überfälliges bleibt dort oben in einem eigenen Abschnitt, bis es abgehakt ist.
 - **Wiederholte Einträge:** täglich, an Wochentagen, wöchentlich, monatlich, jährlich oder eigen, zum Beispiel alle zwei Wochen montags und mittwochs. Nach dem Abhaken steht der Eintrag mit dem nächsten Termin wieder in der Liste. Wiederholungen lassen sich pausieren, bis zu einem Datum oder bis man sie fortsetzt.
+- **Merklisten:** Listen, deren Punkte sich nicht abhaken lassen, etwa für Ideen. Aus jedem Punkt lassen sich beliebig viele Aufgaben erstellen, jede in einer Liste nach Wahl und auf Wunsch mit Termin; Notiz, Links und Bilder kommen mit. Der Punkt bleibt stehen. Auch bestehende Listen lassen sich umstellen: Termine und Wiederholungen ihrer Einträge ruhen dann.
 - **Listen nur für Eltern:** Alle Elternteile sehen sie, Kinderkonten nicht.
 - **Persönliche Listen**, zum Beispiel für Geschenkideen: Nur das eigene Konto sieht sie, auf allen seinen Geräten. Auch bestehende Listen lassen sich umstellen, in beide Richtungen.
 - **Listen per Link freigeben:** Wer den Link hat, sieht die Liste im Browser, ohne Anmeldung und immer aktuell. Auf Wunsch können Besucher Einträge abhaken und geben dafür einen Namen an, sonst lässt sich nichts ändern. Der Link lässt sich jederzeit zurückziehen.
@@ -67,7 +68,7 @@ Ohne Konto liegen die Daten nur auf dem einen Gerät. Eine Sicherung ins Google-
 
 ## Home Assistant
 
-Die Integration zeigt jede Liste als To-do-Liste, dazu einen Kalender für die ganze Familie und einen je Person. Automationen können Einträge und Termine lesen, anlegen, ändern, abhaken und löschen. Änderungen kommen in beide Richtungen sofort an.
+Die Integration zeigt jede Liste außer Merklisten als To-do-Liste, dazu einen Kalender für die ganze Familie und einen je Person. Automationen können Einträge und Termine lesen, anlegen, ändern, abhaken und löschen. Änderungen kommen in beide Richtungen sofort an.
 
 **Installieren** (ab Home Assistant 2026.10, mit [HACS](https://hacs.xyz)):
 

@@ -107,6 +107,18 @@ void main() {
     expect((item('a').doneBy, item('a').guest), ('anna', null));
   });
 
+  test('Merkliste: ohne Termine, und niemand hakt ab', () {
+    const list = PlannerList(id: 'l', sort: 1, name: 'Ideen', memo: true);
+    final d = _data()
+      ..put(list)
+      ..put(ListItem(
+          id: 'c', sort: 3, listId: 'l', text: 'Zelt', due: DateTime.utc(2027)));
+    final shared = SharedList.decode(SharedList.encode(d, list, check: true));
+    expect(shared.list.memo, isTrue);
+    expect(shared.check, isFalse);
+    expect(shared.items.last.due, isNull);
+  });
+
   test('Name eines Besuchers: einzeilig, begrenzt, nicht leer', () {
     expect(GuestCheck.cleanName('  Oma\n\tInge\u202e '), 'Oma Inge');
     expect(GuestCheck.cleanName('x' * 100), hasLength(GuestCheck.maxName));

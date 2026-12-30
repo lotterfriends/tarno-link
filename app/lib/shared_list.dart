@@ -45,21 +45,26 @@ class SharedList {
   };
 
   /// Inhalt der Freigabe von [list]; gleicher Stand ergibt gleichen Text.
-  static String encode(AppData data, PlannerList list, {bool check = false}) =>
-      jsonEncode({
-        'name': list.name,
-        'icon': list.icon,
-        if (list.offers) 'offers': true,
-        if (check) 'check': true,
-        'items': [
-          for (final i in data.itemsOf(list.id))
-            {
-              for (final MapEntry(:key, :value) in i.toJson().entries)
-                if (_itemFields.contains(key) || (check && key == 'guest'))
-                  key: value,
-            },
-        ],
-      });
+  /// In einer Merkliste lässt sich auch hier nichts abhaken.
+  static String encode(AppData data, PlannerList list, {bool check = false}) {
+    check = check && !list.memo;
+    return jsonEncode({
+      'name': list.name,
+      'icon': list.icon,
+      if (list.offers) 'offers': true,
+      if (list.memo) 'memo': true,
+      if (check) 'check': true,
+      'items': [
+        for (final i in data.itemsOf(list.id))
+          {
+            for (final MapEntry(:key, :value)
+                in (list.memo ? i.asPoint : i).toJson().entries)
+              if (_itemFields.contains(key) || (check && key == 'guest'))
+                key: value,
+          },
+      ],
+    });
+  }
 
   factory SharedList.decode(String text) {
     final j = jsonDecode(text) as Map<String, dynamic>;

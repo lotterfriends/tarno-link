@@ -427,6 +427,86 @@ void main() {
     expect(state.data.imagesOf(item), hasLength(1));
   });
 
+  testWidgets('Merkliste: kein Haken, aus einem Punkt mehrere Aufgaben',
+      (tester) async {
+    init();
+    final images = MemoryImages();
+    const point = ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'm',
+        text: 'Regal',
+        note: 'Eiche',
+        links: ['https://example.org/regal']);
+    state = AppState(Repository(images: images), AppData(), localOnly: true);
+    await state.update((d) {
+      d
+        ..put(const PlannerList(id: 'm', sort: 1, name: 'Ideen'))
+        ..put(const PlannerList(id: 'h', sort: 2, name: 'Haushalt'))
+        ..put(const PlannerList(id: 'b', sort: 3, name: 'Baumarkt'))
+        ..put(point);
+      final jpeg = img.encodeJpg(img.Image(width: 40, height: 30));
+      images.contents
+          .addAll((NewItemImage(base64Encode(jpeg))..addTo(d, point)).contents);
+    });
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ideen'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DoneCheckbox), findsOneWidget);
+    await tester.tap(find.byTooltip('Liste bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Merkliste'), 100,
+        scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Merkliste'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.list('m')!.memo, isTrue);
+    expect(find.byType(DoneCheckbox), findsNothing);
+    expect(find.byType(PointMark), findsOneWidget);
+
+    Future<void> openTask() async {
+      await tester.tap(find.byTooltip('Aufgabe aus „Regal“ erstellen'));
+      await tester.pumpAndSettle();
+    }
+
+    await openTask();
+    // Die Merkliste selbst steht nicht zur Wahl.
+    expect(find.widgetWithText(ChoiceChip, 'Ideen'), findsNothing);
+    await tester.tap(find.text('Erstellen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bitte eine Liste wählen'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Haushalt'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Regal'), 'Regal ausmessen');
+    await tester.tap(find.text('Erstellen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Aufgabe steht auf „Haushalt“'), findsOneWidget);
+    // Die zuletzt gewählte Liste ist vorgegeben, eine andere geht auch.
+    await openTask();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Baumarkt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Erstellen'));
+    await tester.pumpAndSettle();
+
+    final first = state.data.itemsOf('h').single;
+    final second = state.data.itemsOf('b').single;
+    expect(first.text, 'Regal ausmessen');
+    expect(second.text, 'Regal');
+    for (final task in [first, second]) {
+      expect(task.note, 'Eiche');
+      expect(task.links, point.links);
+      expect(state.data.imagesOf(task), hasLength(1));
+    }
+    expect(state.data.itemsOf('m').single.toJson(), point.toJson());
+    // Die Bilder gehören der Aufgabe, nicht dem Punkt.
+    await state.delete(point);
+    expect(
+        await state.loadImage(state.data.imagesOf(first).single), isNotNull);
+  });
+
   testWidgets('Lässt sich ein Bild nicht speichern, bleibt die Eingabe',
       (tester) async {
     init();

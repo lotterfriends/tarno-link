@@ -149,7 +149,8 @@ List<CalendarEntry> entriesBetween(AppData data, DateTime from, DateTime to,
           (i.pause == null || i.pause!.until != null) &&
           !dayOf(i.due!).isBefore(from) &&
           !dayOf(i.due!).isAfter(to))
-        if (data.list(i.listId) case final list?) CalendarEntry.item(i, list),
+        if (data.list(i.listId) case final list? when !list.memo)
+          CalendarEntry.item(i, list),
   ].where((e) => filter.matches(e, data)).toList();
   return out..sort(compareEntries);
 }
@@ -161,7 +162,8 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
     [
       for (final i in data.items)
         if (i.overdueOn(today))
-          if (data.list(i.listId) case final list?) CalendarEntry.item(i, list),
+          if (data.list(i.listId) case final list? when !list.memo)
+            CalendarEntry.item(i, list),
     ].where((e) => filter.matches(e, data)).toList()
       ..sort(compareEntries);
 

@@ -56,7 +56,7 @@ In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b` und `s`. Die IDs pe
 
 Eine Liste ist freigegeben, solange es zu ihr einen Datensatz `s` gibt. Sein `code` hat dasselbe Format wie ein Sync-Code, ist aber nur für diese Freigabe. Der Link ist die Adresse der Webapp mit `#liste=<Code>`. Aus dem Code entstehen per HKDF-SHA256 mit dem Salt `tarno-link-share-v1` die ID (Info `id`, 16 Byte), der Schlüssel der `box` (Info `box`, 32 Byte) und der für `rev` (Info `rev`, 32 Byte).
 
-`box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `check?` (Besucher dürfen abhaken) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?` und `until?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
+`box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `memo?`, `check?` (Besucher dürfen abhaken, nie bei `memo`) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?` und `until?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
 
 `GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. Bilder an Einträgen gehören nicht zur Kopie. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
 
@@ -96,7 +96,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
-| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen), `memo?` (Merkliste, siehe unten) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos, `home-assistant` für Home Assistant), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, `links?` (Liste von Adressen, http oder https), bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds; leer = ganze Familie), `title`, `text` |
@@ -112,6 +112,8 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 
 **Zeiten** sind Ortszeiten ohne Zeitzone: `yyyy-MM-ddTHH:mm`, ganztägig `yyyy-MM-dd`. Das Ende eines ganztägigen Termins ist sein letzter Tag. Fällt eine monatliche oder jährliche Wiederholung auf einen Tag, den es nicht gibt, gilt der letzte Tag des Monats.
+
+**Merklisten** (`memo`) haben Punkte statt Aufgaben: Niemand hakt sie ab, auch kein Besucher über einen Link. Stehen an einem Eintrag noch `due`, `repeat` und `pause`, weil die Liste vorher keine Merkliste war, gelten sie nicht, solange `memo` gesetzt ist; Abgehaktes bleibt abgehakt. Eine Aufgabe aus einem Punkt ist ein eigener Eintrag in einer anderen Liste, ohne Verweis auf den Punkt.
 
 **Wiederholte Listeneinträge** haben `due` und `repeat` mit `unit` (`day`, `week`, `month`, `year`), `every` (alle N, 1 bis 99), bei Wochen `days` (1 = Montag bis 7 = Sonntag) und bei Monaten und Jahren `day` (Tag des Monats). Wer einen abhakt, entfernt daran `repeat`, legt den nächsten Eintrag an und trägt dessen ID in `next` ein. Der nächste entsteht mit `repeat`, neuem `due` und ohne `until`. Neues `due` ist der erste Termin nach dem bisherigen, der nicht vor dem heutigen Tag liegt. Die IDs sind `<id>`, `<id>~1`, `<id>~2` usw.: So legen zwei Geräte, die denselben Eintrag ohne Netz abhaken, auch denselben nächsten an. Ist der nächste schon da und offen, bleibt er; ist er schon abgehakt, zählt die nächste freie Nummer. Ein so angelegter Eintrag wird zuerst mit Zeitstempel 0 gesendet, damit er keinen überschreibt, den ein anderes Gerät schon abgehakt hat. Wer wieder aufhakt, entfernt `next`; ist der Eintrag dahinter noch offen und unverändert, löscht er ihn und übernimmt dessen `repeat`.
 

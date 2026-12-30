@@ -266,8 +266,10 @@ class _ListScreenState extends State<ListScreen> {
     final state = context.read<AppState>();
     final scheme = Theme.of(context).colorScheme;
     final images = state.data.imagesOf(item);
+    final shown = list.memo ? item.asPoint : item;
+    final point = list.memo && !item.done;
     final showImages = list.showImages && images.isNotEmpty;
-    final details = itemDetails(context, item,
+    final details = itemDetails(context, shown,
         checked: item.doneAt == null ? null : formatChecked(item, state.data),
         images: showImages ? 0 : images.length,
         maxLines: 2);
@@ -284,14 +286,16 @@ class _ListScreenState extends State<ListScreen> {
       child: ListTile(
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
-        leading: item.pausedOn(today())
-            ? ResumeButton(item)
-            : DoneCheckbox(
-                label: '${item.text} erledigt',
-                value: item.done,
-                onChanged: (v) => state.setDone(item, v),
-              ),
-        title: ItemTitle(item),
+        leading: point
+            ? const PointMark()
+            : shown.pausedOn(today())
+                ? ResumeButton(item)
+                : DoneCheckbox(
+                    label: '${item.text} erledigt',
+                    value: item.done,
+                    onChanged: (v) => state.setDone(item, v),
+                  ),
+        title: ItemTitle(shown),
         subtitle: details == null && !showImages
             ? null
             : Column(
@@ -305,7 +309,7 @@ class _ListScreenState extends State<ListScreen> {
                     ),
                 ],
               ),
-        trailing: item.price == null && item.links.isEmpty
+        trailing: item.price == null && item.links.isEmpty && !point
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
@@ -314,6 +318,7 @@ class _ListScreenState extends State<ListScreen> {
                     Text(formatPrice(item.price!),
                         style: Theme.of(context).textTheme.titleMedium),
                   if (item.links.isNotEmpty) OpenLinksButton(item),
+                  if (point) TaskButton(item),
                 ],
               ),
         onTap: () => showEditor(context, ItemEditor(item: item, list: list)),
@@ -414,7 +419,9 @@ class _ListScreenState extends State<ListScreen> {
                     ? _store == null
                         ? 'Angebot hinzufügen'
                         : 'Angebot bei $_store hinzufügen'
-                    : 'Eintrag hinzufügen',
+                    : list.memo
+                        ? 'Punkt hinzufügen'
+                        : 'Eintrag hinzufügen',
                 prefixIcon: wide
                     ? null
                     : IconButton(
@@ -434,29 +441,31 @@ class _ListScreenState extends State<ListScreen> {
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  InputChip(
-                    avatar: const Icon(Icons.event_outlined),
-                    label:
-                        Text(_due == null ? 'Termin' : formatDayName(_due!)),
-                    onPressed: _pickDue,
-                    deleteButtonTooltipMessage: 'Termin entfernen',
-                    onDeleted: _due == null
-                        ? null
-                        : () => setState(() => _due = _repeat = null),
-                  ),
-                  const SizedBox(width: 8),
-                  Builder(
-                    builder: (chip) => InputChip(
-                      avatar: const Icon(Icons.repeat),
-                      label: Text(_repeat?.label ?? 'Wiederholen'),
-                      onPressed: () => _pickRepeat(chip),
-                      deleteButtonTooltipMessage: 'Wiederholen entfernen',
-                      onDeleted: _repeat == null
+                  if (!list.memo) ...[
+                    InputChip(
+                      avatar: const Icon(Icons.event_outlined),
+                      label:
+                          Text(_due == null ? 'Termin' : formatDayName(_due!)),
+                      onPressed: _pickDue,
+                      deleteButtonTooltipMessage: 'Termin entfernen',
+                      onDeleted: _due == null
                           ? null
-                          : () => setState(() => _repeat = null),
+                          : () => setState(() => _due = _repeat = null),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
+                    Builder(
+                      builder: (chip) => InputChip(
+                        avatar: const Icon(Icons.repeat),
+                        label: Text(_repeat?.label ?? 'Wiederholen'),
+                        onPressed: () => _pickRepeat(chip),
+                        deleteButtonTooltipMessage: 'Wiederholen entfernen',
+                        onDeleted: _repeat == null
+                            ? null
+                            : () => setState(() => _repeat = null),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   InputChip(
                     avatar: const Icon(Icons.add_photo_alternate_outlined),
                     label: Text(_loadingImages
@@ -510,10 +519,9 @@ class _ListScreenState extends State<ListScreen> {
     final all = data.itemsOf(list.id);
     final query = SearchQuery(_search.text);
     final items = all.where((i) => itemMatches(query, i)).toList();
-    final paused =
-        items.where((i) => !i.done && i.pausedOn(today())).toList();
-    final open =
-        items.where((i) => !i.done && !i.pausedOn(today())).toList();
+    bool isPaused(ListItem i) => !list.memo && i.pausedOn(today());
+    final paused = items.where((i) => !i.done && isPaused(i)).toList();
+    final open = items.where((i) => !i.done && !isPaused(i)).toList();
     final done = items.where((i) => i.done).toList();
     // Wiederholtes bleibt, sonst endete mit dem Angebot auch die Reihe.
     final expired = all
@@ -606,8 +614,11 @@ class _ListScreenState extends State<ListScreen> {
         floatingActionButton: wide || _adding || _searching
             ? null
             : AddButton(
-                tooltip:
-                    list.offers ? 'Angebot hinzufügen' : 'Eintrag hinzufügen',
+                tooltip: list.offers
+                    ? 'Angebot hinzufügen'
+                    : list.memo
+                        ? 'Punkt hinzufügen'
+                        : 'Eintrag hinzufügen',
                 onPressed: () => setState(() => _adding = true),
               ),
         body: SafeArea(
