@@ -707,6 +707,7 @@ class Recipe extends Entity {
     this.ingredients = const [],
     this.steps = '',
     this.note = '',
+    this.categories = const [],
     this.source,
     this.photo,
   });
@@ -732,6 +733,13 @@ class Recipe extends Entity {
   /// Eigene Anmerkung, z. B. „weniger Salz“.
   final String note;
 
+  /// Namen der Kategorien, z. B. „Suppen“. Eine Kategorie gibt es, solange ein
+  /// Rezept sie hat; Groß- und Kleinschreibung unterscheidet sie nicht.
+  final List<String> categories;
+
+  bool inCategory(String name) =>
+      categories.any((c) => c.toLowerCase() == name.toLowerCase());
+
   /// Webseite, von der das Rezept stammt.
   final String? source;
 
@@ -751,6 +759,7 @@ class Recipe extends Entity {
         if (ingredients.isNotEmpty) 'ingredients': ingredients,
         if (steps.isNotEmpty) 'steps': steps,
         if (note.isNotEmpty) 'note': note,
+        if (categories.isNotEmpty) 'categories': categories,
         if (source != null) 'source': source,
         if (photo != null) 'photo': photo,
       };
@@ -767,6 +776,8 @@ class Recipe extends Entity {
             (j['ingredients'] as List?)?.cast<String>().toList() ?? const [],
         steps: j['steps'] as String? ?? '',
         note: j['note'] as String? ?? '',
+        categories:
+            (j['categories'] as List?)?.cast<String>().toList() ?? const [],
         source: j['source'] as String?,
         photo: j['photo'] as String?,
       );
@@ -1331,6 +1342,15 @@ class AppData {
   /// Rezepte nach Name.
   List<Recipe> get recipes => _sorted<Recipe>(Kind.recipe)
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  /// Alle vergebenen Kategorien, alphabetisch.
+  List<String> get recipeCategories => ({
+        for (final r in recipes)
+          for (final c in r.categories) c.toLowerCase(): c,
+      }.entries.toList()
+            ..sort((a, b) => a.key.compareTo(b.key)))
+          .map((e) => e.value)
+          .toList();
 
   bool isFavorite(Recipe r) => table(Kind.favorite).containsKey(r.id);
 
