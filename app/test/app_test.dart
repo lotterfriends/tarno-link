@@ -725,7 +725,28 @@ void main() {
     await tester.pumpAndSettle();
     final back = state.data.items.single;
     expect((back.listId, back.tag), ('l', 'Obst'));
-    expect(state.data.tagsOf('l'), ['Obst']);
+
+    // Neuer Tag hier, danach die andere Liste: Er gilt nach „Rückgängig“.
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.tap(find.text('Seife'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Neuer Tag'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Neu');
+    await tester.tap(find.text('Übernehmen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PickerField, 'Markt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haus'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'Neu'), findsNothing);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.tagsOf('z'), ['Bad']);
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pumpAndSettle();
+    expect(state.data.tagOf(state.data.items.single), 'Neu');
+    expect(state.data.tagsOf('l'), ['Neu', 'Obst']);
   });
 
   testWidgets('Eintrag verschieben: lange drücken oder beim Bearbeiten',

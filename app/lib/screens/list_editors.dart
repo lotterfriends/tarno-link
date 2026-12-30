@@ -497,11 +497,15 @@ class _ItemEditorState extends State<ItemEditor> {
   /// stehen die der neuen Liste zur Wahl.
   final _tags = <String, String?>{};
 
-  /// Hier angelegt; kommt beim Speichern in die Liste.
-  String? _newTag;
+  /// Hier angelegt, je Liste; kommt beim Speichern dorthin.
+  final _newTags = <String, String>{};
 
-  String? _tagIn(String listId) =>
-      _tags.containsKey(listId) ? _tags[listId] : _old.tag;
+  String? _tagIn(String listId) {
+    for (final id in [listId, _old.listId]) {
+      if (_tags.containsKey(id)) return _tags[id];
+    }
+    return _old.tag;
+  }
   late final _links = [..._old.links];
   final _added = PickedImages();
   final _removed = <String>{};
@@ -621,8 +625,10 @@ class _ItemEditorState extends State<ItemEditor> {
       if (lost) return;
       final toggled = now != null && now.done != _old.done;
       final tagList = moveTo?.id ?? target.id;
-      if (_newTag != null && _tags[tagList] == _newTag) {
-        d.addTag(tagList, _newTag!);
+      // Auch in der bisherigen Liste: „Rückgängig“ führt dorthin zurück.
+      for (final id in {tagList, _old.listId}) {
+        final fresh = _newTags[id];
+        if (fresh != null && _tags[id] == fresh) d.addTag(id, fresh);
       }
       // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
       final missed = toggled && _pause != null;
@@ -662,9 +668,7 @@ class _ItemEditorState extends State<ItemEditor> {
       if (moveTo != null) {
         // Woanders gerade abgehakt: Dann zieht um, was darauf folgt.
         moved = d.moveItems([_old.id, if (toggled) ?now.next], moveTo.id);
-        if (_tags.containsKey(moveTo.id)) {
-          d.tagItems(moved, _tags[moveTo.id]);
-        }
+        d.tagItems(moved, _tagIn(moveTo.id));
       }
     });
     if (gone) {
@@ -734,7 +738,7 @@ class _ItemEditorState extends State<ItemEditor> {
     setState(() {
       final known = data.tagNamed(listId, name);
       _tags[listId] = known ?? name;
-      if (known == null) _newTag = name;
+      if (known == null) _newTags[listId] = name;
     });
   }
 
@@ -747,7 +751,8 @@ class _ItemEditorState extends State<ItemEditor> {
 
   Widget _tagChips(AppData data, String listId) {
     final tag = _tagIn(listId);
-    final fresh = data.tagNamed(listId, _newTag) == null ? _newTag : null;
+    final added = _newTags[listId];
+    final fresh = data.tagNamed(listId, added) == null ? added : null;
     return Wrap(
       spacing: 8,
       runSpacing: 8,
