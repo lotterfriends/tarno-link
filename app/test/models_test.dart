@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/format.dart';
+import 'package:tarno_link/item_images.dart';
+import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/photo.dart';
 import 'package:tarno_link/wall_time.dart';
@@ -167,6 +169,16 @@ void main() {
     expect((wideJpg.width, wideJpg.height),
         (recipePhoto.width, recipePhoto.height));
     expect(base64Decode(wide).length, lessThanOrEqualTo(recipePhoto.maxBytes));
+    // An Einträgen bleibt das Bild vollständig, Kleines wird nicht vergrößert.
+    final whole = base64Decode((await preparePhoto(
+        img.encodeJpg(img.copyResize(big, width: 2400)), itemPhoto))!);
+    final wholeJpg = img.decodeJpg(whole)!;
+    expect((wholeJpg.width, wholeJpg.height), (1280, 853));
+    // Rauschen lässt sich kaum kleiner speichern, echte Fotos schon.
+    expect(whole.length, lessThan(itemPhoto.maxBytes * 1.1));
+    final tall = img.decodeJpg(base64Decode((await preparePhoto(
+        img.encodePng(img.Image(width: 50, height: 90)), itemPhoto))!))!;
+    expect((tall.width, tall.height), (50, 90));
     expect(await preparePhoto(Uint8List.fromList([1, 2, 3])), isNull);
   }));
 
@@ -198,6 +210,71 @@ void main() {
     final shown = d.setAudience(d.list(id)!, Audience.parents);
     expect(d.list(shown)!.audience, Audience.parents);
     expect(d.items.single.audience, Audience.parents);
+  });
+
+  test('Bilder: wiederholen, umziehen, löschen, zurücknehmen', () {
+    const l = PlannerList(id: 'l', sort: 1, name: 'Müll');
+    final item = ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Tonne',
+        due: parseWall('2027-01-05'),
+        repeat: ItemRepeat(RepeatUnit.day));
+    final d = AppData()
+      ..put(l)
+      ..put(item);
+    final image = NewItemImage('A' * 100000)..addTo(d, item);
+    expect(image.contents.values.join(), 'A' * 100000);
+    expect(d.imagesOf(item).single.parts, hasLength(3));
+
+    // Der nächste Eintrag der Wiederholung zeigt dasselbe Bild.
+    d.setDone('i', true, at: DateTime(2027, 1, 5));
+    final next = d.items.firstWhere((i) => !i.done);
+    expect(d.imagesOf(next), hasLength(1));
+    d.delete(d.items.firstWhere((i) => i.done));
+    expect(d.imagesOf(next), hasLength(1));
+
+    // Umziehen ändert die IDs, nicht die Dateien.
+    final files = d.imageParts.map((p) => p.file).toSet();
+    final id = d.setAudience(l, Audience.personal);
+    final moved = d.itemsOf(id).single;
+    expect(d.imageParts.map((p) => p.file).toSet(), files);
+    expect(d.part(Audience.family).imageParts, isEmpty);
+    expect(d.imagesOf(moved), hasLength(1));
+
+    final parts = d.imagePartsOf(moved);
+    d.delete(moved);
+    expect(d.imageParts, isEmpty);
+    d.restore(moved, parts);
+    expect(d.imagesOf(moved), hasLength(1));
+
+    // Zusammen gewählte bleiben in der gewählten Reihenfolge.
+    final more = NewItemImage.all(['B', 'C', 'D']);
+    for (final i in more) {
+      i.addTo(d, moved);
+    }
+    expect(d.imagesOf(moved).skip(1).map((i) => i.id), more.map((i) => i.id));
+
+    // Bilder ohne Eintrag verschwinden, aber nicht sofort.
+    final orphaned = AppData()..put(parts.first);
+    final sort = DateTime.fromMillisecondsSinceEpoch(parts.first.sort);
+    expect(orphaned.dropOrphanImages(sort), isFalse);
+    expect(
+        orphaned.dropOrphanImages(sort.add(const Duration(days: 1))), isTrue);
+    expect(orphaned.imageParts, isEmpty);
+    expect(d.dropOrphanImages(sort.add(const Duration(days: 1))), isFalse);
+
+    // Unvollständig empfangen: noch nicht zeigen.
+    d.table(Kind.image).remove(parts.first.id);
+    expect(d.imagesOf(moved), hasLength(3));
+    d.delete(d.list(id)!);
+    expect(d.imageParts, isEmpty);
+    // Die ID steht in Dateinamen.
+    expect(
+        () => ItemImagePart.fromJson(
+            {...parts.first.toJson(), 'file': '../../sync'}),
+        throwsFormatException);
   });
 
   test('Tagebuch: umstellen und löschen nimmt die Einträge mit', () {

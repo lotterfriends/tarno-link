@@ -23,9 +23,10 @@ class ItemTitle extends StatelessWidget {
 }
 
 /// Zweite Zeile eines Listeneintrags: Termin, Gültigkeit, Notiz usw. `null`, wenn
-/// es nichts zu sagen gibt. [checked]: wer wann abgehakt hat.
+/// es nichts zu sagen gibt. [checked]: wer wann abgehakt hat, [images]: Anzahl der
+/// Bilder, die nur erwähnt werden.
 Widget? itemDetails(BuildContext context, ListItem item,
-    {String? checked, int? maxLines}) {
+    {String? checked, int images = 0, int? maxLines}) {
   final scheme = Theme.of(context).colorScheme;
   final expired = item.expiredOn(today());
   final paused = item.pausedOn(today());
@@ -48,6 +49,8 @@ Widget? itemDetails(BuildContext context, ListItem item,
             : 'gültig bis ${formatDateShort(item.validUntil!)}',
         expired
       ),
+    if (images > 0)
+      (Icons.image_outlined, images == 1 ? '1 Bild' : '$images Bilder', false),
     if (item.note.isNotEmpty) (null, item.note, false),
   ];
   if (details.isEmpty) return null;

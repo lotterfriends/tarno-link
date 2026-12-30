@@ -31,7 +31,7 @@ Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgegli
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t` und `s`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b` und `s`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht.
 
 
 ## Freigaben per Link
@@ -40,7 +40,7 @@ Eine Liste ist freigegeben, solange es zu ihr einen Datensatz `s` gibt. Sein `co
 
 `box` ist wie bei den Konten verschlüsselt und enthält JSON mit `name`, `icon`, `offers?`, `check?` (Besucher dürfen abhaken) und `items`: die Listeneinträge mit den Feldern `id`, `sort`, `text`, `done?`, `due?`, `repeat?`, `pause?`, `note?`, `store?`, `price?` und `until?`, mit `check` auch `guest?`. Als Base64 darf sie höchstens 350.000 Zeichen lang sein, je Vault gibt es höchstens 50 Freigaben. `rev` sind die ersten 16 Byte des HMAC-SHA256 über dieses JSON; gleicher Inhalt hat so immer dieselbe Kennung.
 
-`GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
+`GET /share/<ID>` (hex, klein) liefert ohne Anmeldung JSON mit `box` und `checks`, den offenen Vermerken von Besuchern (nur deren `box`), und einem ETag. 404 heißt, dass die Freigabe zurückgezogen ist. Bilder an Einträgen gehören nicht zur Kopie. In der Übersicht (`shares`) steht statt der ID ihr SHA-256.
 
 Jedes Gerät, das mit dem Vault der Liste verbunden ist, hält die Kopien aktuell: Weicht `rev` ab, sendet es sie neu. Kopien, zu denen es keinen Datensatz `s` (mehr) gibt, löscht es; kennt es sie noch gar nicht, wartet es damit zehn Sekunden, weil der Datensatz noch unterwegs sein kann.
 
@@ -78,7 +78,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | --- | --- | --- |
 | `k` | Kind | `name`, `color` (Platz in der Palette), `photo?` (JPEG, base64) |
 | `g` | Kategorie | `name`, `icon` (Name aus `app/lib/icons.dart` oder ein Emoji) |
-| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste) |
+| `l` | Liste | `name`, `icon` (wie bei `g`), `category?`, `child?` (ID eines Kindes oder Mitglieds, zu dem die Liste gehört), `offers?` (Angebotsliste), `images?` (Bilder der Einträge schon in der Liste zeigen) |
 | `i` | Listeneintrag | `list`, `text`, `done?`, `doneBy?` (ID des Kontos), `guest?` (statt `doneBy`: Name eines Besuchers, der über einen Link abgehakt hat), `doneAt?` (ms), `due?`, `repeat?`, `pause?` und `next?` (Wiederholung, siehe unten), `note?`, bei Angeboten `store?`, `price?` (Cent), `until?` |
 | `e` | Termin | `title`, `start`, `end`, `children?` (IDs der Kinder), `parents?` (IDs der Mitglieder, auch von Kinderkonten; fehlt beides = Familie), `location?`, `note?`, `repeat?` (`daily`, `weekly`, `biweekly`, `monthly`, `yearly`), `until?`, `skip?` (gelöschte Tage) |
 | `n` | Notiz | `child` (ID eines Kindes oder Mitglieds), `title`, `text` |
@@ -89,6 +89,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `d` | Tagebuch | `person` (ID eines Kindes oder Mitglieds), `name`, `icon` (wie bei `g`), `fields?`: je Feld `id`, `name`, `type` (`text`, `number`, `yesNo`, `choice`), bei `choice` `options` (Liste von Texten); `former?`: frühere IDs, siehe unten |
 | `t` | Tagebucheintrag | `diary`, `at` (mit oder ohne Uhrzeit), `note?`, `values?`: je ID eines Felds ein Text, eine Zahl oder ein Wahrheitswert, bei `choice` der gewählte Text. Ganze Zahlen ohne Nachkommastellen (`3`, nicht `3.0`). Werte gelöschter Felder bleiben stehen und werden nicht angezeigt |
 | `s` | Freigabe per Link | `code`, `check?` (Besucher dürfen abhaken). `id` ist die der Liste |
+| `b` | Teil eines Bildes an einem Listeneintrag | `list`, `item` (ID des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung), `count` (Teile des Bildes), `file` (Name, unter dem der Inhalt lokal liegt; bleibt beim Umzug der Liste gleich), `data` (Stück des JPEG, base64). `id` ist `<Bild>.<Teil>`, gezählt ab 0; die `data` aller Teile aneinandergehängt ergeben das JPEG. Der Inhalt ändert sich nie |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
 
