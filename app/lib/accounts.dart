@@ -151,12 +151,13 @@ class Accounts {
           'invite': ?inviteId,
         }),
         user);
+    final accent = _state.localAccent;
     await _enter(server, code, account, founding: invite == null);
     await _state.put(Member(
         id: account.id,
         sort: newSort(),
         name: name,
-        accent: _state.localAccent,
+        accent: accent,
         childId: childId,
         childRole: account.role == Role.child));
   }
@@ -181,6 +182,8 @@ class Accounts {
         accountId: account.id,
         role: account.role,
         sameFamily: _sync.code == code);
+    // Es gilt die Farbe des Kontos, nicht die dieses Geräts.
+    await _state.dropLocalAccent();
     await _enter(server, code, account);
   }
 
@@ -198,6 +201,8 @@ class Accounts {
         accountId: account.id,
         role: account.role,
         sameFamily: _sync.code == code);
+    // Es gilt die Farbe des Kontos, nicht die dieses Geräts.
+    await _state.dropLocalAccent();
     await _enter(server, code, account);
   }
 

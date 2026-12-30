@@ -445,6 +445,17 @@ void main() {
             ?.accent == 0xE5575F,
         'Mia hat denselben Stand');
     expect(b.state.accent, isNull);
+
+    // Fehlt das eigene Mitglied noch, geht die Wahl nicht verloren. Danach
+    // steht sie nur beim Konto, nicht mehr auf dem Gerät.
+    final member = a2.state.data.member(a2.state.sync.account!.id)!;
+    a2.state.data.delete(member);
+    await a2.state.setAccent(0x4CAF6A);
+    expect(a2.state.accent, 0x4CAF6A);
+    await a2.state.update((_) {});
+    await waitFor(() => a.state.accent == 0x4CAF6A, 'nachgetragene Farbe');
+    await waitFor(() => a2.state.localAccent == null, 'umgezogene Farbe');
+    expect(a2.state.accent, 0x4CAF6A);
     await waitFor(
         () => a.state.data.parents.length == 1, 'Rolle nachgetragen');
 

@@ -81,7 +81,9 @@ class AppState extends ChangeNotifier {
   AppData data;
   ThemeMode themeMode;
 
-  /// Ohne Konto gewählte Akzentfarbe. Ein hier angelegtes Konto übernimmt sie.
+  /// Akzentfarbe, die (noch) nicht beim Mitglied steht: ohne Konto gewählt
+  /// oder bevor das Mitglied abgeglichen war. Sobald es da ist, zieht sie dorthin
+  /// um, siehe [_moveAccent].
   int? localAccent;
 
   /// Ohne Konto, nur auf diesem Gerät.
@@ -97,6 +99,7 @@ class AppState extends ChangeNotifier {
   bool? _signedIn;
   bool? _backgroundSync;
   bool _addingMember = false;
+  bool _movingAccent = false;
   bool _rolesChecked = false;
   bool _checkingRole = false;
   bool _droppingParents = false;
@@ -107,10 +110,7 @@ class AppState extends ChangeNotifier {
 
   /// Akzentfarbe der Person, die hier angemeldet ist (0xRRGGBB); `null` = die
   /// übliche.
-  int? get accent => switch (sync.account) {
-        null => localAccent,
-        final account => data.member(account.id)?.accent,
-      };
+  int? get accent => localAccent ?? data.member(sync.account?.id)?.accent;
 
   /// Ohne Konto ist alles erlaubt.
   bool can(Permission p) => (sync.account?.role ?? Role.parent).can(p);
@@ -379,6 +379,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     _addMember();
+    _moveAccent();
     _checkRoles();
     unawaited(_dropParents());
     areas.forEach(_open);
@@ -448,6 +449,7 @@ class AppState extends ChangeNotifier {
   void _replace(AppData next) {
     data = next;
     notifyListeners();
+    _moveAccent();
   }
 
   void _onRemoteData(Audience audience, AppData part) {
@@ -600,16 +602,35 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setAccent(int? accent) async {
-    if (sync.account case final account?) {
-      // Fehlt das Mitglied noch, trägt der Abgleich es gleich ein.
-      return update((d) {
-        final member = d.member(account.id);
-        if (member != null) d.put(member.copyWith(accent: () => accent));
-      });
+    final id = sync.account?.id;
+    if (data.member(id) == null) {
+      localAccent = accent;
+      notifyListeners();
+      return _repo.saveAccent(accent);
     }
-    localAccent = accent;
+    await update((d) {
+      final member = d.member(id);
+      if (member != null) d.put(member.copyWith(accent: () => accent));
+    });
+    await dropLocalAccent();
+  }
+
+  Future<void> dropLocalAccent() async {
+    if (localAccent == null) return;
+    localAccent = null;
     notifyListeners();
-    await _repo.saveAccent(accent);
+    await _repo.saveAccent(null);
+  }
+
+  void _moveAccent() {
+    final accent = localAccent;
+    if (_movingAccent ||
+        accent == null ||
+        data.member(sync.account?.id) == null) {
+      return;
+    }
+    _movingAccent = true;
+    unawaited(setAccent(accent).whenComplete(() => _movingAccent = false));
   }
 
   @override
