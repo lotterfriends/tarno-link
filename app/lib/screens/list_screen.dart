@@ -203,6 +203,7 @@ class _ListScreenState extends State<ListScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text('„$text“ wird nicht mehr vorgeschlagen'),
+        persist: false,
         action: SnackBarAction(
           label: 'Rückgängig',
           onPressed: () => state.update((d) =>
@@ -227,6 +228,7 @@ class _ListScreenState extends State<ListScreen> {
         content: Text(items.length == 1
             ? '„${items.first.text}“ gelöscht'
             : '${items.length} Einträge gelöscht'),
+        persist: false,
         action: SnackBarAction(
           label: 'Rückgängig',
           onPressed: () => state.update(
