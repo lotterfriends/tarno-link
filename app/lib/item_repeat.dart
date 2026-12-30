@@ -167,15 +167,16 @@ class ItemPause {
 
   /// Termin während der Pause, mit der Uhrzeit von [due].
   DateTime dueIn(ItemRepeat repeat, DateTime due) {
-    final start = _start(due);
-    return until == null ? start : repeat.onOrAfter(start, until!);
+    final first = start(due);
+    return until == null ? first : repeat.onOrAfter(first, until!);
   }
 
   /// Termin, wenn es am Tag [today] von Hand weitergeht.
   DateTime dueAfter(ItemRepeat repeat, DateTime due, DateTime today) =>
-      repeat.onOrAfter(_start(due), today);
+      repeat.onOrAfter(start(due), today);
 
-  DateTime _start(DateTime due) =>
+  /// [from] mit der Uhrzeit von [due].
+  DateTime start(DateTime due) =>
       from.add(Duration(hours: due.hour, minutes: due.minute));
 
   Map<String, dynamic> toJson() => {

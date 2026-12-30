@@ -119,6 +119,15 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  DateTime _day = today();
+
+  /// Baut die Ansichten neu auf, wenn ein neuer Tag begonnen hat.
+  void refreshDay() {
+    if (_day == today()) return;
+    _day = today();
+    notifyListeners();
+  }
+
   void resumeSync() {
     sync.resume();
     for (final area in areas) {

@@ -898,6 +898,15 @@ class AppData {
     if (_item(nextId) == null) put(_following(item, nextId, at));
   }
 
+  /// Pausiert die Wiederholung des offenen Eintrags [id].
+  void pause(String? id, DateTime? until) {
+    final item = _item(id);
+    if (item == null || item.done || item.repeat == null) return;
+    final pause = ItemPause(from: item.due!, until: until);
+    put(item._copy(
+        due: pause.dueIn(item.repeat!, item.due!), pause: () => pause));
+  }
+
   /// Setzt die pausierte Wiederholung des Eintrags [id] von Hand fort.
   void resume(String id, DateTime today) {
     final item = _item(id);

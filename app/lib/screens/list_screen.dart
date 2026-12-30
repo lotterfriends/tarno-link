@@ -224,11 +224,7 @@ class _ListScreenState extends State<ListScreen> {
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
         leading: paused
-            ? IconButton(
-                tooltip: '${item.text} fortsetzen',
-                icon: const Icon(Icons.play_arrow),
-                onPressed: () => state.resume(item),
-              )
+            ? ResumeButton(item)
             : DoneCheckbox(
                 label: '${item.text} erledigt',
                 value: item.done,

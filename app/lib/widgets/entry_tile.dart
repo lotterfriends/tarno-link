@@ -53,7 +53,9 @@ class EntryTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Container(width: 5, color: entryColor(context, e, data)),
-                if (e.item case final item?)
+                if (e.item case final item? when item.pausedOn(today()))
+                  ResumeButton(item)
+                else if (e.item case final item?)
                   DoneCheckbox(
                     label: '${item.text} erledigt',
                     value: item.done,

@@ -341,6 +341,9 @@ class _ItemEditorState extends State<ItemEditor> {
     await context.read<AppState>().update((d) {
       // Erledigt wird in der Liste abgehakt, womöglich gerade woanders.
       final now = d.table(Kind.item)[_old.id] as ListItem?;
+      final toggled = now != null && now.done != _old.done;
+      // Die Pause gilt dann dem folgenden Eintrag, samt verschobenem Termin.
+      final missed = toggled && _pause != null;
       d.put(ListItem(
         id: _old.id,
         sort: _old.sort,
@@ -349,17 +352,18 @@ class _ItemEditorState extends State<ItemEditor> {
         done: (now ?? _old).done,
         doneBy: (now ?? _old).doneBy,
         doneAt: (now ?? _old).doneAt,
-        due: _due,
-        dueHasTime: _due != null && _dueHasTime,
+        due: missed ? now.due : _due,
+        dueHasTime: missed ? now.dueHasTime : _due != null && _dueHasTime,
         // Wandert beim Abhaken zum nächsten Eintrag.
-        repeat: now != null && now.done != _old.done ? now.repeat : _repeat,
-        pause: now != null && now.done != _old.done ? now.pause : _pause,
+        repeat: toggled ? now.repeat : _repeat,
+        pause: toggled ? now.pause : _pause,
         next: (now ?? _old).next,
         note: _note.text.trim(),
         store: store.isEmpty ? null : store,
         price: price,
         validUntil: _validUntil,
       ));
+      if (missed) d.pause(now.next, _pause!.until);
     });
     return true;
   }
@@ -431,7 +435,10 @@ class _ItemEditorState extends State<ItemEditor> {
   }
 
   void _resume() => setState(() {
-        _due = _pause!.dueAfter(_repeat!, _due!, today());
+        // Eine Pause, die noch gar nicht galt, hat auch nichts verschoben.
+        _due = _old.pausedOn(today())
+            ? _pause!.dueAfter(_repeat!, _due!, today())
+            : _pause!.start(_due!);
         _pause = null;
       });
 

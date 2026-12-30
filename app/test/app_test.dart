@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:tarno_link/app_state.dart';
@@ -14,6 +15,7 @@ import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/common.dart';
+import 'package:tarno_link/widgets/entry_tile.dart';
 
 void main() {
   late AppState state;
@@ -212,6 +214,64 @@ void main() {
     expect(find.text('Müll'), findsNWidgets(2));
     expect(state.data.items.where((i) => !i.done).single.due!.isAfter(today()),
         isTrue);
+  });
+
+  testWidgets('Pause im Editor: verworfen oder inzwischen abgehakt',
+      (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    final overdue = addDays(today(), -2);
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll',
+        due: overdue,
+        repeat: ItemRepeat(RepeatUnit.week).startingAt(overdue)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt'));
+    await tester.pumpAndSettle();
+    Future<void> pause() async {
+      await tester.tap(find.text('Müll'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bis zu einem Datum'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    await pause();
+    await tester.tap(find.byTooltip('Pause entfernen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.items.single.due, overdue);
+    expect(state.data.items.single.pause, isNull);
+
+    await pause();
+    await state.setDone(state.data.items.single, true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    final done = state.data.items.firstWhere((i) => i.done);
+    final next = state.data.items.firstWhere((i) => !i.done);
+    expect((done.due, done.pause), (overdue, null));
+    expect(next.pausedOn(today()), isTrue);
+    expect(next.due, addDays(overdue, 7));
+    // Auch im Kalender kein Haken, solange die Pause gilt.
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: state,
+        child: MaterialApp(
+            home: Scaffold(
+                body: EntryTile(
+                    entry: CalendarEntry.item(next, state.data.lists.single),
+                    day: next.due!)))));
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byTooltip('Müll fortsetzen'), findsOneWidget);
   });
 
   testWidgets('Wiederholung pausieren und fortsetzen', (tester) async {
