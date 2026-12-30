@@ -8,33 +8,36 @@ import '../photo.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
-/// Kind anlegen oder ändern.
-class ChildEditor extends StatefulWidget {
-  const ChildEditor({super.key, this.kid});
+/// Kind anlegen oder [person] ändern. Konten entstehen und verschwinden unter
+/// „Familienmitglieder“, hier geht es nur um Name, Bild und Farbe.
+class PersonEditor extends StatefulWidget {
+  const PersonEditor({super.key, this.person});
 
-  final Child? kid;
+  final Person? person;
 
   @override
-  State<ChildEditor> createState() => _ChildEditorState();
+  State<PersonEditor> createState() => _PersonEditorState();
 }
 
-class _ChildEditorState extends State<ChildEditor> {
-  late final _old = widget.kid;
+class _PersonEditorState extends State<PersonEditor> {
+  late final _old = widget.person;
   late final _name = TextEditingController(text: _old?.name);
-  late int _color = _old?.color ?? _freeColor();
+  late int _color = _old == null
+      ? _freeColor()
+      : personColorIndex(context.read<AppState>().data, _old);
   late String? _photo = _old?.photo;
   bool _loading = false;
   String? _error;
   String? _photoError;
 
-  /// Erste Farbe, die noch kein Kind hat.
+  /// Erste Farbe, die noch niemand hat.
   int _freeColor() {
-    final used =
-        context.read<AppState>().data.children.map((c) => c.color).toSet();
-    for (var i = 0; i < childColors.length; i++) {
+    final data = context.read<AppState>().data;
+    final used = {for (final p in data.people) personColorIndex(data, p)};
+    for (var i = 0; i < personColors.length; i++) {
       if (!used.contains(i)) return i;
     }
-    return used.length % childColors.length;
+    return used.length % personColors.length;
   }
 
   @override
@@ -73,13 +76,20 @@ class _ChildEditorState extends State<ChildEditor> {
       setState(() => _error = 'Bitte einen Namen eingeben');
       return false;
     }
-    await context.read<AppState>().put(Child(
-          id: _old?.id ?? newId(),
-          sort: _old?.sort ?? newSort(),
-          name: name,
-          color: _color,
-          photo: _photo,
-        ));
+    final state = context.read<AppState>();
+    if (_old case final Member old) {
+      // Rolle und Verknüpfung können sich inzwischen geändert haben.
+      await state.update((d) => d.put((d.member(old.id) ?? old)
+          .copyWith(name: name, color: _color, photo: () => _photo)));
+    } else {
+      await state.put(Child(
+        id: _old?.id ?? newId(),
+        sort: _old?.sort ?? newSort(),
+        name: name,
+        color: _color,
+        photo: _photo,
+      ));
+    }
     return true;
   }
 
@@ -100,9 +110,14 @@ class _ChildEditorState extends State<ChildEditor> {
     final preview = Child(
         id: '', sort: 0, name: _name.text.trim(), color: _color, photo: _photo);
     return EditorFrame(
-      title: _old == null ? 'Neues Kind' : 'Kind',
+      title: switch (_old) {
+        null => 'Neues Kind',
+        Child() => 'Kind',
+        Member(isParent: true) => 'Elternteil',
+        Member() => 'Person',
+      },
       onSave: _save,
-      onDelete: _old == null ? null : _delete,
+      onDelete: _old is Child ? _delete : null,
       children: [
         Center(
           child: _loading
@@ -110,7 +125,7 @@ class _ChildEditorState extends State<ChildEditor> {
                   width: 112,
                   height: 112,
                   child: Center(child: CircularProgressIndicator()))
-              : ChildAvatar(preview, radius: 56),
+              : PersonAvatar(preview, radius: 56),
         ),
         Wrap(
           alignment: WrapAlignment.center,
@@ -142,10 +157,10 @@ class _ChildEditorState extends State<ChildEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final (i, c) in childColors.indexed)
+            for (final (i, c) in personColors.indexed)
               ChoiceChip(
                 showCheckmark: false,
-                avatar: CircleAvatar(backgroundColor: childColor(context, i)),
+                avatar: CircleAvatar(backgroundColor: paletteColor(context, i)),
                 label: Text(c.$1),
                 selected: _color == i,
                 onSelected: (_) => setState(() => _color = i),
@@ -157,12 +172,12 @@ class _ChildEditorState extends State<ChildEditor> {
   }
 }
 
-/// Notiz zu einem Kind anlegen oder ändern.
+/// Notiz zu einer Person anlegen oder ändern.
 class NoteEditor extends StatefulWidget {
-  const NoteEditor({super.key, this.note, required this.childId});
+  const NoteEditor({super.key, this.note, required this.personId});
 
   final Note? note;
-  final String childId;
+  final String personId;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
@@ -191,7 +206,7 @@ class _NoteEditorState extends State<NoteEditor> {
     await context.read<AppState>().put(Note(
           id: _old?.id ?? newId(),
           sort: _old?.sort ?? newSort(),
-          childId: widget.childId,
+          personId: widget.personId,
           title: title,
           text: text,
         ));

@@ -97,22 +97,33 @@ int newSort() => DateTime.now().millisecondsSinceEpoch;
 
 int _sortOf(Map<String, dynamic> j) => (j['sort'] as num?)?.toInt() ?? 0;
 
-class Child extends Entity {
-  const Child({
+/// Wer zur Familie gehört: ein Kind oder jemand mit eigenem Konto. Termine,
+/// Listen und Notizen verweisen auf die ID.
+sealed class Person extends Entity {
+  const Person({
     required super.id,
     required super.sort,
     required this.name,
-    this.color = 0,
     this.photo,
   });
 
   final String name;
 
-  /// Platz in der Palette (siehe `childColors`).
-  final int color;
-
   /// Kleines JPEG, base64-kodiert (siehe photo.dart).
   final String? photo;
+}
+
+class Child extends Person {
+  const Child({
+    required super.id,
+    required super.sort,
+    required super.name,
+    this.color = 0,
+    super.photo,
+  });
+
+  /// Platz in der Palette (siehe `personColors`).
+  final int color;
 
   @override
   Kind get kind => Kind.child;
@@ -169,7 +180,7 @@ class PlannerList extends Entity {
     required this.name,
     this.icon = 'list',
     this.categoryId,
-    this.childId,
+    this.personId,
     this.offers = false,
   });
 
@@ -180,8 +191,10 @@ class PlannerList extends Entity {
   /// unter „Ohne Kategorie“.
   final String? categoryId;
 
-  /// Kind, zu dem die Liste gehört; `null` = Familie.
-  final String? childId;
+  /// [Person], zu der die Liste gehört; `null` = Familie. Heißt in den Daten
+  /// `child`, weil das früher nur Kinder sein konnten: Ältere App-Versionen
+  /// behalten den Verweis so auch bei Eltern.
+  final String? personId;
 
   /// Angebotsliste: Einträge haben Markt, Preis und Gültigkeit.
   final bool offers;
@@ -201,7 +214,7 @@ class PlannerList extends Entity {
         'name': name,
         'icon': icon,
         if (categoryId != null) 'category': categoryId,
-        if (childId != null) 'child': childId,
+        if (personId != null) 'child': personId,
         if (offers) 'offers': true,
       };
 
@@ -211,7 +224,7 @@ class PlannerList extends Entity {
         name: j['name'] as String,
         icon: j['icon'] as String? ?? 'list',
         categoryId: j['category'] as String?,
-        childId: j['child'] as String?,
+        personId: j['child'] as String?,
         offers: j['offers'] == true,
       );
 }
@@ -491,12 +504,14 @@ class Note extends Entity {
   const Note({
     required super.id,
     required super.sort,
-    required this.childId,
+    required this.personId,
     this.title = '',
     this.text = '',
   });
 
-  final String childId;
+  /// [Person], zu der die Notiz gehört; in den Daten `child`, siehe
+  /// [PlannerList.personId].
+  final String personId;
   final String title;
   final String text;
 
@@ -505,12 +520,12 @@ class Note extends Entity {
 
   @override
   Map<String, dynamic> toJson() =>
-      {'id': id, 'sort': sort, 'child': childId, 'title': title, 'text': text};
+      {'id': id, 'sort': sort, 'child': personId, 'title': title, 'text': text};
 
   factory Note.fromJson(Map<String, dynamic> j) => Note(
         id: j['id'] as String,
         sort: _sortOf(j),
-        childId: j['child'] as String,
+        personId: j['child'] as String,
         title: j['title'] as String? ?? '',
         text: j['text'] as String? ?? '',
       );
@@ -519,17 +534,21 @@ class Note extends Entity {
 /// Mitglied der Familie mit eigenem Konto. Die ID ist die des Kontos auf dem
 /// Server. Bleibt nach dem Entfernen des Kontos stehen, damit an abgehakten
 /// Einträgen weiter der Name steht.
-class Member extends Entity {
+class Member extends Person {
   const Member({
     required super.id,
     required super.sort,
-    required this.name,
+    required super.name,
+    super.photo,
+    this.color,
     this.childId,
     this.childRole = false,
     this.removed = false,
   });
 
-  final String name;
+  /// Platz in der Palette; `null` = ergibt sich aus der Reihenfolge, siehe
+  /// `personColorIndex`.
+  final int? color;
 
   /// Kind, dem das Konto gehört.
   final String? childId;
@@ -543,6 +562,8 @@ class Member extends Entity {
 
   Member copyWith(
           {String? name,
+          int? color,
+          String? Function()? photo,
           String? Function()? childId,
           bool? childRole,
           bool? removed}) =>
@@ -550,6 +571,8 @@ class Member extends Entity {
         id: id,
         sort: sort,
         name: name ?? this.name,
+        color: color ?? this.color,
+        photo: photo == null ? this.photo : photo(),
         childId: childId == null ? this.childId : childId(),
         childRole: childRole ?? this.childRole,
         removed: removed ?? this.removed,
@@ -563,6 +586,8 @@ class Member extends Entity {
         'id': id,
         'sort': sort,
         'name': name,
+        if (color != null) 'color': color,
+        if (photo != null) 'photo': photo,
         if (childId != null) 'child': childId,
         if (childRole) 'childRole': true,
         if (removed) 'removed': true,
@@ -572,6 +597,8 @@ class Member extends Entity {
         id: j['id'] as String,
         sort: _sortOf(j),
         name: j['name'] as String,
+        color: (j['color'] as num?)?.toInt(),
+        photo: j['photo'] as String?,
         childId: j['child'] as String?,
         childRole: j['childRole'] == true,
         removed: j['removed'] == true,
@@ -834,8 +861,24 @@ class AppData {
     ];
   }
 
-  /// Mitglieder, denen sich Termine zuordnen lassen.
   List<Member> get parents => members.where((m) => m.isParent).toList();
+
+  /// Alle, denen sich Termine, Listen und Notizen zuordnen lassen: Eltern,
+  /// Kinder und wer kein Elternteil mehr ist, aber noch Listen oder Notizen
+  /// hat. Die wären sonst nirgends mehr zu finden.
+  List<Person> get people {
+    final owners = {
+      for (final l in lists) l.personId,
+      for (final n in notes) n.personId,
+    };
+    return [
+      ...parents,
+      ...children,
+      ...members.where((m) => !m.isParent && owners.contains(m.id)),
+    ];
+  }
+
+  Person? person(String? id) => child(id) ?? member(id);
 
   Child? child(String? id) => table(Kind.child)[id] as Child?;
   ListCategory? category(String? id) =>
@@ -851,9 +894,12 @@ class AppData {
   List<ListItem> itemsOf(String listId) =>
       items.where((i) => i.listId == listId).toList();
 
-  /// Listen eines Kindes bzw. (mit `null`) der Familie.
-  List<PlannerList> listsOf(String? childId) =>
-      lists.where((l) => child(l.childId)?.id == childId).toList();
+  /// Listen einer Person bzw. (mit `null`) der Familie.
+  List<PlannerList> listsOf(String? personId) =>
+      lists.where((l) => person(l.personId)?.id == personId).toList();
+
+  List<Note> notesOf(String personId) =>
+      notes.where((n) => n.personId == personId).toList();
 
   /// Hakt den Eintrag [id] am Tag von [at] ab bzw. wieder auf.
   ///
@@ -958,7 +1004,7 @@ class AppData {
         name: old.name,
         icon: old.icon,
         categoryId: old.categoryId,
-        childId: old.childId,
+        personId: old.personId,
         offers: old.offers));
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
@@ -981,10 +1027,10 @@ class AppData {
   void delete(Entity e) {
     switch (e) {
       case Child():
-        for (final l in lists.where((l) => l.childId == e.id)) {
+        for (final l in lists.where((l) => l.personId == e.id)) {
           delete(l);
         }
-        table(Kind.note).removeWhere((_, n) => (n as Note).childId == e.id);
+        table(Kind.note).removeWhere((_, n) => (n as Note).personId == e.id);
         for (final ev in events.where((ev) => ev.childIds.contains(e.id))) {
           final rest = ev.childIds.where((c) => c != e.id).toList();
           // Nicht zum Familientermin machen, was nur dieses Kind betraf.

@@ -16,16 +16,14 @@ class EventEditor extends StatefulWidget {
       this.event,
       this.occurrence,
       this.day,
-      this.childId,
-      this.parentId});
+      this.personId});
 
   final CalendarEvent? event;
   final CalendarEntry? occurrence;
 
   /// Vorgabe für neue Termine.
   final DateTime? day;
-  final String? childId;
-  final String? parentId;
+  final String? personId;
 
   @override
   State<EventEditor> createState() => _EventEditorState();
@@ -42,7 +40,7 @@ class _EventEditorState extends State<EventEditor> {
   late Repeat _repeat = _old?.repeat ?? Repeat.none;
   late DateTime? _until = _old?.repeatUntil;
   late Set<String> _people = _old == null
-      ? {?widget.childId, ?widget.parentId}
+      ? {?widget.personId}
       : {..._old.childIds, ..._old.parentIds};
   String? _titleError;
 
@@ -201,11 +199,11 @@ class _EventEditorState extends State<EventEditor> {
   @override
   Widget build(BuildContext context) {
     final data = context.read<AppState>().data;
-    final children = data.children;
     // Wer schon eingetragen ist, bleibt wählbar, auch ohne Konto.
-    final parents = data.members
-        .where((m) => m.isParent || (_old?.parentIds.contains(m.id) ?? false))
-        .toList();
+    final people = {
+      ...data.people,
+      for (final id in _old?.parentIds ?? const <String>[]) ?data.member(id),
+    }.toList();
     return EditorFrame(
       title: _old == null ? 'Neuer Termin' : 'Termin',
       onSave: _save,
@@ -218,10 +216,9 @@ class _EventEditorState extends State<EventEditor> {
           decoration:
               InputDecoration(labelText: 'Titel', errorText: _titleError),
         ),
-        if (children.isNotEmpty || parents.isNotEmpty)
+        if (people.isNotEmpty)
           PeoplePicker(
-            parents: parents,
-            children: children,
+            people: people,
             selected: _people,
             onChanged: (v) => setState(() => _people = v),
           ),

@@ -1,6 +1,6 @@
 # Tarno Link
 
-Familienplaner für **Web** und **Android**: Kalender, Listen und alles rund um die Kinder, auf allen Geräten der Familie gleich.
+Familienplaner für **Web** und **Android**: Kalender, Listen und alles rund um Eltern und Kinder, auf allen Geräten der Familie gleich.
 
 | Teil | Ordner | Technik |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 - **Kochplan** für die Woche, mit Rezepten oder freien Einträgen wie „Reste“. Die Zutaten eines Rezepts oder der ganzen Woche kommen zusammengefasst auf eine Einkaufsliste.
 - **Wer hat was wann abgehakt:** steht am Eintrag und gesammelt unter *Zuletzt abgehakt*, auf Wunsch mit Benachrichtigung.
 - **Konten** für jedes Familienmitglied mit den Rollen Elternteil und Kind, Anmeldung mit Passwort, Code aus einer Authenticator-App (TOTP) oder Passkey.
-- **Kinder** mit Name, Bild und Farbe. Jedes Kind hat eigene Termine, Listen und Notizen.
+- **Familie:** Eltern und Kinder mit Name, Bild und Farbe. Alle haben eigene Termine, Listen und Notizen. Elternteile erscheinen, sobald sie ein Konto haben.
 - **Sync:** Änderungen erscheinen sofort auf allen offenen Geräten. Alles funktioniert auch ohne Netz und wird später abgeglichen.
 - **Updates:** Die Android-App findet neue Versionen selbst und installiert sie auf Wunsch.
 - **Verschlüsselt:** Die Daten werden auf dem Gerät verschlüsselt. Der Server kann sie nicht lesen. Eine Ausnahme: Übernimmt die Webapp ein Rezept per Link, ruft der Server die Seite ab und sieht dabei den Link. Die Android-App ruft sie selbst ab.
@@ -37,7 +37,7 @@ Eine Integration für Home Assistant ist geplant. Was sie dafür wissen muss, st
 | Termine, Listen, Rezepte, Kochplan und Notizen sehen, anlegen, ändern, abhaken | ja | ja |
 | Eigene persönliche Listen, für alle anderen unsichtbar | ja | ja |
 | Listen nur für Eltern sehen, anlegen, ändern | ja | nein |
-| Kinder anlegen, bearbeiten, löschen | ja | nein |
+| Kinder anlegen und löschen, Name, Bild und Farbe aller ändern | ja | nein |
 | Konten einladen, entfernen, Rollen ändern | ja | nein |
 
 Die Rechte an Konten und an Listen nur für Eltern setzt auch der Server durch, die übrigen Rechte nur die App: Der Server sieht die Inhalte nicht und kann sie deshalb nicht unterscheiden. Die Rechte stehen an einer Stelle, in [`app/lib/permissions.dart`](app/lib/permissions.dart).

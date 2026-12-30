@@ -213,10 +213,8 @@ class _MembersScreenState extends State<MembersScreen> {
                     final name = member?.name ?? m.user;
                     final kid = state.data.child(member?.childId);
                     final tile = ListTile(
-                      leading: MemberAvatar(
-                          name: name,
-                          color: memberColor(context, state.data, m.id),
-                          kid: kid),
+                      leading: PersonAvatar(
+                          member ?? Member(id: m.id, sort: 0, name: name)),
                       title: Text(self ? '$name (du)' : name),
                       subtitle: Text([
                         m.role.label,

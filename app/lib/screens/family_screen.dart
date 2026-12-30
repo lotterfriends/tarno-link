@@ -11,54 +11,78 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/list_card.dart';
-import 'child_editors.dart';
 import 'event_editor.dart';
 import 'list_editors.dart';
+import 'members_screen.dart';
+import 'person_editors.dart';
 
-/// So weit schaut die Seite eines Kindes voraus.
+/// So weit schaut die Seite einer Person voraus.
 const _upcomingDays = 60;
 
 /// Nächstes Vorkommen je Termin, damit ein wöchentlicher nicht alles füllt.
-List<CalendarEntry> upcoming(AppData data, String childId) {
+List<CalendarEntry> upcoming(AppData data, String personId) {
   final from = today();
   final seen = <String>{};
   return entriesBetween(data, from, addDays(from, _upcomingDays),
-          CalendarFilter.child(childId))
+          CalendarFilter.person(personId))
       .where((e) => !e.done && seen.add(e.event?.id ?? e.item!.id))
       .toList();
 }
 
-/// Übersicht der Kinder.
-class ChildrenScreen extends StatelessWidget {
-  const ChildrenScreen({super.key});
+/// Übersicht der Familie: Eltern und Kinder.
+class FamilyScreen extends StatelessWidget {
+  const FamilyScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
-    final children = data.children;
+    final people = data.people;
+    final manage = state.can(Permission.managePeople);
     return Scaffold(
-      appBar: AppBar(title: const Text('Kinder')),
-      floatingActionButton: !state.can(Permission.manageChildren)
+      appBar: AppBar(
+        title: const Text('Familie'),
+        actions: [
+          if (state.sync.account != null && state.can(Permission.manageFamily))
+            IconButton(
+              tooltip: 'Familienmitglieder einladen und verwalten',
+              icon: const Icon(Icons.manage_accounts_outlined),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => const MembersScreen())),
+            ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      floatingActionButton: !manage
           ? null
           : AddButton(
-        tooltip: 'Neues Kind',
-        onPressed: () => showEditor(context, const ChildEditor()),
-      ),
+              tooltip: 'Neues Kind',
+              onPressed: () => showEditor(context, const PersonEditor()),
+            ),
       body: Narrow(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
           children: [
-            if (children.isEmpty)
+            for (final (title, group) in [
+              ('Eltern', people.where((p) => p is Member && p.isParent)),
+              ('Kinder', people.whereType<Child>()),
+              ('Weitere', people.where((p) => p is Member && !p.isParent)),
+            ])
+              if (group.isNotEmpty) ...[
+                SectionTitle(title),
+                for (final p in group)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: rowGap),
+                    child: _card(context, p, data),
+                  ),
+              ],
+            if (data.children.isEmpty && manage)
               const EmptyHint(
                 icon: Icons.child_care,
                 text: 'Leg deine Kinder mit Name und Bild an. Jedes bekommt '
-                    'eigene Listen, Termine und Notizen.',
-              ),
-            for (final c in children)
-              Padding(
-                padding: const EdgeInsets.only(bottom: rowGap),
-                child: _card(context, c, data),
+                    'eigene Termine, Listen und Notizen.',
               ),
           ],
         ),
@@ -66,48 +90,50 @@ class ChildrenScreen extends StatelessWidget {
     );
   }
 
-  Widget _card(BuildContext context, Child c, AppData data) {
-    final next = upcoming(data, c.id).firstOrNull;
+  Widget _card(BuildContext context, Person p, AppData data) {
+    final next = upcoming(data, p.id).firstOrNull;
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.all(12),
-        leading: ChildAvatar(c, radius: 28),
-        title: Text(c.name, style: Theme.of(context).textTheme.titleLarge),
-        subtitle: Text(next == null
-            ? 'Keine Termine in nächster Zeit'
-            : '${formatDue(next.start, !next.allDay)}: ${next.title}'),
+        leading: PersonAvatar(p, radius: 28),
+        title: Text(p.name, style: Theme.of(context).textTheme.titleLarge),
+        subtitle: Text(p is Member && p.removed
+            ? 'Konto entfernt'
+            : next == null
+                ? 'Keine Termine in nächster Zeit'
+                : '${formatDue(next.start, !next.allDay)}: ${next.title}'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => Navigator.push(
             context,
             MaterialPageRoute<void>(
-                builder: (_) => ChildScreen(childId: c.id))),
+                builder: (_) => PersonScreen(personId: p.id))),
       ),
     );
   }
 }
 
-/// Ein Kind mit seinen Terminen, Listen und Notizen.
-class ChildScreen extends StatelessWidget {
-  const ChildScreen({super.key, required this.childId});
+/// Eine Person mit ihren Terminen, Listen und Notizen.
+class PersonScreen extends StatelessWidget {
+  const PersonScreen({super.key, required this.personId});
 
-  final String childId;
+  final String personId;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
-    final child = data.child(childId);
-    if (child == null) {
+    final person = data.person(personId);
+    if (person == null) {
       return Scaffold(
         appBar: AppBar(),
         body: const Center(
             child: EmptyHint(
-                icon: Icons.child_care,
-                text: 'Dieses Kind wurde gelöscht.')),
+                icon: Icons.person_off_outlined,
+                text: 'Diese Person wurde gelöscht.')),
       );
     }
-    final entries = upcoming(data, childId);
-    final notes = data.notes.where((n) => n.childId == childId).toList();
+    final entries = upcoming(data, personId);
+    final notes = data.notesOf(personId);
     Widget add(String tooltip, Widget editor) => IconButton(
           tooltip: tooltip,
           icon: const Icon(Icons.add),
@@ -122,12 +148,13 @@ class ChildScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         actions: [
-          if (state.can(Permission.manageChildren))
+          if (state.can(Permission.managePeople))
             IconButton(
-            tooltip: '${child.name} bearbeiten',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => showEditor(context, ChildEditor(kid: child)),
-          ),
+              tooltip: '${person.name} bearbeiten',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () =>
+                  showEditor(context, PersonEditor(person: person)),
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -135,14 +162,14 @@ class ChildScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
           children: [
-            Center(child: ChildAvatar(child, radius: 56)),
+            Center(child: PersonAvatar(person, radius: 56)),
             const SizedBox(height: 12),
-            Text(child.name,
+            Text(person.name,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium),
             SectionTitle('Termine',
                 trailing:
-                    add('Termin anlegen', EventEditor(childId: childId))),
+                    add('Termin anlegen', EventEditor(personId: personId))),
             if (entries.isEmpty)
               none('Keine Termine in den nächsten $_upcomingDays Tagen.'),
             for (final e in entries)
@@ -151,10 +178,10 @@ class ChildScreen extends StatelessWidget {
                   day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
                   showDay: true),
             SectionTitle('Listen',
-                trailing: add('Liste anlegen', ListEditor(childId: childId))),
-            ListGrid(data.listsOf(childId), emptyText: 'Noch keine Listen.'),
+                trailing: add('Liste anlegen', ListEditor(personId: personId))),
+            ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),
             SectionTitle('Notizen',
-                trailing: add('Notiz anlegen', NoteEditor(childId: childId))),
+                trailing: add('Notiz anlegen', NoteEditor(personId: personId))),
             if (notes.isEmpty) none('Noch keine Notizen.'),
             for (final n in notes)
               Padding(
@@ -167,7 +194,7 @@ class ChildScreen extends StatelessWidget {
                         : Text(n.text,
                             maxLines: 4, overflow: TextOverflow.ellipsis),
                     onTap: () => showEditor(
-                        context, NoteEditor(note: n, childId: childId)),
+                        context, NoteEditor(note: n, personId: personId)),
                   ),
                 ),
               ),

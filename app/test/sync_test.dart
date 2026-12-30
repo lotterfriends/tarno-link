@@ -19,7 +19,7 @@ AppData fullData() => AppData()
       name: 'Angebote',
       icon: 'offer',
       categoryId: 'g',
-      childId: 'k',
+      personId: 'k',
       offers: true))
   ..put(ListItem(
       id: 'i',
@@ -50,10 +50,10 @@ AppData fullData() => AppData()
       repeat: Repeat.weekly,
       repeatUntil: parseWall('2027-06-30'),
       skip: const ['2027-01-12']))
-  ..put(const Note(id: 'n', sort: 6, childId: 'k', title: 'Größe', text: '116'))
+  ..put(const Note(id: 'n', sort: 6, personId: 'k', title: 'Größe', text: '116'))
   ..put(const Member(id: 'm', sort: 7, name: 'Mia', childId: 'k'))
   ..put(const Member(
-      id: 'm2', sort: 8, name: 'Ben', childRole: true, removed: true))
+      id: 'm2', sort: 8, name: 'Ben', color: 5, photo: 'AAAA', childRole: true, removed: true))
   ..put(const Recipe(
       id: 'r',
       sort: 9,

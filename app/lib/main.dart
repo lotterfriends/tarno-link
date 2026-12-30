@@ -9,7 +9,7 @@ import 'click_cursor.dart';
 import 'repository.dart';
 import 'screens/account_screens.dart';
 import 'screens/calendar_screen.dart';
-import 'screens/children_screen.dart';
+import 'screens/family_screen.dart';
 import 'screens/cooking_screen.dart';
 import 'screens/lists_screen.dart';
 import 'screens/settings_screen.dart';
@@ -88,7 +88,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       CalendarScreen()),
     (Icons.checklist_outlined, Icons.checklist, 'Listen', ListsScreen()),
     (Icons.restaurant_outlined, Icons.restaurant, 'Kochen', CookingScreen()),
-    (Icons.child_care_outlined, Icons.child_care, 'Kinder', ChildrenScreen()),
+    (Icons.family_restroom_outlined, Icons.family_restroom, 'Familie',
+      FamilyScreen()),
     (Icons.settings_outlined, Icons.settings, 'Einstellungen',
       SettingsScreen()),
   ];

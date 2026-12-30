@@ -9,7 +9,7 @@ import '../widgets/list_card.dart';
 import 'activity_screen.dart';
 import 'list_editors.dart';
 
-/// Alle Listen: die der Familie nach Kategorie, danach die der Kinder.
+/// Alle Listen: die der Familie nach Kategorie, danach die der Personen.
 class ListsScreen extends StatelessWidget {
   const ListsScreen({super.key});
 
@@ -111,11 +111,11 @@ class ListsScreen extends StatelessWidget {
                 const SizedBox(height: 12),
               ListGrid(uncategorized),
             ],
-            for (final child in data.children)
-              if (data.listsOf(child.id) case final lists
+            for (final person in data.people)
+              if (data.listsOf(person.id) case final lists
                   when lists.isNotEmpty) ...[
-                SectionTitle(child.name,
-                    leading: ChildAvatar(child, radius: 14)),
+                SectionTitle(person.name,
+                    leading: PersonAvatar(person, radius: 14)),
                 ListGrid(lists),
               ],
           ],

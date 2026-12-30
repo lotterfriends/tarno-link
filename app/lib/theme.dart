@@ -83,9 +83,9 @@ ThemeData appTheme(Brightness brightness) {
   ));
 }
 
-/// Farben der Kinder: Name, hell, dunkel. Reihenfolge nicht ändern, der
+/// Farben der Personen: Name, hell, dunkel. Reihenfolge nicht ändern, der
 /// Platz in der Liste steht in den Daten.
-const childColors = <(String, Color, Color)>[
+const personColors = <(String, Color, Color)>[
   ('Orange', Color(0xFFC25E00), Color(0xFFFFB77C)),
   ('Grün', Color(0xFF2E7D4F), Color(0xFF86D6A3)),
   ('Lila', Color(0xFF7B4BB3), Color(0xFFD3B5FF)),
@@ -96,26 +96,31 @@ const childColors = <(String, Color, Color)>[
   ('Braun', Color(0xFF85573A), Color(0xFFE8BD9F)),
 ];
 
-Color childColor(BuildContext context, int index) {
-  final c = childColors[index % childColors.length];
+Color paletteColor(BuildContext context, int index) {
+  final c = personColors[index % personColors.length];
   return Theme.of(context).brightness == Brightness.dark ? c.$3 : c.$2;
 }
 
-/// Farbe eines Mitglieds. Sie steht nicht in den Daten, sondern ergibt sich
-/// aus der Reihenfolge: ab der Mitte der Palette, weil Kinder vorn beginnen.
-Color memberColor(BuildContext context, AppData data, String id) {
-  final at = data.members.indexWhere((m) => m.id == id);
-  return childColor(context, childColors.length ~/ 2 + at);
-}
+/// Platz von [person] in der Palette. Bei Mitgliedern ohne gewählte Farbe
+/// ergibt er sich aus der Reihenfolge: ab der Mitte der Palette, weil Kinder
+/// vorn beginnen.
+int personColorIndex(AppData data, Person person) => switch (person) {
+      Child(:final color) => color,
+      Member(:final color?) => color,
+      Member(:final id) => (personColors.length ~/ 2 +
+              data.members.indexWhere((m) => m.id == id)) %
+          personColors.length,
+    };
+
+Color personColor(BuildContext context, AppData data, Person person) =>
+    paletteColor(context, personColorIndex(data, person));
 
 /// Farbe eines Kalendereintrags: die des ersten Kindes, sonst des ersten
 /// Elternteils, sonst die der App.
 Color entryColor(BuildContext context, CalendarEntry e, AppData data) {
-  if (e.children(data).firstOrNull case final kid?) {
-    return childColor(context, kid.color);
-  }
-  if (e.parents(data).firstOrNull case final parent?) {
-    return memberColor(context, data, parent.id);
-  }
-  return Theme.of(context).colorScheme.primary;
+  final person =
+      e.children(data).firstOrNull ?? e.parents(data).firstOrNull;
+  return person == null
+      ? Theme.of(context).colorScheme.primary
+      : personColor(context, data, person);
 }

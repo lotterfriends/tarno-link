@@ -16,7 +16,7 @@ class ListEditor extends StatefulWidget {
       {super.key,
       this.list,
       this.categoryId,
-      this.childId,
+      this.personId,
       this.onSaved});
 
   final PlannerList? list;
@@ -27,7 +27,7 @@ class ListEditor extends StatefulWidget {
 
   /// Vorgaben für neue Listen.
   final String? categoryId;
-  final String? childId;
+  final String? personId;
 
   @override
   State<ListEditor> createState() => _ListEditorState();
@@ -38,7 +38,7 @@ class _ListEditorState extends State<ListEditor> {
   late final _name = TextEditingController(text: _old?.name);
   late String _icon = _old?.icon ?? 'list';
   late String? _category = _old == null ? widget.categoryId : _old.categoryId;
-  late String? _child = _old == null ? widget.childId : _old.childId;
+  late String? _person = _old == null ? widget.personId : _old.personId;
   late bool _offers = _old?.offers ?? false;
   late Audience _audience = _old?.audience ?? Audience.family;
   String? _error;
@@ -81,7 +81,7 @@ class _ListEditorState extends State<ListEditor> {
       name: name,
       icon: _icon,
       categoryId: _category,
-      childId: _child,
+      personId: _person,
       offers: _offers,
     );
     late String id;
@@ -123,6 +123,7 @@ class _ListEditorState extends State<ListEditor> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
+    final people = data.people;
     final audiences = [
       for (final a in Audience.values)
         if (state.canUse(a) || a == _old?.audience) a,
@@ -188,13 +189,13 @@ class _ListEditorState extends State<ListEditor> {
             ),
           ],
         ),
-        if (data.children.isNotEmpty) ...[
+        if (people.isNotEmpty) ...[
           const Text('Gehört zu'),
           PeoplePicker(
-            children: data.children,
+            people: people,
             single: true,
-            selected: {?data.child(_child)?.id},
-            onChanged: (v) => setState(() => _child = v.firstOrNull),
+            selected: {?data.person(_person)?.id},
+            onChanged: (v) => setState(() => _person = v.firstOrNull),
           ),
         ],
         SwitchListTile(

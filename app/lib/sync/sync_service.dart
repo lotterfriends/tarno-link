@@ -269,8 +269,8 @@ class SyncService extends ChangeNotifier {
   static String tooLargeNotice(List<String> names) {
     final what = names.any((n) => n.startsWith('n:'))
         ? 'eine Notiz'
-        : names.any((n) => n.startsWith('k:'))
-            ? 'ein Kind (Bild)'
+        : names.any((n) => n.startsWith('k:') || n.startsWith('m:'))
+            ? 'ein Bild einer Person'
             : names.any((n) => n.startsWith('r:'))
                 ? 'ein Rezept'
                 : 'ein Eintrag';
