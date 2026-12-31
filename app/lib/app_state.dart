@@ -46,6 +46,7 @@ class AppState extends ChangeNotifier {
     this.notify = false,
     this.notifyEvents = false,
     this.collapsed = const {},
+    this.listCards = false,
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
@@ -99,6 +100,9 @@ class AppState extends ChangeNotifier {
   /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät): IDs von
   /// Kategorien und Personen.
   Set<String> collapsed;
+
+  /// Listenübersicht mit Karten statt schmaler Zeilen (nur dieses Gerät).
+  bool listCards;
 
   SyncAccount? _account;
   bool? _signedIn;
@@ -606,6 +610,12 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await _repo.saveThemeMode(mode);
+  }
+
+  Future<void> setListCards(bool on) async {
+    listCards = on;
+    notifyListeners();
+    await _repo.saveFlag(Repository.kListCards, on);
   }
 
   Future<void> setCollapsed(String id, bool on) async {

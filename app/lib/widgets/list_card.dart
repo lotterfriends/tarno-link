@@ -10,7 +10,10 @@ import '../screens/list_screen.dart';
 import '../theme.dart';
 import 'common.dart';
 
-/// Gruppe der Listenübersicht; Antippen der Überschrift klappt sie auf und zu.
+typedef GroupAction = ({IconData icon, String label, VoidCallback onTap});
+
+/// Gruppe der Listenübersicht zum Auf- und Zuklappen, mit schmalen Zeilen oder
+/// Karten, siehe [AppState.listCards].
 class ListGroup extends StatelessWidget {
   const ListGroup(
       {super.key,
@@ -19,7 +22,7 @@ class ListGroup extends StatelessWidget {
       required this.leading,
       required this.lists,
       this.emptyText,
-      this.menu});
+      this.actions = const []});
 
   /// ID der Kategorie oder Person, siehe [AppState.collapsed].
   final String id;
@@ -27,7 +30,7 @@ class ListGroup extends StatelessWidget {
   final Widget leading;
   final List<PlannerList> lists;
   final String? emptyText;
-  final Widget? menu;
+  final List<GroupAction> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +39,30 @@ class ListGroup extends StatelessWidget {
     final scheme = theme.colorScheme;
     final expanded = !state.collapsed.contains(id);
     void toggle() => state.setCollapsed(id, expanded);
+    final arrow =
+        Icon(expanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right);
+    if (state.listCards) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionTitle(
+            name,
+            leading: leading,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              for (final a in actions)
+                IconButton(
+                    tooltip: a.label, icon: Icon(a.icon), onPressed: a.onTap),
+              IconButton(
+                tooltip: '$name ${expanded ? 'zuklappen' : 'aufklappen'}',
+                icon: arrow,
+                onPressed: toggle,
+              ),
+            ]),
+          ),
+          if (expanded) ListGrid(lists, emptyText: emptyText),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -76,12 +103,18 @@ class ListGroup extends StatelessWidget {
                 ),
               ),
             ),
-            ?menu,
+            if (actions.isNotEmpty)
+              PopupMenuButton<void>(
+                tooltip: 'Mehr zu $name',
+                iconColor: scheme.onSurfaceVariant,
+                itemBuilder: (_) => [
+                  for (final a in actions)
+                    PopupMenuItem(onTap: a.onTap, child: Text(a.label)),
+                ],
+              ),
             ExcludeSemantics(
               child: IconButton(
-                icon: Icon(expanded
-                    ? Icons.keyboard_arrow_down
-                    : Icons.keyboard_arrow_right),
+                icon: arrow,
                 color: scheme.onSurfaceVariant,
                 onPressed: toggle,
               ),

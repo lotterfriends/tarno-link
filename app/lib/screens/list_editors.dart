@@ -377,8 +377,8 @@ class _CategoryEditorState extends State<CategoryEditor> {
     final state = context.read<AppState>();
     if (!await confirmDelete(context,
         title: 'Kategorie löschen?',
-        text: 'Die Listen darin bleiben erhalten und stehen dann oben '
-            'in der Übersicht.')) {
+        text: 'Die Listen darin bleiben erhalten, nur ohne '
+            'Kategorie.')) {
       return false;
     }
     await state.delete(_old!);

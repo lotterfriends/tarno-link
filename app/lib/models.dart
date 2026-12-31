@@ -236,7 +236,7 @@ class PlannerList extends Entity {
   final String icon;
 
   /// Kategorie, z. B. „Einkaufen“. Gibt es sie nicht (mehr), steht die Liste
-  /// oben ohne Überschrift.
+  /// bei denen ohne Kategorie.
   final String? categoryId;
 
   /// [Person], zu der die Liste gehört; `null` = Familie. Heißt in den Daten

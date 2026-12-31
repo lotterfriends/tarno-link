@@ -112,6 +112,34 @@ void main() {
     expect(state.collapsed, {'einkaufen'});
   });
 
+  testWidgets('Listenübersicht wieder mit Karten', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d.put(const PlannerList(id: 'o', sort: 9, name: 'Ohne Gruppe'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Einstellungen').last);
+    await tester.scrollUntilVisible(find.text('Kompakte Listenübersicht'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tap(find.text('Kompakte Listenübersicht'));
+    expect(await Repository().loadFlag(Repository.kListCards), isTrue);
+
+    await tap(find.text('Listen').last);
+    expect(find.text('Nichts offen'), findsNWidgets(4));
+    expect(find.text('Ohne Kategorie'), findsOneWidget);
+    await tap(find.byTooltip('Einkaufen zuklappen'));
+    expect(find.text('Supermarkt'), findsNothing);
+    await tap(find.byTooltip('Einkaufen aufklappen'));
+    expect(find.text('Supermarkt'), findsOneWidget);
+  });
+
   testWidgets('Einkaufslisten anlegen, Eintrag hinzufügen, abhaken, löschen',
       (tester) async {
     init();

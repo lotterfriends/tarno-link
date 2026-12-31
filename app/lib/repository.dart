@@ -42,6 +42,7 @@ class Repository {
   static const kLocalOnly = 'localOnly';
   static const kNotify = 'notify';
   static const kNotifyEvents = 'notify.events';
+  static const kListCards = 'lists.cards';
 
   /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät).
   static const _kCollapsed = 'lists.collapsed';
