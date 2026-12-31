@@ -7,6 +7,77 @@ import '../models.dart';
 import '../screens/list_editors.dart';
 import 'common.dart';
 
+/// Wo [l] in der Übersicht steht: Kategorie und Person; leer = nirgends.
+String placeOf(AppData data, PlannerList l) => [
+      ?data.category(l.categoryId)?.name,
+      ?data.person(l.personId)?.name,
+    ].join(' · ');
+
+/// Die Listen zur Auswahl, unter ihren Kategorien und Personen wie in der
+/// Übersicht. Die Liste [from] fehlt, [selected] ist markiert.
+List<Widget> targetLists(AppData data,
+    {String? from,
+    String? selected,
+    required ValueChanged<PlannerList> onTap}) {
+  const padding = EdgeInsets.symmetric(horizontal: 24);
+  final family = data.listsOf(null);
+  final groups = [
+    (
+      name: 'Ohne Kategorie',
+      leading: null,
+      lists: family.where((l) => data.category(l.categoryId) == null)
+    ),
+    for (final c in data.categories)
+      (
+        name: c.name,
+        leading: ListIcon(c.icon),
+        lists: family.where((l) => l.categoryId == c.id)
+      ),
+    for (final p in data.people)
+      (
+        name: p.name,
+        leading: PersonAvatar(p, radius: 12),
+        lists: data.listsOf(p.id)
+      ),
+  ];
+  // Ohne Gruppen braucht es auch keine Überschrift.
+  final titled = groups.skip(1).any((g) => g.lists.any((l) => l.id != from));
+  return [
+    for (final g in groups)
+      if (g.lists.where((l) => l.id != from).toList() case final lists
+          when lists.isNotEmpty) ...[
+        if (titled)
+          Padding(
+            padding: padding,
+            child: SectionTitle(g.name, leading: g.leading),
+          ),
+        for (final l in lists)
+          ListTile(
+            // Eingerückt unter der Überschrift.
+            contentPadding:
+                titled ? const EdgeInsets.only(left: 48, right: 24) : padding,
+            leading: ListIcon(l.icon),
+            title: Text(l.name),
+            subtitle: switch ([
+              // Bei Personen steht die Kategorie nicht in der Überschrift.
+              if (data.person(l.personId) != null)
+                ?data.category(l.categoryId)?.name,
+              if (l.memo) 'Merkliste',
+              if (data.share(l.id) != null) 'Per Link freigegeben',
+            ].join(' · ')) {
+              '' => null,
+              final text => Text(text),
+            },
+            trailing: l.audience == Audience.family
+                ? null
+                : AudienceIcon(l.audience),
+            selected: l.id == selected,
+            onTap: () => onTap(l),
+          ),
+      ],
+  ];
+}
+
 /// Auswahl einer Liste, auch einer neuen, in die [what] ziehen soll. Liefert
 /// ihre ID. Die Liste [from] steht nicht zur Wahl, [selected] ist markiert.
 Future<String?> pickTargetList(BuildContext context,
@@ -18,27 +89,10 @@ Future<String?> pickTargetList(BuildContext context,
         return SimpleDialog(
           title: Text('$what verschieben nach'),
           children: [
-            for (final l in data.lists)
-              if (l.id != from)
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                  leading: ListIcon(l.icon),
-                  title: Text(l.name),
-                  subtitle: switch ([
-                    ?data.category(l.categoryId)?.name,
-                    ?data.person(l.personId)?.name,
-                    if (l.memo) 'Merkliste',
-                    if (data.share(l.id) != null) 'Per Link freigegeben',
-                  ].join(' · ')) {
-                    '' => null,
-                    final text => Text(text),
-                  },
-                  trailing: l.audience == Audience.family
-                      ? null
-                      : AudienceIcon(l.audience),
-                  selected: l.id == selected,
-                  onTap: () => Navigator.pop(dialog, l.id),
-                ),
+            ...targetLists(data,
+                from: from,
+                selected: selected,
+                onTap: (l) => Navigator.pop(dialog, l.id)),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 24),
               leading: const Icon(Icons.add),
