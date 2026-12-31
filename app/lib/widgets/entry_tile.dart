@@ -56,7 +56,7 @@ class EntryTile extends StatelessWidget {
       if (!overdue && (e.item == null || !e.allDay)) formatEntryTime(e, day),
       if (e.list != null) e.list!.name,
       if (event != null && event.location.isNotEmpty) event.location,
-      if (event != null && event.repeat != Repeat.none) event.repeat.label,
+      ?event?.repeat?.label,
       ?e.item?.repeat?.label,
       if (e.item case final i? when i.pausedOn(today())) formatPause(i.pause!),
     ].join(' · ');

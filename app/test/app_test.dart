@@ -1253,6 +1253,49 @@ void main() {
     expect(find.text('Alt 2'), findsOneWidget);
   });
 
+  testWidgets('Termin in eigenem Abstand wiederholen', (tester) async {
+    init();
+    final day = today();
+    await start(tester);
+    showEditor(tester.element(find.byType(NavigationBar)), EventEditor(day: day));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Titel'), 'Putzhilfe');
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Einmalig'));
+    await tap(find.text('Benutzerdefiniert'));
+    await tester.enterText(find.widgetWithText(TextField, 'Anzahl'), '5');
+    await tester.pumpAndSettle();
+    await tap(find.text('Fertig'));
+    expect(find.text('Alle 5 Wochen'), findsOneWidget);
+    await tap(find.text('Speichern'));
+    final event = state.data.events.single;
+    expect([
+      for (final o in occurrences(event, day, addDays(day, 70))) o.firstDay,
+    ], [day, addDays(day, 35), addDays(day, 70)]);
+
+    // Ein anderer Wochentag verschiebt den Beginn.
+    showEditor(
+        tester.element(find.byType(NavigationBar)), EventEditor(event: event));
+    await tester.pumpAndSettle();
+    await tap(find.text('Alle 5 Wochen').last);
+    await tap(find.text('Benutzerdefiniert'));
+    final next = addDays(day, 1);
+    Finder weekday(DateTime d) => find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text(ItemRepeat.dayNames[d.weekday - 1]));
+    await tap(weekday(day));
+    await tap(weekday(next));
+    await tap(find.text('Fertig'));
+    await tap(find.text('Speichern'));
+    expect(dayOf(state.data.events.single.start), next);
+    expect(state.data.events.single.repeat!.label, 'Alle 5 Wochen');
+  });
+
   testWidgets('Einzelne Wiederholung löschen lässt die anderen stehen',
       (tester) async {
     init();
@@ -1264,7 +1307,7 @@ void main() {
         start: day,
         end: day,
         allDay: true,
-        repeat: Repeat.daily);
+        repeat: ItemRepeat(RepeatUnit.day));
     await state.put(event);
     await start(tester);
     expect(find.text('Turnen'), findsOneWidget);

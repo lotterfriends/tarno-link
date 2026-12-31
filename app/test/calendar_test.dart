@@ -6,7 +6,7 @@ import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/month_grid.dart';
 
 CalendarEvent event(String start, String end,
-        {Repeat repeat = Repeat.none,
+        {ItemRepeat? repeat,
         String? until,
         List<String> skip = const [],
         List<String> children = const [],
@@ -33,18 +33,21 @@ List<String> days(CalendarEvent e, String from, String to) => [
 void main() {
   test('Wöchentlich bleibt über die Zeitumstellung bei der Uhrzeit', () {
     final e = event('2026-03-02T15:00', '2026-03-02T16:00',
-        repeat: Repeat.weekly);
+        repeat: ItemRepeat(RepeatUnit.week));
     expect(days(e, '2026-03-20', '2026-04-10'),
         ['2026-03-23T15:00', '2026-03-30T15:00', '2026-04-06T15:00']);
   });
 
   test('Lange zurückliegender Beginn liefert jede Wiederholung', () {
     for (final (repeat, count) in [
-      (Repeat.daily, 31),
-      (Repeat.weekly, 5),
-      (Repeat.biweekly, 2),
-      (Repeat.monthly, 1),
-      (Repeat.yearly, 1),
+      (ItemRepeat(RepeatUnit.day), 31),
+      (ItemRepeat(RepeatUnit.week), 5),
+      (ItemRepeat(RepeatUnit.week, every: 2), 2),
+      (ItemRepeat(RepeatUnit.month), 1),
+      (ItemRepeat(RepeatUnit.year), 1),
+      (ItemRepeat(RepeatUnit.day, every: 3), 10),
+      (ItemRepeat(RepeatUnit.week, every: 3, weekdays: [1, 7]), 3),
+      (ItemRepeat(RepeatUnit.month, every: 5), 1),
     ]) {
       final e =
           event('2001-01-02T08:00', '2001-01-02T09:00', repeat: repeat);
@@ -63,10 +66,10 @@ void main() {
       ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
       ..put(const PlannerList(id: 'l', sort: 1, name: 'Schule', personId: 'mia'))
       ..put(event('2020-01-06', '2020-01-06',
-          id: 'wöchentlich', repeat: Repeat.weekly, children: ['mia']))
+          id: 'wöchentlich', repeat: ItemRepeat(RepeatUnit.week), children: ['mia']))
       ..put(event('2020-01-06', '2020-01-06',
           id: 'beendet',
-          repeat: Repeat.weekly,
+          repeat: ItemRepeat(RepeatUnit.week),
           until: '2020-02-05',
           children: ['mia']))
       ..put(event('2027-01-10', '2027-01-20', id: 'läuft', children: ['mia']))
@@ -131,14 +134,76 @@ void main() {
   });
 
   test('Monatlich am 31. gilt in kurzen Monaten der letzte Tag', () {
-    final e = event('2027-01-31', '2027-01-31', repeat: Repeat.monthly);
+    final e = event('2027-01-31', '2027-01-31', repeat: ItemRepeat(RepeatUnit.month));
     expect(days(e, '2027-02-01', '2027-04-30'),
         ['2027-02-28T00:00', '2027-03-31T00:00', '2027-04-30T00:00']);
   });
 
+  test('Eigene Abstände zählen ab dem Beginn', () {
+    List<String> all(ItemRepeat repeat, String start, String to) => [
+          for (final d in days(event(start, start, repeat: repeat), start, to))
+            d.substring(0, 10),
+        ];
+    expect(all(ItemRepeat(RepeatUnit.day, every: 2), '2027-01-01', '2027-01-06'),
+        ['2027-01-01', '2027-01-03', '2027-01-05']);
+    expect(
+        all(ItemRepeat(RepeatUnit.week, every: 5), '2027-01-04', '2027-03-20'),
+        ['2027-01-04', '2027-02-08', '2027-03-15']);
+    expect(
+        all(ItemRepeat(RepeatUnit.month, every: 3), '2026-11-30', '2027-06-01'),
+        ['2026-11-30', '2027-02-28', '2027-05-30']);
+    expect(all(ItemRepeat(RepeatUnit.year, every: 4), '2024-02-29', '2028-12-31'),
+        ['2024-02-29', '2028-02-29']);
+    // Beginn am Mittwoch: Der Montag derselben Woche liegt davor.
+    expect(
+        all(ItemRepeat(RepeatUnit.week, every: 2, weekdays: [1, 3]),
+            '2027-01-06', '2027-02-01'),
+        ['2027-01-06', '2027-01-18', '2027-01-20', '2027-02-01']);
+    // Der gewählte Beginn gilt auch an einem anderen Wochentag.
+    expect(
+        all(ItemRepeat(RepeatUnit.week, weekdays: [1, 3]), '2027-01-05',
+            '2027-01-11'),
+        ['2027-01-05', '2027-01-06', '2027-01-11']);
+  });
+
+  test('Lange Abstände: nächstes und letztes Vorkommen', () {
+    final e = event('2020-01-01', '2020-01-01',
+        repeat: ItemRepeat(RepeatUnit.year, every: 20));
+    expect(formatDay(nearestOccurrence(e, parseWall('2027-01-01')).start),
+        '2040-01-01');
+    final ended = event('2020-01-01', '2020-01-01',
+        repeat: ItemRepeat(RepeatUnit.year, every: 3), until: '2025-12-31');
+    expect(formatDay(nearestOccurrence(ended, parseWall('2027-01-01')).start),
+        '2023-01-01');
+  });
+
+  test('In den Daten: üblicher Name, sonst der Abstand', () {
+    Map<String, dynamic> json(ItemRepeat r) {
+      final e = event('2027-01-04', '2027-01-04', repeat: r.forEvent).toJson();
+      expect(CalendarEvent.fromJson(e).toJson(), e);
+      return {
+        for (final k in ['repeat', 'interval'])
+          if (e[k] != null) k: e[k],
+      };
+    }
+
+    expect(json(ItemRepeat(RepeatUnit.week, every: 2, weekdays: [1])),
+        {'repeat': 'biweekly'});
+    expect(json(ItemRepeat(RepeatUnit.month, every: 3, monthDay: 4)), {
+      'interval': {'unit': 'month', 'every': 3},
+    });
+    expect(json(ItemRepeat(RepeatUnit.week, weekdays: [1, 3])), {
+      'interval': {
+        'unit': 'week',
+        'every': 1,
+        'days': [1, 3],
+      },
+    });
+  });
+
   test('Ende der Wiederholung und einzeln gelöschte Tage', () {
     final e = event('2027-01-04T10:00', '2027-01-04T11:00',
-        repeat: Repeat.daily, until: '2027-01-07', skip: ['2027-01-05']);
+        repeat: ItemRepeat(RepeatUnit.day), until: '2027-01-07', skip: ['2027-01-05']);
     expect(days(e, '2027-01-01', '2027-01-31'),
         ['2027-01-04T10:00', '2027-01-06T10:00', '2027-01-07T10:00']);
   });
