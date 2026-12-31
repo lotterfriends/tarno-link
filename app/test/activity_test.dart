@@ -3,6 +3,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:tarno_link/accounts.dart';
 import 'package:tarno_link/activity.dart';
 import 'package:tarno_link/format.dart';
+import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/screens/security_screen.dart';
 import 'package:tarno_link/wall_time.dart';
@@ -83,7 +84,7 @@ void main() {
     CalendarEvent event(String id, String? by, int sort,
             {String start = '2031-01-07T15:00',
             String end = '2031-01-07T16:00',
-            Repeat repeat = Repeat.none,
+            ItemRepeat? repeat,
             List<String> people = const []}) =>
         CalendarEvent(
             id: id,
@@ -99,7 +100,7 @@ void main() {
     final after = withItems([])
       ..put(event('Bekannt', 'anna', 1000).copyWith(skip: ['2031-01-07']))
       ..put(event('Turnen', 'anna', 1000,
-          repeat: Repeat.weekly, people: ['anna', 'ben']))
+          repeat: ItemRepeat(RepeatUnit.week), people: ['anna', 'ben']))
       ..put(event('Urlaub', 'anna', 1001,
           start: '2031-07-01', end: '2031-07-14'))
       ..put(event('Müll', homeAssistantId, 1002,
@@ -114,6 +115,24 @@ void main() {
           'Urlaub: Di. 1. Juli 2031 – Mo. 14. Juli 2031',
       'Home Assistant hat einen Termin eingetragen / Müll: Mi. 8. Jan. 2031',
     ]);
+  });
+
+  test('Eigene Abstände in der Benachrichtigung', () {
+    final day = parseWall('2031-01-07');
+    String text(ItemRepeat repeat) => formatEvent(
+        CalendarEvent(
+            id: 'e',
+            sort: 1,
+            title: 'Müll',
+            start: day,
+            end: day,
+            allDay: true,
+            repeat: repeat),
+        AppData());
+    expect(text(ItemRepeat(RepeatUnit.week, every: 5)),
+        'Müll: Di. 7. Jan. 2031, alle 5 Wochen');
+    expect(text(ItemRepeat(RepeatUnit.week, weekdays: ItemRepeat.workdays)),
+        'Müll: Di. 7. Jan. 2031, an Wochentagen');
   });
 
   test('Termin von morgen steht mit Datum in der Benachrichtigung', () {

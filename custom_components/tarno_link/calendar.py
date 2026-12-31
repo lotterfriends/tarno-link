@@ -24,12 +24,24 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .hub import Hub, TarnoLinkConfigEntry, TarnoLinkEntity, follow_entities
-from .planner import Planner, UnsupportedRule, Value, day_of, format_wall, from_rule, occurrences, span, to_rule
+from .planner import (
+    REPEAT_FIELDS,
+    Planner,
+    UnsupportedRule,
+    Value,
+    day_of,
+    event_repeat,
+    format_wall,
+    from_rule,
+    occurrences,
+    span,
+    to_rule,
+)
 from .wall_time import to_aware, to_wall
 
 THIS_AND_FUTURE = "THISANDFUTURE"
 # So weit voraus sucht der Zustand der Entität, das Nahe zuerst: Alle Wiederholungen eines Jahres zu berechnen dauert
-# zu lange. Jährliche Termine sind so immer dabei.
+# zu lange. Jährliche Termine sind so immer dabei, seltenere erst im Jahr davor.
 LOOKAHEAD = (timedelta(days=1), timedelta(days=31), timedelta(days=366))
 
 
@@ -168,9 +180,9 @@ class TarnoLinkCalendar(TarnoLinkEntity, CalendarEntity):
             planner.edit_event(old, content)
         else:
             if recurrence_range != THIS_AND_FUTURE:
-                content = {field: value for field, value in content.items() if field not in ("repeat", "until")}
+                content = {field: value for field, value in content.items() if field not in REPEAT_FIELDS}
             self._delete(planner, old, recurrence_id, recurrence_range)
-            if "repeat" in content and (skip := [day for day in old.get("skip", ()) if day >= content["start"][:10]]):
+            if event_repeat(content) and (skip := [day for day in old.get("skip", ()) if day >= content["start"][:10]]):
                 content["skip"] = skip
             planner.add_event(content, like=old)
         self._hub.apply(planner)

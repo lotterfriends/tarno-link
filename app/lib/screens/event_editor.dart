@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
+import '../item_repeat.dart';
 import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/repeat_picker.dart';
 
 /// Schnellauswahl für die Dauer eines Termins, in Minuten.
 const _durations = [15, 20, 30, 60];
@@ -40,7 +42,7 @@ class _EventEditorState extends State<EventEditor> {
   late bool _allDay = _old?.allDay ?? false;
   late DateTime _start = _old?.start ?? _defaultStart();
   late DateTime _end = _old?.end ?? _start.add(const Duration(hours: 1));
-  late Repeat _repeat = _old?.repeat ?? Repeat.none;
+  late ItemRepeat? _repeat = _old?.repeat;
   late DateTime? _until = _old?.repeatUntil;
   late Set<String> _people = _old == null
       ? {?widget.personId}
@@ -98,6 +100,14 @@ class _EventEditorState extends State<EventEditor> {
     start ? _setStart(next) : _setEnd(next);
   }
 
+  Future<void> _pickRepeat(BuildContext field) async {
+    final r = await pickRepeat(field, current: _repeat, start: _start);
+    if (r == null) return;
+    _repeat = r.forEvent;
+    // Der Termin beginnt am ersten gewählten Wochentag.
+    _setStart(r.firstFrom(_start));
+  }
+
   Future<bool> _save() async {
     final title = _title.text.trim();
     if (title.isEmpty) {
@@ -107,7 +117,7 @@ class _EventEditorState extends State<EventEditor> {
     final state = context.read<AppState>();
     final start = _allDay ? dayOf(_start) : _start;
     final sameSeries = _old != null &&
-        _old.repeat == _repeat &&
+        _old.repeat?.label == _repeat?.label &&
         dayOf(_old.start) == dayOf(start);
     await state.put(CalendarEvent(
       id: _old?.id ?? newId(),
@@ -127,7 +137,7 @@ class _EventEditorState extends State<EventEditor> {
       location: _location.text.trim(),
       note: _note.text.trim(),
       repeat: _repeat,
-      repeatUntil: _repeat == Repeat.none ? null : _until,
+      repeatUntil: _repeat == null ? null : _until,
       skip: sameSeries ? _old.skip : const [],
       by: _old == null ? state.sync.account?.id : _old.by,
     ));
@@ -138,7 +148,7 @@ class _EventEditorState extends State<EventEditor> {
     final state = context.read<AppState>();
     final old = _old!;
     final day = widget.occurrence?.firstDay;
-    if (old.repeat == Repeat.none || day == null) {
+    if (old.repeat == null || day == null) {
       if (!await confirmDelete(context, title: 'Termin löschen?',
           text: '„${old.title}“ wird bei allen gelöscht.')) {
         return false;
@@ -260,17 +270,17 @@ class _EventEditorState extends State<EventEditor> {
           ),
         ],
         _when(start: false),
-        DropdownButtonFormField<Repeat>(
-          initialValue: _repeat,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Wiederholung'),
-          items: [
-            for (final r in Repeat.values)
-              DropdownMenuItem(value: r, child: Text(r.label)),
-          ],
-          onChanged: (r) => setState(() => _repeat = r!),
+        Builder(
+          builder: (field) => PickerField(
+            label: 'Wiederholen',
+            icon: Icons.repeat,
+            value: _repeat?.label ?? 'Einmalig',
+            onTap: () => _pickRepeat(field),
+            onClear:
+                _repeat == null ? null : () => setState(() => _repeat = null),
+          ),
         ),
-        if (_repeat != Repeat.none)
+        if (_repeat != null)
           PickerField(
             label: 'Wiederholen bis',
             value: _until == null ? null : formatDateShort(_until!),

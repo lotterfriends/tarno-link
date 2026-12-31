@@ -150,7 +150,7 @@ String formatEvent(CalendarEvent e, AppData data) {
     for (final id in [...e.parentIds, ...e.childIds]) ?data.person(id)?.name,
   };
   return '${e.title}: $when'
-      '${e.repeat == Repeat.none ? '' : ', ${e.repeat.label.toLowerCase()}'}'
+      '${e.repeat == null ? '' : ', ${e.repeat!.inlineLabel}'}'
       '${people.isEmpty ? '' : ' (${people.join(', ')})'}';
 }
 
