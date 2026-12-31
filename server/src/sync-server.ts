@@ -27,6 +27,7 @@ import {
   encodeChallenge,
   encodeChanges,
   encodeError,
+  encodePresent,
   encodeSynced,
 } from './protocol.ts';
 import type { ClientMessage, StoredRecord } from './protocol.ts';
@@ -117,6 +118,8 @@ class Room {
   readonly conns = new Set<Connection>();
   /** Bereich eines Kontos oder der Eltern (siehe accounts.ts), kein Vault einer Familie. */
   area = false;
+  /** Konten, die die App offen haben, wie zuletzt gemeldet. */
+  present = '';
   private queue: Promise<void> = Promise.resolve();
   pending = 0;
 
@@ -138,6 +141,8 @@ interface Connection {
   room: Room | null;
   /** Nachholen abgeschlossen → erhält Änderungen anderer Geräte live. */
   live: boolean;
+  /** Jemand hat die App hier gerade vor sich. */
+  open: boolean;
   alive: boolean;
   tokens: number;
   refilledAt: number;
@@ -464,6 +469,7 @@ export class SyncServer {
       rp,
       room: null,
       live: false,
+      open: false,
       alive: true,
       tokens: this.config.messagesPerSecond * 10,
       refilledAt: Date.now(),
@@ -505,7 +511,22 @@ export class SyncServer {
     if (!room) return;
     room.conns.delete(conn);
     conn.room = null;
+    if (conn.open) this.announcePresent(room);
     this.dropRoomIfIdle(room);
+  }
+
+  /**
+   * Meldet allen, die die App offen haben, wer das sonst noch hat. Hat sich
+   * nichts geändert, erfährt es nur [newcomer].
+   */
+  private announcePresent(room: Room, newcomer?: Connection): void {
+    const open = [...room.conns].filter((c) => c.live && c.open);
+    const accounts = [...new Set(open.flatMap((c) => c.account?.id ?? []))].sort();
+    const frame = encodePresent(accounts);
+    const present = accounts.join();
+    const changed = present !== room.present;
+    room.present = present;
+    for (const c of open) if (changed || c === newcomer) this.sendWs(c.ws, frame);
   }
 
   private dropRoomIfIdle(room: Room): void {
@@ -560,6 +581,14 @@ export class SyncServer {
       case Op.ping:
         this.sendWs(conn.ws, PONG);
         return;
+      case Op.presence: {
+        const room = this.requireRoom(conn);
+        if (conn.open === msg.open) return;
+        conn.open = msg.open;
+        // Vor dem Ende des Nachholens ist noch nicht geprüft, ob das Konto hierher gehört.
+        if (conn.live) this.announcePresent(room, conn);
+        return;
+      }
       case Op.auth: {
         const nonce = conn.challenge;
         if (!this.auth || !nonce) throw new ProtocolError(ErrorCode.badRequest, 'Keine Anmeldung offen');
@@ -788,6 +817,7 @@ export class SyncServer {
         if ((await this.sendChanges(conn, room, after, head.seq)) === null) return;
         this.sendWs(conn.ws, encodeSynced(head.seq, head.epoch));
         conn.live = true;
+        if (conn.open && conn.room === room) this.announcePresent(room, conn);
       });
     } catch (e) {
       this.fail(conn, e);

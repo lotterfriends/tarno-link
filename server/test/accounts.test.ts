@@ -7,7 +7,7 @@ import WebSocket from 'ws';
 import { FETCHES } from '../src/accounts.ts';
 import { loadConfig } from '../src/config.ts';
 import { databases } from './databases.ts';
-import { ErrorCode, Op, encodeAccount, encodeHello, encodePush } from '../src/protocol.ts';
+import { ErrorCode, Op, encodeAccount, encodeHello, encodePresence, encodePush } from '../src/protocol.ts';
 import { MemoryStore } from '../src/store.ts';
 import type { Store } from '../src/store.ts';
 import { SyncServer, vaultHash } from '../src/sync-server.ts';
@@ -230,6 +230,58 @@ function suite(name: string, makeStore: () => Promise<Store>) {
       await call({ op: 'logout', token: login['token'] });
       assert.equal((await sync(a.vault, login['token'])).reply['error'], ErrorCode.sessionInvalid);
       assert.equal((await sync(a.vault, a.token)).reply['frame'], Op.synced);
+    });
+
+    test('Wer die App offen hat, erfahren alle, die sie auch offen haben', async () => {
+      const a = await family();
+      const b = await join(a, 'child');
+      const other = await family();
+      const present = async (c: Conn) => {
+        const f = await c.next();
+        assert.equal(f[0], Op.present);
+        return JSON.parse(f.subarray(1).toString());
+      };
+      assert.equal((await call({ op: 'session', token: a.token }))['presence'], true);
+
+      const { conn: phone } = await sync(a.vault, a.token);
+      phone.ws.send(encodePresence(true));
+      assert.deepEqual(await present(phone), [a.id]);
+      const { conn: kid } = await sync(a.vault, b.token);
+      const { conn: stranger } = await sync(other.vault, other.token);
+      stranger.ws.send(encodePresence(true));
+      assert.deepEqual(await present(stranger), [other.id]);
+      kid.ws.send(encodePresence(true));
+      const both = [a.id, b.id].sort();
+      assert.deepEqual(await present(kid), both);
+      assert.deepEqual(await present(phone), both);
+
+      // Ein zweites Gerät desselben Kontos ändert für die anderen nichts.
+      const { conn: tablet } = await sync(a.vault, a.token);
+      tablet.ws.send(encodePresence(true));
+      assert.deepEqual(await present(tablet), both);
+      phone.ws.send(encodePresence(false));
+      tablet.ws.close();
+      assert.deepEqual(await present(kid), [b.id]);
+      // Im Hintergrund erfährt ein Gerät nichts mehr.
+      kid.ws.send(encodePresence(false));
+      assert.deepEqual(await phone.account({ op: 'session', token: a.token }), {
+        id: a.id,
+        role: 'parent',
+        presence: true,
+      });
+      assert.equal(stranger.frames.length, 0);
+
+      // Schon vor dem Ende des Nachholens gemeldet, aber ein fremdes Konto: niemand erfährt davon.
+      phone.ws.send(encodePresence(true));
+      assert.deepEqual(await present(phone), [a.id]);
+      const intruder = await Conn.open(port);
+      intruder.ws.send(encodeAccount({ op: 'session', token: other.token }));
+      intruder.ws.send(encodeHello(Buffer.from(a.vault, 'base64'), 0));
+      intruder.ws.send(encodePresence(true));
+      assert.equal(parse(await intruder.next())['id'], other.id);
+      assert.equal(parse(await intruder.next())['error'], ErrorCode.sessionInvalid);
+      assert.equal(phone.frames.length, 0);
+      for (const c of [phone, kid, stranger]) c.ws.close();
     });
 
     test('NEW_FAMILIES=off: keine neuen Familien, bestehende gehen weiter', async () => {

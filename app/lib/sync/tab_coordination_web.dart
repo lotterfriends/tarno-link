@@ -4,6 +4,8 @@ import 'dart:js_interop_unsafe';
 
 import 'package:web/web.dart' as web;
 
+import 'tab_channel.dart';
+
 /// Nur ein Tab pro Browser hält die Verbindung zum Server: Jeder weitere Tab
 /// würde sonst eine eigene Verbindung öffnen, dieselben Änderungen erneut
 /// senden und gegen die Verbindungs-Limits pro Adresse zählen.
@@ -41,5 +43,25 @@ FutureOr<void Function()> acquireSyncLeadership(String name) {
 /// Ein anderer Tab hat gespeichert (`localStorage`).
 Stream<void> otherTabChanges() =>
     web.EventStreamProviders.storageEvent.forTarget(web.window).map((_) {});
+
+/// Verbindet diesen Tab mit den anderen derselben Web-App.
+TabChannel? openTabChannel(String name) => _BroadcastTabs(name);
+
+class _BroadcastTabs implements TabChannel {
+  _BroadcastTabs(String name) : _channel = web.BroadcastChannel(name);
+
+  final web.BroadcastChannel _channel;
+
+  @override
+  late final Stream<String> messages = web.EventStreamProviders.messageEvent
+      .forTarget(_channel)
+      .map((e) => (e.data as JSString).toDart);
+
+  @override
+  void send(String message) => _channel.postMessage(message.toJS);
+
+  @override
+  void close() => _channel.close();
+}
 
 void _noop() {}

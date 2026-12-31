@@ -11,7 +11,7 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 | Befehl | Antwort |
 | --- | --- |
 | `{"op":"login","user","auth","code"?}` | `id`, `role`, `token`, `box`. Fehler 16: `code` (TOTP) fehlt |
-| `{"op":"session","token"}` | `id`, `role`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
+| `{"op":"session","token"}` | `id`, `role`, `presence`. Vor jedem `HELLO` auf derselben Verbindung senden, ohne die Antwort abzuwarten. Fehler 11: neu anmelden |
 | `{"op":"personal","vault","box"}` | `box`. Liefert den persönlichen Bereich des Kontos; gibt es noch keinen, wird er mit den mitgeschickten Werten angelegt |
 | `{"op":"parents","vault","box"}` | `box`. Ebenso für den Bereich der Eltern. Fehler 15: kein Elternteil |
 | `{"op":"shares","vault"}` | `shares`: Liste aus `id`, `rev`, `check` und `checks` (Vermerke von Besuchern mit `nr`, `box` und `at`), siehe [Freigaben per Link](#freigaben-per-link) |
@@ -23,6 +23,10 @@ Befehle sind JSON in einer `ACCOUNT`-Nachricht (`0x06`), die Antwort kommt als `
 `auth` und der Schlüssel für `box` entstehen aus dem Passwort: Argon2id (19456 KiB, 2 Durchläufe, Parallelität 1, 32 Byte) mit dem Salt `tarno-link-account-v1:<Benutzername>`, daraus HKDF-SHA256 mit dem Salt `tarno-link-account-v1` und den Infos `auth` und `box`, je 32 Byte. `box` ist Nonce (12 Byte), Chiffretext und Tag (16 Byte) von AES-256-GCM ohne AAD und enthält den Sync-Code.
 
 Zum Prüfen: Benutzer `anna`, Passwort `geheimes Passwort` ergibt als `auth` (hex) `3d0d8a07d2f73379883e263518088bfb23b3a7a0086bf1fdab0a139c7bdba536`.
+
+## Wer die App offen hat
+
+Steht in der Antwort auf `session` `"presence": true`, kann der Client nach `SYNCED` mit `PRESENCE` (`0x07`, ein Byte: 1 oder 0) melden, ob gerade jemand die App vor sich hat. Mit 1 bekommt er sofort und bei jeder Änderung `PRESENT` (`0x8A`): eine JSON-Liste der IDs aller Konten der Familie, die sie offen haben, samt dem eigenen. Der Server merkt sich das nur, solange die Verbindung besteht. Antwortet ein Gerät nicht mehr, verschwindet es nach spätestens einer Minute. Ältere Server ohne `presence` trennen bei `PRESENCE` die Verbindung.
 
 ## Zugänge für Geräte
 

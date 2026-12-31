@@ -120,6 +120,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _updates.addListener(_announceUpdate);
     _awaitMidnight();
+    // Beim Abgleich im Hintergrund läuft die App auch, ohne dass sie jemand
+    // geöffnet hat.
+    if (WidgetsBinding.instance.lifecycleState
+        case AppLifecycleState.resumed || AppLifecycleState.inactive) {
+      context.read<AppState>().opened();
+    }
   }
 
   /// Um Mitternacht ändern sich „Heute“, Überfälliges und Pausen.
