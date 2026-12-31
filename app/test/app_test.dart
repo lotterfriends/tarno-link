@@ -215,7 +215,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(scroll.pixels, scroll.maxScrollExtent);
-    await g.moveTo(tester.getCenter(find.text('Liste 55')));
+    final row = tester.getRect(find.text('Liste 55')).center;
+    await g.moveTo(row);
+    await tester.pump();
+    // Rollt es unter dem ruhenden Finger weiter, gilt, was jetzt dort ist.
+    scroll.jumpTo(scroll.pixels - 48 * 5);
     await tester.pump();
     await g.up();
     await tester.pumpAndSettle();
@@ -224,7 +228,49 @@ void main() {
     expect(scroll.pixels, stopped);
     final ids = [for (final l in state.data.lists) l.id];
     expect(ids.first, '11');
-    expect(ids.indexOf('10'), closeTo(ids.indexOf('55'), 1));
+    expect(ids.indexOf('10'), closeTo(ids.indexOf('50'), 1));
+  });
+
+  testWidgets('Listen lange drücken: zweiter Finger, kleines Zittern',
+      (tester) async {
+    init();
+    await state.update(ListsScreen.addExamples);
+    await state.update(
+        (d) => d.put(const Child(id: 'k', sort: 1, name: 'Mia', color: 0)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    List<String> order() => [for (final l in state.data.lists) l.id];
+
+    // Ein zweiter Finger beendet das Ziehen nicht und hält es nicht fest.
+    final a = await tester.startGesture(tester.getCenter(find.text('Angebote')),
+        pointer: 71);
+    await tester.pump(const Duration(milliseconds: 200));
+    final b = await tester
+        .startGesture(tester.getCenter(find.text('Einkaufen')), pointer: 72);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Mia'), findsOneWidget);
+    await b.cancel();
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsNothing);
+    await a.moveTo(
+        tester.getCenter(find.text('Supermarkt')) - const Offset(0, 15));
+    await tester.pump();
+    await a.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Mia'), findsNothing);
+    expect(order(), ['angebote', 'supermarkt', 'drogeriemarkt']);
+
+    // Knapp auf die nächste Zeile gerutscht: nur die Auswahl, kein Verschieben.
+    final g = await tester.startGesture(
+        tester.getCenter(find.text('Angebote')) + const Offset(0, 19));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, 10));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(order(), ['angebote', 'supermarkt', 'drogeriemarkt']);
   });
 
   testWidgets('Listen ohne Ziehen verschieben', (tester) async {

@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -40,9 +41,21 @@ Future<bool> _moveList(AppState state, ScaffoldMessengerState messenger,
   }
 }
 
+/// Wo eine gezogene Liste landen würde: in [group] vor der Liste [before], ohne
+/// sie am Ende. [list] und [after] sagen, an welcher Zeile das zu sehen ist.
+typedef _Spot = ({
+  ListGroupKey group,
+  String? before,
+  String? list,
+  bool after,
+});
+
 /// Umgibt eine rollende Seite, auf der sich Listen lange gedrückt ziehen
 /// lassen: Am Rand rollt sie mit. Wer loslässt, ohne zu ziehen, bekommt die
 /// Auswahl von [showListMover].
+///
+/// Sucht das Ziel selbst statt mit [DragTarget]: Das merkt nicht, wenn die
+/// Seite unter dem ruhenden Finger weiterrollt.
 class ListDragArea extends StatefulWidget {
   const ListDragArea({super.key, required this.builder});
 
@@ -54,21 +67,25 @@ class ListDragArea extends StatefulWidget {
 }
 
 class _ListDragAreaState extends State<ListDragArea> {
+  final _spot = ValueNotifier<_Spot?>(null);
   String? _list;
   EdgeDraggingAutoScroller? _scroller;
   int? _pointer;
   Offset _start = Offset.zero;
   Offset _at = Offset.zero;
-
-  /// Gilt auch noch, wenn die Liste losgelassen ist.
   bool _moved = false;
 
-  void _begin(BuildContext tile, String id) => setState(() {
-        _list = id;
-        _moved = false;
-        _scroller = EdgeDraggingAutoScroller(Scrollable.of(tile),
-            velocityScalar: 20, onScrollViewScrolled: _scroll);
-      });
+  void _begin(BuildContext tile, String id, PointerDownEvent down) {
+    if (_list != null) return;
+    setState(() {
+      _list = id;
+      _pointer = down.pointer;
+      _start = _at = down.position;
+      _moved = false;
+      _scroller = EdgeDraggingAutoScroller(Scrollable.of(tile),
+          velocityScalar: 20, onScrollViewScrolled: _onScrolled);
+    });
+  }
 
   // Hier statt an der gezogenen Liste: Rollt sie aus dem Bild, gibt es ihr
   // Widget nicht mehr, und das Rollen hörte nie auf.
@@ -76,38 +93,85 @@ class _ListDragAreaState extends State<ListDragArea> {
     if (e.pointer != _pointer || _list == null) return;
     if ((e.position - _start).distance > kTouchSlop) _moved = true;
     _at = e.position;
-    if (_moved) _scroll();
+    if (!_moved) return;
+    _spot.value = _find();
+    _scroll();
   }
 
-  /// Auch nach jedem Stück Weg erneut, damit es weiterrollt, wenn der Finger
-  /// am Rand stillhält.
-  void _scroll() {
+  void _scroll() => _scroller!.startAutoScrollIfNecessary(
+      Rect.fromCenter(center: _at, width: 1, height: 96));
+
+  /// Nach jedem Stück Weg erneut, damit es weiterrollt, wenn der Finger am
+  /// Rand stillhält. Das Ziel darunter steht erst fest, wenn neu gezeichnet ist.
+  void _onScrolled() {
     if (_list == null) return;
-    _scroller!.startAutoScrollIfNecessary(
-        Rect.fromCenter(center: _at, width: 1, height: 96));
+    _scroll();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _list != null) _spot.value = _find();
+    });
+  }
+
+  _Spot? _find() {
+    final data = context.read<AppState>().data;
+    final dragged = data.list(_list);
+    if (dragged == null) return null;
+    final hits = HitTestResult();
+    WidgetsBinding.instance
+        .hitTestInView(hits, _at, View.of(context).viewId);
+    for (final hit in hits.path) {
+      if (hit.target case RenderMetaData(:final metaData, :final size)) {
+        if (metaData is DraggableList) {
+          final list = metaData.list;
+          if (list.id == dragged.id) return null;
+          final at = (hit as BoxHitTestEntry).localPosition;
+          final after = metaData.sideways
+              ? at.dx > size.width / 2
+              : at.dy > size.height / 2;
+          return (
+            group: data.groupOf(list),
+            before: after ? metaData.next : list.id,
+            list: list.id,
+            after: after,
+          );
+        }
+        if (metaData is ListGroupTarget) {
+          final group = metaData.group;
+          return data.groupOf(dragged) == group
+              ? null
+              : (group: group, before: null, list: null, after: true);
+        }
+      }
+    }
+    return null;
   }
 
   void _end(PointerEvent e) {
     final id = _list;
     if (e.pointer != _pointer || id == null) return;
     _scroller?.stopAutoScroll();
+    // Neu gesucht: Bis eben kann die Seite noch gerollt sein.
+    final spot = _moved && e is PointerUpEvent ? _find() : null;
+    _spot.value = null;
     setState(() => _list = null);
-    if (!_moved && e is PointerUpEvent) showListMover(context, id);
+    if (e is! PointerUpEvent) return;
+    if (!_moved) {
+      showListMover(context, id);
+    } else if (spot != null) {
+      _moveList(context.read<AppState>(), ScaffoldMessenger.of(context), id,
+          spot.group,
+          before: spot.before);
+    }
   }
 
   @override
   void dispose() {
     _scroller?.stopAutoScroll();
+    _spot.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Listener(
-        onPointerDown: (e) {
-          if (_list != null) return;
-          _pointer = e.pointer;
-          _start = e.position;
-        },
         onPointerMove: _onMove,
         onPointerUp: _end,
         onPointerCancel: _end,
@@ -139,61 +203,48 @@ class DraggableList extends StatefulWidget {
 }
 
 class _DraggableListState extends State<DraggableList> {
-  /// Wo eine Liste darüber landen würde.
-  bool? _after;
+  /// Finger auf dieser Liste. Der erste zieht.
+  final _down = <PointerDownEvent>[];
 
-  bool? _side(DragTargetDetails<String> d) {
-    if (d.data == widget.list.id) return null;
-    final box = context.findRenderObject()! as RenderBox;
-    final at = box.globalToLocal(d.offset);
-    return widget.sideways
-        ? at.dx > box.size.width / 2
-        : at.dy > box.size.height / 2;
-  }
-
-  void _show(bool? after) {
-    if (after != _after) setState(() => _after = after);
-  }
-
-  void _drop(DragTargetDetails<String> d) {
-    final after = _side(d);
-    _show(null);
-    if (after == null) return;
-    final state = context.read<AppState>();
-    // Steht die gezogene schon dahinter, bleibt sie dort.
-    _moveList(state, ScaffoldMessenger.of(context), d.data,
-        state.data.groupOf(widget.list),
-        before: after ? widget.next : widget.list.id);
-  }
+  void _up(PointerEvent e) => _down.removeWhere((d) => d.pointer == e.pointer);
 
   @override
   Widget build(BuildContext context) {
     final line = BorderSide(
         color: Theme.of(context).colorScheme.primary, width: 3);
-    final (start, end) = (
-      _after == false ? line : BorderSide.none,
-      _after == true ? line : BorderSide.none,
-    );
     final area = context.findAncestorStateOfType<_ListDragAreaState>()!;
-    return DragTarget<String>(
-      onMove: (d) => _show(_side(d)),
-      onLeave: (_) => _show(null),
-      onAcceptWithDetails: _drop,
-      builder: (_, _, _) => DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-            border: widget.sideways
-                ? Border(left: start, right: end)
-                : Border(top: start, bottom: end)),
-        child: LongPressDraggable<String>(
-          data: widget.list.id,
-          maxSimultaneousDrags: 1,
-          // So ist das Ziel, worauf der Finger zeigt.
-          dragAnchorStrategy: pointerDragAnchorStrategy,
-          onDragStarted: () => area._begin(context, widget.list.id),
-          feedback: _Dragged(widget.list),
-          childWhenDragging: Opacity(opacity: 0.4, child: widget.child),
-          child: widget.child,
+    return MetaData(
+      metaData: widget,
+      behavior: HitTestBehavior.opaque,
+      child: Listener(
+        onPointerDown: _down.add,
+        onPointerUp: _up,
+        onPointerCancel: _up,
+        child: ValueListenableBuilder(
+          valueListenable: area._spot,
+          builder: (_, spot, child) {
+            final here = spot != null && spot.list == widget.list.id;
+            final start = here && !spot.after ? line : BorderSide.none;
+            final end = here && spot.after ? line : BorderSide.none;
+            return DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                  border: widget.sideways
+                      ? Border(left: start, right: end)
+                      : Border(top: start, bottom: end)),
+              child: child,
+            );
+          },
+          child: LongPressDraggable<String>(
+            data: widget.list.id,
+            maxSimultaneousDrags: 1,
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            onDragStarted: () =>
+                area._begin(context, widget.list.id, _down.first),
+            feedback: _Dragged(widget.list),
+            childWhenDragging: Opacity(opacity: 0.4, child: widget.child),
+            child: widget.child,
+          ),
         ),
       ),
     );
@@ -245,28 +296,27 @@ class ListGroupTarget extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => DragTarget<String>(
-        onWillAcceptWithDetails: (d) {
-          final data = context.read<AppState>().data;
-          final list = data.list(d.data);
-          return list != null && data.groupOf(list) != group;
-        },
-        onAcceptWithDetails: (d) => _moveList(context.read<AppState>(),
-            ScaffoldMessenger.of(context), d.data, group),
-        builder: (context, over, _) => DecoratedBox(
+  Widget build(BuildContext context) {
+    final area = context.findAncestorStateOfType<_ListDragAreaState>()!;
+    return MetaData(
+      metaData: this,
+      behavior: HitTestBehavior.opaque,
+      child: ValueListenableBuilder(
+        valueListenable: area._spot,
+        builder: (context, spot, child) => DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
             borderRadius: cardRadius,
-            color: over.isEmpty
-                ? null
-                : Theme.of(context)
-                    .colorScheme
-                    .primary
-                    .withValues(alpha: 0.16),
+            color: spot != null && spot.list == null && spot.group == group
+                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.16)
+                : null,
           ),
           child: child,
         ),
-      );
+        child: child,
+      ),
+    );
+  }
 }
 
 /// Verschieben ohne Ziehen: Platz in der Gruppe ändern oder eine andere wählen.
