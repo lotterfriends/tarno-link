@@ -133,6 +133,20 @@ void main() {
         d.member('a')!.copyWith(birthday: () => null).toJson(), isNot(contains('birthday')));
   });
 
+  test('Beim Verknüpfen übernimmt das Kind den Geburtstag des Kontos', () {
+    final born = parseWall('2021-05-05'), other = parseWall('2020-01-01');
+    for (final (own, expected) in [(null, born), (other, other)]) {
+      final d = AppData()
+        ..put(Child(id: 'k', sort: 1, name: 'Mia', color: 3, birthday: own))
+        ..put(Member(
+            id: 'm', sort: 1, name: 'Mia', childRole: true, birthday: born))
+        ..relink('k', to: 'm');
+      final kid = d.child('k')!;
+      expect((kid.birthday, kid.color), (expected, 3));
+      expect(d.member('m')!.childId, 'k');
+    }
+  });
+
   test('Alle Termine: jeder einmal, kommende und vergangene getrennt', () {
     ListItem item(String id, String due, {bool done = false}) => ListItem(
         id: id, sort: 0, listId: 'l', text: id, due: parseWall(due), done: done);

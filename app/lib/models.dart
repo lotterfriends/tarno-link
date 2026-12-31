@@ -1990,6 +1990,18 @@ class AppData {
     final next = member(to);
     if (next != null && canLink(next, childId)) {
       put(next.copyWith(childId: () => childId));
+      // Ab jetzt zählt nur noch der Geburtstag des Kindes.
+      final kid = child(childId);
+      if (kid != null && kid.birthday == null && next.birthday != null) {
+        put(Child(
+          id: kid.id,
+          sort: kid.sort,
+          name: kid.name,
+          color: kid.color,
+          photo: kid.photo,
+          birthday: next.birthday,
+        ));
+      }
     }
   }
 
