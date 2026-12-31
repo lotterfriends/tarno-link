@@ -284,6 +284,42 @@ void main() {
     expect(parsePrice(''), isNull);
   });
 
+  test('Preis am Ende eines Angebots abtrennen', () {
+    for (final (input, text, price) in [
+      ('Butter 1,99', 'Butter', 199),
+      ('Butter 1.99', 'Butter', 199),
+      (' Butter  1,9 € ', 'Butter', 190),
+      ('Butter 1.99€', 'Butter', 199),
+      ('Butter € 1,99', 'Butter', 199),
+      ('Butter 2 €', 'Butter', 200),
+      ('Butter 2 Euro', 'Butter', 200),
+      ('Butter: 1,99', 'Butter', 199),
+      ('Butter - 1,99', 'Butter', 199),
+      ('Butter für 1,99', 'Butter', 199),
+      ('Cola 1,5 l 0,89', 'Cola 1,5 l', 89),
+      ('Eier 10', 'Eier 10', null),
+      ('Cola 1,5 l', 'Cola 1,5 l', null),
+      ('Käse bis 31.12', 'Käse bis 31.12', null),
+      ('Käse 31.12.', 'Käse 31.12.', null),
+      ('Käse bis zum 31.12', 'Käse bis zum 31.12', null),
+      ('Käse bis Sa 31.12', 'Käse bis Sa 31.12', null),
+      ('Käse 28.12 - 31.12', 'Käse 28.12 - 31.12', null),
+      ('Käse ab 1.99', 'Käse', 199),
+      ('Fernseher 1 299,00 €', 'Fernseher 1 299,00 €', null),
+      ('Fernseher 299,00 €', 'Fernseher', 29900),
+      ('Cola 6 x 1,5', 'Cola 6 x 1,5', null),
+      ('Cola 6x 1,5', 'Cola 6x 1,5', null),
+      ('Butter 1,99 statt 2,99', 'Butter 1,99 statt 2,99', null),
+      ('Fernseher 1.299 €', 'Fernseher 1.299 €', null),
+      ('1,99', '1,99', null),
+      ('- 1,99', '- 1,99', null),
+      ('Butter', 'Butter', null),
+      ('', '', null),
+    ]) {
+      expect(splitPrice(input), (text: text, price: price), reason: input);
+    }
+  });
+
   test('Zeiten: Text und zurück, Ungültiges fällt auf', () {
     expect(formatWall(parseWall('2027-03-28T02:30')), '2027-03-28T02:30');
     expect(formatDay(parseWall('2027-03-28')), '2027-03-28');

@@ -180,3 +180,49 @@ int? parsePrice(String s) {
   if (m == null) return null;
   return int.parse(m[1]!) * 100 + int.parse((m[2] ?? '').padRight(2, '0'));
 }
+
+final _priceAtEnd = RegExp(
+    r'^(.*?\S)\s+(?:(€)\s*)?(\d{1,6}(?:([.,])\d{1,2})?)\s*(€|euro?)?$',
+    caseSensitive: false);
+
+final _beforeDate = RegExp(
+    r'(^|\s)(ab|am|bis|vom|zum|seit|dem|den|'
+    r'(mo|di|mi|do|fr|sa|so)[.,]?|'
+    r'(mon|diens|donners|frei|sams|sonn)tag,?|mittwoch,?)$'
+    r'|\d\.?\s*[-–]$',
+    caseSensitive: false);
+
+/// „31.12“ kann ein Tag sein, „1.99“ nicht.
+bool _isDate(String s) {
+  final [day, month] = s.split('.').map(int.parse).toList();
+  return day >= 1 && day <= 31 && month >= 1 && month <= 12;
+}
+
+/// Trennt einen Preis am Ende ab: „Butter 1,99“, „Butter 1.99 €“. Ganze Zahlen
+/// zählen nur mit Währung, sonst wären „Eier 10“ zehn Euro.
+({String text, int? price}) splitPrice(String s) {
+  final text = s.trim();
+  final none = (text: text, price: null);
+  final m = _priceAtEnd.firstMatch(text);
+  if (m == null) return none;
+  final before = m[1]!;
+  // „1 299,00 €“ hat ein Tausendertrennzeichen, „statt 2,99“ nennt den alten Preis.
+  if (RegExp(r'^\d{3}(\D|$)').hasMatch(m[3]!) &&
+          RegExp(r'(^|\s)\d{1,3}$').hasMatch(before) ||
+      RegExp(r'(^|\s)statt$', caseSensitive: false).hasMatch(before)) {
+    return none;
+  }
+  if (m[2] == null && m[5] == null) {
+    if (m[4] == null) return none;
+    // „6 x 1,5“ ist eine Packungsgröße, „bis 31.12“ ein Datum.
+    if (RegExp(r'(^|[\s\d])[x×]$', caseSensitive: false).hasMatch(before) ||
+        m[4] == '.' && _isDate(m[3]!) && _beforeDate.hasMatch(before)) {
+      return none;
+    }
+  }
+  // „Butter: 1,99“, „Butter für 1,99“
+  final name = before
+      .replaceFirst(RegExp(r'(\s+(ab|für|nur)|\s*[-–:,=])$', caseSensitive: false), '')
+      .trim();
+  return name.isEmpty ? none : (text: name, price: parsePrice(m[3]!));
+}

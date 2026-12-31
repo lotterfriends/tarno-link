@@ -103,9 +103,25 @@ class _ListScreenState extends State<ListScreen> {
     super.dispose();
   }
 
+  ({String text, int? price}) _split(PlannerList list, String input) =>
+      list.offers ? splitPrice(input) : (text: input, price: null);
+
   /// Fügt [suggestion] hinzu, sonst den eingegebenen Text.
   Future<void> _add(PlannerList list, [String? suggestion]) async {
-    final text = suggestion ?? _text.text.trim();
+    final input = _text.text.trim();
+    // Bei Angeboten darf der Preis gleich dahinter stehen, auch wenn dann ein
+    // Vorschlag angetippt wird.
+    final typed = _split(list, input);
+    var (:text, :price) = typed;
+    if (suggestion != null) {
+      // Früheres kann seinen Preis noch im Text haben.
+      final own = _split(list, suggestion);
+      text = own.text;
+      // „Cola 1,5“ ist nur der Anfang von „Cola 1,5 l“, kein Preis.
+      price = PastItem.keyOf(suggestion).contains(PastItem.keyOf(input))
+          ? own.price
+          : price ?? own.price;
+    }
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
     if (_loadingImages) return showImagesLoading(context);
@@ -119,6 +135,7 @@ class _ListScreenState extends State<ListScreen> {
       listId: list.id,
       text: text,
       store: list.offers ? _store : null,
+      price: price,
       // Gewählt, bevor die Liste zur Merkliste wurde.
       due: list.memo ? null : _due,
       repeat: list.memo ? null : _repeat,
@@ -140,7 +157,10 @@ class _ListScreenState extends State<ListScreen> {
       }, (d) {
         // Doppelt getippt, bevor der Vorschlag verschwunden ist.
         if (suggestion != null &&
-            d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+            d.itemsOf(list.id).any((i) =>
+                !i.done &&
+                PastItem.keyOf(i.text) == key &&
+                (price == null || i.price == price))) {
           return;
         }
         d.put(item);
@@ -154,7 +174,7 @@ class _ListScreenState extends State<ListScreen> {
           content: Text('Das hat nicht geklappt. Ist der Speicher voll?')));
       // Zurück in die Eingabe, außer dort steht schon etwas Neues.
       if (!mounted || _text.text.isNotEmpty) return;
-      _text.text = text;
+      _text.text = price == null ? text : input;
       setState(() {
         _due = due;
         _repeat = repeat;
@@ -417,7 +437,7 @@ class _ListScreenState extends State<ListScreen> {
   Widget _suggestions(PlannerList list) => ListenableBuilder(
         listenable: _text,
         builder: (context, _) {
-          final query = _text.text;
+          final query = _split(list, _text.text).text;
           final texts = suggestions(context.read<AppState>().data, list.id,
               query: query);
           if (texts.isEmpty) return const SizedBox.shrink();
