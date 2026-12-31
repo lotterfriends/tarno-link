@@ -45,6 +45,7 @@ class ItemTile extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: rowGap),
         child: Card(
           child: ListTile(
+            titleAlignment: stepsAlignment(item),
             contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
             leading: list.memo
                 ? PointMark(done: item.done)

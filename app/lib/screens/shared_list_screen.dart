@@ -162,6 +162,7 @@ class _SharedListScreenState extends State<SharedListScreen>
       padding: const EdgeInsets.only(bottom: rowGap),
       child: Card(
         child: ListTile(
+          titleAlignment: stepsAlignment(item),
           leading: memo
               ? PointMark(done: item.done)
               : SizedBox.square(

@@ -19,6 +19,10 @@ void Function(ItemStep step, bool done)? stepChanger(
   return (step, done) => state.setStepDone(item, step.id, done);
 }
 
+/// Mit Unteraufgaben bleibt der Haken oben neben dem Text.
+ListTileTitleAlignment? stepsAlignment(ListItem item) =>
+    item.steps.isEmpty ? null : ListTileTitleAlignment.top;
+
 /// [details] mit den Unteraufgaben von [item] darunter, nur zum Ansehen.
 Widget? withSteps(ListItem item, Widget? details) => item.steps.isEmpty
     ? details
@@ -235,6 +239,7 @@ class StepsSliver extends StatelessWidget {
                       decoration: const InputDecoration(
                           hintText: 'Unteraufgabe',
                           isDense: true,
+                          contentPadding: EdgeInsets.all(12),
                           counterText: ''),
                     ),
                   ),

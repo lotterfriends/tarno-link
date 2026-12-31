@@ -309,6 +309,7 @@ class _ListScreenState extends State<ListScreen> {
       direction: DismissDirection.endToStart,
       onDismissed: (_) => _remove([item]),
       child: ListTile(
+        titleAlignment: stepsAlignment(item),
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
         leading: list.memo
