@@ -106,7 +106,8 @@ class PersonAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.read<AppState>().data;
+    final state = context.read<AppState>();
+    final data = state.data;
     final shown = switch (person) {
       Member(:final childId) => data.child(childId) ?? person,
       Child() => person,
@@ -129,7 +130,7 @@ class PersonAvatar extends StatelessWidget {
           : _Initial(shown.name, color: color, size: radius),
     );
     final age = switch (shown.birthday) {
-      final born? when radius >= _minForAge => ageInMonths(born, today()),
+      final born? when state.showAge && radius >= _minForAge => ageInMonths(born, today()),
       _ => -1,
     };
     if (age < 0) return picture;

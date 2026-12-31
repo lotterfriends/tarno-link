@@ -70,11 +70,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final scope = widget.scope;
     final person = data.person(scope.personId);
     final query = SearchQuery(_text.text);
     final found = search(data, _text.text, scope: scope);
+    found.events = found.events.where(state.shows).toList();
     return Scaffold(
       appBar: AppBar(
         title: SearchField(

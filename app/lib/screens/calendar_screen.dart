@@ -49,7 +49,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final people = data.people;
     // Wer gefiltert ist, kann inzwischen gelöscht sein.
     if (_filter.personId != null &&
@@ -57,7 +58,9 @@ class _CalendarScreenState extends State<CalendarScreen> {
       _filter = const CalendarFilter.all();
     }
     final days = monthDays(_month);
-    final entries = entriesBetween(data, days.first, days.last, _filter);
+    final entries = entriesBetween(data, days.first, days.last, _filter)
+        .where(state.shows)
+        .toList();
 
     final header = Row(
       children: [

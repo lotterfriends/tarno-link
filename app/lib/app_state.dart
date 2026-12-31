@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
 import 'activity.dart';
+import 'calendar.dart';
 import 'item_sort.dart';
 import 'models.dart';
 import 'notifier.dart';
@@ -52,6 +53,8 @@ class AppState extends ChangeNotifier {
     this.collapsed = const {},
     this.itemSorts = const {},
     this.listCards = false,
+    this.showAge = true,
+    this.showBirthdays = true,
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
@@ -116,6 +119,16 @@ class AppState extends ChangeNotifier {
 
   /// Listenübersicht mit Karten statt schmaler Zeilen (nur dieses Gerät).
   bool listCards;
+
+  /// Alter am Bild einer Person (nur dieses Gerät).
+  bool showAge;
+
+  /// Geburtstage im Kalender und überall sonst, wo Termine stehen (nur dieses
+  /// Gerät).
+  bool showBirthdays;
+
+  /// Soll [e] hier zu sehen sein?
+  bool shows(CalendarEntry e) => showBirthdays || e.birthdayOf == null;
 
   SyncAccount? _account;
   bool? _signedIn;
@@ -664,6 +677,18 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await _repo.saveThemeMode(mode);
+  }
+
+  Future<void> setShowAge(bool on) async {
+    showAge = on;
+    notifyListeners();
+    await _repo.saveFlag(Repository.kShowAge, on);
+  }
+
+  Future<void> setShowBirthdays(bool on) async {
+    showBirthdays = on;
+    notifyListeners();
+    await _repo.saveFlag(Repository.kShowBirthdays, on);
   }
 
   Future<void> setListCards(bool on) async {

@@ -87,6 +87,25 @@ class SettingsScreen extends StatelessWidget {
                 onChanged: (on) => state.setListCards(!on),
               ),
             ),
+            const SectionTitle('Geburtstage'),
+            Card(
+              child: Column(children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.cake_outlined),
+                  title: const Text('Geburtstage im Kalender'),
+                  subtitle: const Text('Nur auf diesem Gerät'),
+                  value: state.showBirthdays,
+                  onChanged: state.setShowBirthdays,
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.face_outlined),
+                  title: const Text('Alter am Bild'),
+                  subtitle: const Text('Nur auf diesem Gerät'),
+                  value: state.showAge,
+                  onChanged: state.setShowAge,
+                ),
+              ]),
+            ),
             const SectionTitle('Über'),
             Card(
               child: Column(
