@@ -10,7 +10,9 @@ import 'activity_screen.dart';
 import 'list_editors.dart';
 import 'search_screen.dart';
 
-/// Alle Listen: die der Familie nach Kategorie, danach die der Personen.
+/// Alle Listen, Kategorien und Personen als Gruppen zum Auf- und Zuklappen. Die
+/// ohne Kategorie stehen oben, mit Karten ([AppState.listCards]) hinter den
+/// Kategorien.
 class ListsScreen extends StatelessWidget {
   const ListsScreen({super.key});
 
@@ -38,6 +40,7 @@ class ListsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
+    final cards = state.listCards;
     final family = data.listsOf(null);
     final uncategorized =
         family.where((l) => data.category(l.categoryId) == null).toList();
@@ -83,30 +86,32 @@ class ListsScreen extends StatelessWidget {
                   child: const Text('Einkaufslisten anlegen'),
                 ),
               ),
-            for (final c in data.categories) ...[
-              SectionTitle(
-                c.name,
+            if (!cards && uncategorized.isNotEmpty)
+              ListGrid(uncategorized, compact: true),
+            for (final c in data.categories)
+              ListGroup(
+                key: ValueKey(c.id),
+                id: c.id,
+                name: c.name,
                 leading: ListIcon(c.icon),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  IconButton(
-                    tooltip: 'Kategorie bearbeiten',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () =>
+                lists: family.where((l) => l.categoryId == c.id).toList(),
+                emptyText: 'Noch keine Liste in dieser Kategorie.',
+                actions: [
+                  (
+                    icon: Icons.edit_outlined,
+                    label: 'Kategorie bearbeiten',
+                    onTap: () =>
                         showEditor(context, CategoryEditor(category: c)),
                   ),
-                  IconButton(
-                    tooltip: 'Liste in „${c.name}“ anlegen',
-                    icon: const Icon(Icons.add),
-                    onPressed: () =>
+                  (
+                    icon: Icons.add,
+                    label: 'Liste anlegen',
+                    onTap: () =>
                         showEditor(context, ListEditor(categoryId: c.id)),
                   ),
-                ]),
+                ],
               ),
-              ListGrid(
-                  family.where((l) => l.categoryId == c.id).toList(),
-                  emptyText: 'Noch keine Liste in dieser Kategorie.'),
-            ],
-            if (uncategorized.isNotEmpty) ...[
+            if (cards && uncategorized.isNotEmpty) ...[
               if (data.categories.isNotEmpty)
                 const SectionTitle('Ohne Kategorie')
               else
@@ -115,11 +120,14 @@ class ListsScreen extends StatelessWidget {
             ],
             for (final person in data.people)
               if (data.listsOf(person.id) case final lists
-                  when lists.isNotEmpty) ...[
-                SectionTitle(person.name,
-                    leading: PersonAvatar(person, radius: 14)),
-                ListGrid(lists),
-              ],
+                  when lists.isNotEmpty)
+                ListGroup(
+                  key: ValueKey(person.id),
+                  id: person.id,
+                  name: person.name,
+                  leading: PersonAvatar(person, radius: 12),
+                  lists: lists,
+                ),
           ],
         ),
       ),

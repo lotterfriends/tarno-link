@@ -76,6 +76,17 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             const AccentPicker(),
+            const SizedBox(height: 16),
+            Card(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.density_small),
+                title: const Text('Kompakte Listenübersicht'),
+                subtitle: const Text('Schmale Zeilen statt Karten, nur auf '
+                    'diesem Gerät'),
+                value: !state.listCards,
+                onChanged: (on) => state.setListCards(!on),
+              ),
+            ),
             const SectionTitle('Über'),
             Card(
               child: Column(

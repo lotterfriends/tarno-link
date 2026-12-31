@@ -43,6 +43,10 @@ class Repository {
   static const kPling = 'pling';
   static const kNotify = 'notify';
   static const kNotifyEvents = 'notify.events';
+  static const kListCards = 'lists.cards';
+
+  /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät).
+  static const _kCollapsed = 'lists.collapsed';
 
   Future<void> _lock = Future.value();
 
@@ -146,6 +150,13 @@ class Repository {
 
   Future<void> saveThemeMode(ThemeMode mode) =>
       _prefs.setString(_kThemeMode, mode.name);
+
+  Future<Set<String>> loadCollapsed() async =>
+      {...?await _prefs.getStringList(_kCollapsed)};
+
+  Future<void> saveCollapsed(Set<String> ids) => ids.isEmpty
+      ? _prefs.remove(_kCollapsed)
+      : _prefs.setStringList(_kCollapsed, [...ids]);
 
   Future<int?> loadAccent() => _prefs.getInt(_kAccent);
 

@@ -22,12 +22,14 @@ import 'package:tarno_link/pling.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
+import 'package:tarno_link/screens/lists_screen.dart';
 import 'package:tarno_link/theme.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/account_tiles.dart';
 import 'package:tarno_link/widgets/common.dart';
 import 'package:tarno_link/widgets/entry_tile.dart';
 import 'package:tarno_link/widgets/item_images.dart';
+import 'package:tarno_link/widgets/reappear.dart';
 
 import 'memory_images.dart';
 
@@ -66,6 +68,86 @@ void main() {
     await tester.pumpWidget(TarnoLinkApp(state: state));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Gruppen der Listenübersicht zuklappen', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d
+        ..put(const PlannerList(id: 'o', sort: 9, name: 'Ohne Gruppe'))
+        ..put(const ListItem(id: 'i', sort: 1, listId: 'o', text: 'Eins'))
+        ..put(const Child(id: 'k', sort: 1, name: 'Mia', color: 0))
+        ..put(const PlannerList(
+            id: 'm', sort: 1, name: 'Schulsachen', personId: 'k'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Ohne Gruppe'), lessThan(top('Einkaufen')));
+    // Die Anzahl steht am rechten Rand.
+    expect(tester.getTopRight(find.text('1')).dx, 380);
+    expect(find.text('Nichts offen'), findsNothing);
+
+    await tap(find.text('Einkaufen'));
+    expect(find.text('Supermarkt'), findsNothing);
+    expect(find.text('Schulsachen'), findsOneWidget);
+    await tap(find.text('Mia'));
+    expect(find.text('Schulsachen'), findsNothing);
+    expect(await Repository().loadCollapsed(), {'einkaufen', 'k'});
+
+    await tap(find.byIcon(Icons.keyboard_arrow_right).last);
+    expect(find.text('Schulsachen'), findsOneWidget);
+
+    // Eine neue Liste soll danach zu sehen sein.
+    await tap(find.byTooltip('Mehr zu Einkaufen'));
+    await tap(find.text('Liste anlegen'));
+    await tester.enterText(find.byType(TextField).first, 'Baumarkt');
+    await tap(find.text('Speichern'));
+    expect(find.byType(ListEditor), findsNothing);
+    expect(find.text('Baumarkt'), findsOneWidget);
+    expect(await Repository().loadCollapsed(), isEmpty);
+
+    // Bleibt sie in ihrer Gruppe, bleibt auch die zugeklappt.
+    await state.setCollapsed('einkaufen', true);
+    await tester.pumpAndSettle();
+    await tap(find.text('Ohne Gruppe'));
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.text('Speichern'));
+    expect(state.collapsed, {'einkaufen'});
+  });
+
+  testWidgets('Listenübersicht wieder mit Karten', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d.put(const PlannerList(id: 'o', sort: 9, name: 'Ohne Gruppe'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Einstellungen').last);
+    await tester.scrollUntilVisible(find.text('Kompakte Listenübersicht'), 200,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tap(find.text('Kompakte Listenübersicht'));
+    expect(await Repository().loadFlag(Repository.kListCards), isTrue);
+
+    await tap(find.text('Listen').last);
+    expect(find.text('Nichts offen'), findsNWidgets(4));
+    expect(find.text('Ohne Kategorie'), findsOneWidget);
+    await tap(find.byTooltip('Einkaufen zuklappen'));
+    expect(find.text('Supermarkt'), findsNothing);
+    await tap(find.byTooltip('Einkaufen aufklappen'));
+    expect(find.text('Supermarkt'), findsOneWidget);
+  });
 
   testWidgets('Einkaufslisten anlegen, Eintrag hinzufügen, abhaken, löschen',
       (tester) async {
@@ -423,6 +505,43 @@ void main() {
                     day: next.due!)))));
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byTooltip('Müll fortsetzen'), findsOneWidget);
+  });
+
+  testWidgets('Tägliches verschwindet beim Abhaken kurz', (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll',
+        due: today(),
+        repeat: ItemRepeat(RepeatUnit.day)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt').first);
+    await tester.pumpAndSettle();
+    double height() => tester.getSize(find.byType(Reappear)).height;
+    final usual = height();
+    expect(usual, greaterThan(40));
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(state.data.items.where((i) => !i.done).single.due,
+        addDays(today(), 1));
+    // Ohne Höhe zählt er für den Test als nicht sichtbar.
+    expect(find.text('Müll'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(height(), usual);
+
+    // Zurückgenommen steht der alte sofort wieder da.
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pump();
+    await tester.pump();
+    expect(state.data.items.single.due, today());
+    expect(height(), usual);
   });
 
   testWidgets('Wiederholung pausieren und fortsetzen', (tester) async {
