@@ -28,6 +28,9 @@ import 'search_screen.dart';
 /// So weit schaut die Seite einer Person voraus.
 const _upcomingDays = 60;
 
+/// So viele Termine stehen dort, bevor jemand alle ausklappt.
+const _shortCount = 3;
+
 /// Nächstes Vorkommen je Termin, damit ein wöchentlicher nicht alles füllt.
 List<CalendarEntry> upcoming(AppData data, String personId) {
   final from = today();
@@ -166,10 +169,17 @@ Widget _none(BuildContext context, String text) => Padding(
     );
 
 /// Eine Person mit ihren Terminen, Listen, Tagebüchern und Notizen.
-class PersonScreen extends StatelessWidget {
+class PersonScreen extends StatefulWidget {
   const PersonScreen({super.key, required this.personId});
 
   final String personId;
+
+  @override
+  State<PersonScreen> createState() => _PersonScreenState();
+}
+
+class _PersonScreenState extends State<PersonScreen> {
+  bool _allUpcoming = false;
 
   /// Welches Konto zu [person] gehört; `null` = ohne Anmeldung unbekannt.
   static String? _account(AppState state, Person person) {
@@ -191,7 +201,7 @@ class PersonScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final data = state.data;
-    final person = data.person(this.personId);
+    final person = data.person(widget.personId);
     if (person == null) {
       return Scaffold(
         appBar: AppBar(),
@@ -245,11 +255,25 @@ class PersonScreen extends StatelessWidget {
                     _add(context, 'Termin anlegen', EventEditor(personId: personId))),
             if (entries.isEmpty)
               _none(context, 'Keine Termine in den nächsten $_upcomingDays Tagen.'),
-            for (final e in entries)
+            for (final e in _allUpcoming ? entries : entries.take(_shortCount))
               EntryTile(
                   entry: e,
                   day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
                   showDay: true),
+            if (entries.length > _shortCount)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: Icon(
+                      _allUpcoming ? Icons.expand_less : Icons.expand_more),
+                  label: Text(_allUpcoming
+                      ? 'Weniger anzeigen'
+                      : 'Alle in den nächsten $_upcomingDays Tagen '
+                          '(${entries.length})'),
+                  onPressed: () =>
+                      setState(() => _allUpcoming = !_allUpcoming),
+                ),
+              ),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
