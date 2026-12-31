@@ -36,8 +36,7 @@ class _NoteScrollViewState extends State<NoteScrollView> {
 
   Future<void> _move(int from, int to) async {
     final notes = [..._notes];
-    // Beim Ziehen können Notizen von einem anderen Gerät gelöscht worden sein.
-    if (from == to || from >= notes.length || to >= notes.length) return;
+    if (from == to) return;
     final note = notes.removeAt(from);
     notes.insert(to, note);
     setState(() => _moved = notes);
@@ -64,6 +63,10 @@ class _NoteScrollViewState extends State<NoteScrollView> {
           sliver: SliverMainAxisGroup(slivers: [
             SliverList.list(children: widget.before),
             SliverReorderableList(
+              // Ändert ein anderes Gerät die Reihenfolge, während man zieht,
+              // stimmen die Plätze nicht mehr: Neu anfangen bricht das ab,
+              // sonst träfe es eine andere Notiz.
+              key: ValueKey(notes.map((n) => n.id).join(' ')),
               itemCount: notes.length,
               itemBuilder: (_, i) => ReorderableDelayedDragStartListener(
                 key: ValueKey(notes[i].id),

@@ -32,7 +32,8 @@ enum Kind {
   /// Notiz, die nicht die ganze Familie sieht. Eine eigene Art, weil App-
   /// Versionen vor 0.37.0 [note] nur im gemeinsamen Teil kennen: Sie würden
   /// solche Notizen verwerfen und das als Löschung an alle Geräte verteilen.
-  privateNote('v');
+  privateNote('v'),
+  notePlace('x');
 
   const Kind(this.prefix);
   final String prefix;
@@ -62,6 +63,7 @@ enum Kind {
         choreTurn => ChoreTurn.fromJson(j),
         choreLevels => ChoreLevels.fromJson(j),
         choreClaim => ChoreClaim.fromJson(j),
+        notePlace => NotePlace.fromJson(j),
       };
 }
 
@@ -98,6 +100,7 @@ enum Audience {
     Kind.image,
     Kind.tag,
     Kind.privateNote,
+    Kind.notePlace,
   ];
 
   static Audience of(String listId) =>
@@ -676,9 +679,9 @@ class Note extends Entity {
         'text': text,
       };
 
-  Note copyWith({String? id, int? sort}) => Note(
-        id: id ?? this.id,
-        sort: sort ?? this.sort,
+  Note withId(String id) => Note(
+        id: id,
+        sort: sort,
         personId: personId,
         title: title,
         text: text,
@@ -863,6 +866,25 @@ class Recipe extends Entity {
         source: j['source'] as String?,
         photo: j['photo'] as String?,
       );
+}
+
+/// Platz der Notiz mit derselben [id], sobald sie jemand verschoben hat: [sort]
+/// gilt dann statt [Note.sort]. Ein eigener Datensatz wie [Favorite]: Wer nur
+/// verschiebt, soll keinen Text überschreiben, den jemand gerade ändert.
+class NotePlace extends Entity {
+  const NotePlace({required super.id, required super.sort});
+
+  @override
+  Audience get audience => Audience.of(id);
+
+  @override
+  Kind get kind => Kind.notePlace;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort};
+
+  factory NotePlace.fromJson(Map<String, dynamic> j) =>
+      NotePlace(id: j['id'] as String, sort: _sortOf(j));
 }
 
 /// Macht das Rezept mit derselben [id] zum Lieblingsrezept der Familie.
@@ -1764,7 +1786,14 @@ class AppData {
   List<PlannerList> get lists => _sorted(Kind.list);
   List<ListItem> get items => _sorted(Kind.item);
   List<CalendarEvent> get events => _sorted(Kind.event);
-  List<Note> get notes => _sorted(Kind.note, Kind.privateNote);
+  /// Wie angelegt oder zuletzt verschoben, siehe [NotePlace].
+  List<Note> get notes => _sorted<Note>(Kind.note, Kind.privateNote)
+    ..sort((a, b) {
+      final c = _placeOf(a).compareTo(_placeOf(b));
+      return c != 0 ? c : a.id.compareTo(b.id);
+    });
+
+  int _placeOf(Note n) => table(Kind.notePlace)[n.id]?.sort ?? n.sort;
   List<Member> get members => _sorted(Kind.member);
 
   /// Rezepte nach Name.
@@ -2269,7 +2298,10 @@ class AppData {
   String setNoteAudience(Note old, Audience audience) {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
-    put(old.copyWith(id: id));
+    put(old.withId(id));
+    if (table(Kind.notePlace)[old.id] case final place?) {
+      put(NotePlace(id: id, sort: place.sort));
+    }
     delete(old);
     return id;
   }
@@ -2277,8 +2309,8 @@ class AppData {
   /// Stellt die Notiz [id] hinter [after] (`null` = ganz nach oben), unter den
   /// Notizen derselben Person bzw. der Familie.
   ///
-  /// Ändert möglichst nur diese eine Notiz: Jede weitere könnte eine
-  /// gleichzeitige Änderung auf einem anderen Gerät überschreiben.
+  /// Ändert möglichst nur ihren Platz: Verschieben zwei Geräte gleichzeitig
+  /// verschiedene Notizen, soll beides gelten.
   void moveNote(String id, {String? after}) {
     const step = 1000;
     final moved = note(id);
@@ -2289,17 +2321,18 @@ class AppData {
         after == null ? 0 : others.indexWhere((n) => n.id == after) + 1;
     if (others.isEmpty || after != null && at == 0) return;
     if (at == 0) {
-      put(moved.copyWith(sort: others.first.sort - step));
+      put(NotePlace(id: id, sort: _placeOf(others.first) - step));
       return;
     }
-    final before = others[at - 1].sort;
-    final gap = at < others.length ? others[at].sort - before : 2 * step;
+    final before = _placeOf(others[at - 1]);
+    final gap =
+        at < others.length ? _placeOf(others[at]) - before : 2 * step;
     var last = before + (gap < 2 ? step : gap ~/ 2);
-    put(moved.copyWith(sort: last));
+    put(NotePlace(id: id, sort: last));
     // Ohne Lücke rücken die nächsten nach, bis es wieder passt.
     for (final n in others.skip(at)) {
-      if (n.sort > last) break;
-      put(n.copyWith(sort: last += step));
+      if (_placeOf(n) > last) break;
+      put(NotePlace(id: n.id, sort: last += step));
     }
   }
 
@@ -2369,6 +2402,8 @@ class AppData {
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Recipe():
         table(Kind.favorite).remove(e.id);
+      case Note():
+        table(Kind.notePlace).remove(e.id);
       case Chore():
         // Erledigtes bleibt, es zählt für die Punkte.
         table(Kind.choreClaim)
@@ -2381,7 +2416,7 @@ class AppData {
         _drop(e);
       case ListCategory() ||
             CalendarEvent() ||
-            Note() ||
+            NotePlace() ||
             Member() ||
             Meal() ||
             PastItem() ||

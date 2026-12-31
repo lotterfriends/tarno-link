@@ -199,12 +199,9 @@ class _NoteEditorState extends State<NoteEditor> {
     String? id;
     // In einem Schritt, siehe ListEditor.
     await state.update((d) {
-      final now = d.note(_old?.id);
-      if (_old != null && now == null) return;
-      // Inzwischen kann sie verschoben sein.
-      final saved = note.copyWith(sort: now?.sort);
-      d.put(saved);
-      id = d.setNoteAudience(saved, _audience);
+      if (_old != null && d.note(_old.id) == null) return;
+      d.put(note);
+      id = d.setNoteAudience(note, _audience);
     });
     if (id == null) {
       // Auf einem anderen Gerät gelöscht, oder andere sehen sie jetzt.

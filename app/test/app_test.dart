@@ -1541,6 +1541,20 @@ void main() {
 
     await tester.tap(find.text('Familie').last);
     await tester.pumpAndSettle();
+    // Ändert sich die Reihenfolge beim Ziehen, bewegt sich keine falsche.
+    final g = await tester.startGesture(tester.getCenter(find.text('Drei')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await state.update((d) => d.moveNote('f2'));
+    await tester.pump();
+    await g.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(shown(), ['Drei', 'Eins', 'Zwei']);
+    await state.update((d) => d.moveNote('f2', after: 'f1'));
+    await tester.pumpAndSettle();
     // Ohne langes Drücken bleibt alles, wie es ist.
     await drag('Drei', 'Eins', hold: false);
     expect(shown(), ['Eins', 'Zwei', 'Drei']);
