@@ -1191,7 +1191,11 @@ void main() {
       ..put(const PlannerList(id: 'a', sort: 1, name: 'Angebote', offers: true))
       ..put(const PlannerList(id: 'e', sort: 2, name: 'Einkaufen'))
       ..put(const ListItem(
-          id: 'k', sort: 1, listId: 'a', text: 'Kaffee', done: true)));
+          id: 'k', sort: 1, listId: 'a', text: 'Kaffee', done: true))
+      ..put(const ListItem(
+          id: 'c', sort: 2, listId: 'a', text: 'Cola 1,5 l', done: true))
+      ..put(const ListItem(
+          id: 'm', sort: 3, listId: 'a', text: 'Milch 0,99', done: true)));
     List<(String, int?)> items(String list) => [
           for (final i in state.data.itemsOf(list))
             if (!i.done) (i.text, i.price)
@@ -1224,6 +1228,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(items('a'), unorderedEquals([('Butter', 199), ('Kaffee', 449)]));
 
+    // Die Größe ist kein Preis, und der alte Preis bleibt nicht im Text.
+    await type('Cola 1,5');
+    await tester.tap(find.widgetWithText(ActionChip, 'Cola 1,5 l'));
+    await tester.pumpAndSettle();
+    expect(items('a'), contains(('Cola 1,5 l', null)));
+    await type('Milch 1,19');
+    await tester.tap(find.widgetWithText(ActionChip, 'Milch 0,99'));
+    await tester.pumpAndSettle();
+    expect(items('a'), contains(('Milch', 119)));
+
     Future<void> edit(String from, String text, {String? price}) async {
       await tester.tap(find.text(from));
       await tester.pumpAndSettle();
@@ -1242,6 +1256,8 @@ void main() {
     // Preisfeld selbst geleert: Der Text bleibt, wie er ist.
     await edit('Butter', 'Butter 1,5', price: '');
     expect(items('a'), contains(('Butter 1,5', null)));
+    await edit('Butter 1,5', 'Gute Butter 1,5');
+    expect(items('a'), contains(('Gute Butter 1,5', null)));
 
     await tester.tap(find.byTooltip('Eingabe schließen'));
     await tester.pumpAndSettle();

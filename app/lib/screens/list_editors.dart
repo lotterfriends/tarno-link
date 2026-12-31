@@ -638,7 +638,10 @@ class _ItemEditorState extends State<ItemEditor> {
     // den Text wörtlich.
     if (target.offers && text != _old.text && _price.text == _oldPrice) {
       final split = splitPrice(text);
-      if (split.price != null) (:text, :price) = split;
+      // Stand die Zahl schon vorher da, ist sie nicht neu als Preis gemeint.
+      if (split.price != null && split.price != splitPrice(_old.text).price) {
+        (:text, :price) = split;
+      }
     }
     setState(() {
       _textError = text.isEmpty ? 'Bitte einen Text eingeben' : null;

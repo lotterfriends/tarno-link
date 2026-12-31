@@ -112,9 +112,16 @@ class _ListScreenState extends State<ListScreen> {
     // Bei Angeboten darf der Preis gleich dahinter stehen, auch wenn dann ein
     // Vorschlag angetippt wird.
     final typed = _split(list, input);
-    final (:text, :price) = suggestion == null
-        ? typed
-        : (text: suggestion, price: typed.price);
+    var (:text, :price) = typed;
+    if (suggestion != null) {
+      // Früheres kann seinen Preis noch im Text haben.
+      final own = _split(list, suggestion);
+      text = own.text;
+      // „Cola 1,5“ ist nur der Anfang von „Cola 1,5 l“, kein Preis.
+      price = PastItem.keyOf(suggestion).contains(PastItem.keyOf(input))
+          ? own.price
+          : price ?? own.price;
+    }
     if (!_focus.hasFocus) _focus.requestFocus();
     if (text.isEmpty) return;
     if (_loadingImages) return showImagesLoading(context);
@@ -150,7 +157,10 @@ class _ListScreenState extends State<ListScreen> {
       }, (d) {
         // Doppelt getippt, bevor der Vorschlag verschwunden ist.
         if (suggestion != null &&
-            d.itemsOf(list.id).any((i) => !i.done && PastItem.keyOf(i.text) == key)) {
+            d.itemsOf(list.id).any((i) =>
+                !i.done &&
+                PastItem.keyOf(i.text) == key &&
+                (price == null || i.price == price))) {
           return;
         }
         d.put(item);
