@@ -676,6 +676,14 @@ class Note extends Entity {
         'text': text,
       };
 
+  Note copyWith({String? id, int? sort}) => Note(
+        id: id ?? this.id,
+        sort: sort ?? this.sort,
+        personId: personId,
+        title: title,
+        text: text,
+      );
+
   factory Note.fromJson(Map<String, dynamic> j) => Note(
         id: j['id'] as String,
         sort: _sortOf(j),
@@ -2261,14 +2269,38 @@ class AppData {
   String setNoteAudience(Note old, Audience audience) {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
-    put(Note(
-        id: id,
-        sort: old.sort,
-        personId: old.personId,
-        title: old.title,
-        text: old.text));
+    put(old.copyWith(id: id));
     delete(old);
     return id;
+  }
+
+  /// Stellt die Notiz [id] hinter [after] (`null` = ganz nach oben), unter den
+  /// Notizen derselben Person bzw. der Familie.
+  ///
+  /// Ändert möglichst nur diese eine Notiz: Jede weitere könnte eine
+  /// gleichzeitige Änderung auf einem anderen Gerät überschreiben.
+  void moveNote(String id, {String? after}) {
+    const step = 1000;
+    final moved = note(id);
+    if (moved == null || id == after) return;
+    final others = notesOf(person(moved.personId)?.id)
+      ..removeWhere((n) => n.id == id);
+    final at =
+        after == null ? 0 : others.indexWhere((n) => n.id == after) + 1;
+    if (others.isEmpty || after != null && at == 0) return;
+    if (at == 0) {
+      put(moved.copyWith(sort: others.first.sort - step));
+      return;
+    }
+    final before = others[at - 1].sort;
+    final gap = at < others.length ? others[at].sort - before : 2 * step;
+    var last = before + (gap < 2 ? step : gap ~/ 2);
+    put(moved.copyWith(sort: last));
+    // Ohne Lücke rücken die nächsten nach, bis es wieder passt.
+    for (final n in others.skip(at)) {
+      if (n.sort > last) break;
+      put(n.copyWith(sort: last += step));
+    }
   }
 
   Iterable<(DiaryEntry, Diary)> get _lateEntries {
