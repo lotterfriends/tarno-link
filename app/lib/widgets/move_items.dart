@@ -53,7 +53,9 @@ List<Widget> targetLists(AppData data,
           ),
         for (final l in lists)
           ListTile(
-            contentPadding: padding,
+            // Eingerückt unter der Überschrift.
+            contentPadding:
+                titled ? const EdgeInsets.only(left: 48, right: 24) : padding,
             leading: ListIcon(l.icon),
             title: Text(l.name),
             subtitle: switch ([
