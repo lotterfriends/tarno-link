@@ -1298,6 +1298,7 @@ void main() {
     await tap(find.text('Einkaufen').last);
     await tap(find.widgetWithText(FilledButton, 'Importieren'));
     expect(find.text('3 Einträge importiert'), findsOneWidget);
+    expect(find.text('Einkaufen · 3 Einträge'), findsOneWidget);
     final list = state.data.lists.last;
     expect((list.name, list.icon, list.categoryId),
         ('Schule', '🎒', 'einkaufen'));
@@ -1305,7 +1306,8 @@ void main() {
         [('Hefte', false, null), ('Kleber', false, 'Wichtig'),
           ('Stifte', true, null)]);
 
-    await tap(find.text('Schule'));
+    // Von dort geht es gleich in die Liste.
+    await tap(find.text('Schule').last);
     await tap(find.byTooltip('Mehr'));
     await tap(find.text('Liste exportieren'));
     await tap(find.text('Speichern'));
@@ -1323,10 +1325,80 @@ void main() {
     expect(find.textContaining('Bitte eine Datei wählen'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '- Lineal');
     await tester.pumpAndSettle();
+    expect(find.text('1 Eintrag kommt in „Schule“ (Einkaufen).'),
+        findsOneWidget);
     await tap(find.widgetWithText(FilledButton, 'Importieren'));
     expect(state.data.itemsOf(list.id), hasLength(4));
-    await tap(find.text('Rückgängig'));
+    await tap(find.text('Import rückgängig machen'));
     expect(state.data.itemsOf(list.id), hasLength(3));
+    expect(find.text('Import zurückgenommen'), findsOneWidget);
+  });
+
+  testWidgets('Ziel des Imports: Gruppe und Person, danach was wegfiel',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const ListCategory(id: 'k', sort: 1, name: 'Schule'))
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'tom', sort: 2, name: 'Tom'))
+      ..put(const PlannerList(id: 'a', sort: 1, name: 'Packen'))
+      ..put(const PlannerList(
+          id: 'b', sort: 2, name: 'Packen', categoryId: 'k'))
+      ..put(const PlannerList(
+          id: 'c', sort: 3, name: 'Packen', personId: 'mia')));
+    FilePickerPlatform.instance = FakePicker(
+        utf8.encode(jsonEncode({
+          'format': 'tarno-link/lists',
+          'version': 1,
+          'lists': [
+            {
+              'name': 'Neu',
+              'items': [
+                {'text': 'Hefte', 'due': '2027-01-05', 'people': ['Lea']},
+                {'text': 'Stifte', 'done': true},
+              ],
+            },
+          ],
+        })),
+        name: 'a.json');
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    expect(find.text('1 Termin'), findsOneWidget);
+    expect(find.text('Neue Liste „Neu“ mit 2 Einträgen.'), findsOneWidget);
+
+    await tap(find.text('Wohin?'));
+    final dialog = find.byType(SimpleDialog);
+    Finder inDialog(String text) =>
+        find.descendant(of: dialog, matching: find.text(text));
+    expect(inDialog('Packen'), findsNWidgets(3));
+    for (final group in ['Ohne Kategorie', 'Schule', 'Mia']) {
+      expect(inDialog(group), findsOneWidget);
+    }
+    // Ohne Listen auch keine Überschrift.
+    expect(inDialog('Tom'), findsNothing);
+    await tap(inDialog('Packen').last);
+    expect(find.text('Packen · Mia'), findsOneWidget);
+    await tap(find.text('Erledigte mitnehmen'));
+    expect(find.text('1 Eintrag kommt in „Packen“ (Mia).'), findsOneWidget);
+
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.text('1 Eintrag importiert'), findsOneWidget);
+    expect(find.text('Mia · 1 Eintrag'), findsOneWidget);
+    expect(find.text('1 erledigter Eintrag blieb weg.'), findsOneWidget);
+    expect(find.textContaining('keine Person mit dem Namen Lea'),
+        findsOneWidget);
+    await tap(find.text('Fertig'));
+    expect(state.data.itemsOf('c').single.text, 'Hefte');
   });
 
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',

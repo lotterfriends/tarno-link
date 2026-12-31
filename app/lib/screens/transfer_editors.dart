@@ -14,7 +14,9 @@ import '../models.dart';
 import '../photo.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/move_items.dart';
 import '../widgets/save_pdf.dart';
+import 'list_screen.dart';
 
 String _entries(int n) => n == 1 ? '1 Eintrag' : '$n Einträge';
 
@@ -196,6 +198,17 @@ class _ImportEditorState extends State<ImportEditor> {
   bool _categoryChosen = false;
   final _unticked = <String>{};
 
+  /// Alle Einträge in der Vorschau, nicht nur die ersten.
+  bool _all = false;
+
+  /// Woran der Import gerade arbeitet; `null` = er läuft nicht.
+  ({String text, double? value})? _progress;
+
+  /// Gesetzt, sobald alles angelegt ist. Dann steht hier nur noch das.
+  ImportResult? _result;
+  int _brokenImages = 0;
+  int _leftOut = 0;
+
   @override
   void dispose() {
     _text.dispose();
@@ -218,6 +231,7 @@ class _ImportEditorState extends State<ImportEditor> {
     setState(() {
       _source = source;
       _error = error;
+      _all = false;
       _chosen
         ..clear()
         ..addAll([
@@ -252,6 +266,8 @@ class _ImportEditorState extends State<ImportEditor> {
       final file = await FilePicker.pickFile();
       if (file == null || !mounted) return;
       setState(() => _reading = true);
+      // Große Dateien halten danach kurz alles an.
+      await WidgetsBinding.instance.endOfFrame;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       _text.clear();
@@ -290,6 +306,7 @@ class _ImportEditorState extends State<ImportEditor> {
       try {
         bytes = base64Decode(image);
       } on FormatException {
+        _brokenImages++;
         continue;
       }
       final ready = bytes.length > 3 &&
@@ -297,12 +314,87 @@ class _ImportEditorState extends State<ImportEditor> {
           bytes[1] == 0xd8 &&
           bytes.length <= itemPhoto.maxBytes;
       final jpeg = ready ? image : await preparePhoto(bytes, itemPhoto);
-      if (jpeg != null) jpegs.add(jpeg);
+      jpeg == null ? _brokenImages++ : jpegs.add(jpeg);
     }
     return NewItemImage.all(jpegs);
   }
 
+  /// Die gewählten Listen in der Reihenfolge der Datei.
+  List<TransferList> get _lists =>
+      [...?_source?.lists.where(_chosen.contains)];
+
+  /// Wie viele Einträge so in der App ankommen.
+  int get _count => _lists.fold(
+      0, (n, l) => n + l.items.length - (_withDone ? 0 : l.done));
+
+  /// Was „Importieren“ jetzt täte, damit es nicht erst danach klar wird.
+  String? _plan(AppData data) {
+    final lists = _lists;
+    if (lists.isEmpty) return null;
+    final n = _count;
+    if (data.list(_into) case final into?) {
+      final place = placeOf(data, into);
+      return n == 0
+          ? 'Es gibt nichts zu importieren, alles ist schon erledigt.'
+          : '${_entries(n)} ${n == 1 ? 'kommt' : 'kommen'} in '
+              '„${into.name}“${place.isEmpty ? '' : ' ($place)'}.';
+    }
+    if (_source!.lists.length > 1) {
+      return '${lists.length == 1 ? '1 neue Liste' : '${lists.length} neue Listen'} '
+          'mit ${_withEntries(n)}.';
+    }
+    final name = _name.text.trim();
+    final category = _fileCategories
+        ? lists.single.category
+        : data.category(_category)?.name;
+    return 'Neue Liste „${name.isEmpty ? 'Importierte Liste' : name}“'
+        '${category?.isNotEmpty ?? false ? ' ($category)' : ''} mit '
+        '${_withEntries(n)}.';
+  }
+
+  /// Zeigt den Fortschritt, bevor es weitergeht.
+  Future<void> _show(String text, [double? value]) async {
+    if (!mounted) return;
+    setState(() => _progress = (text: text, value: value));
+    await WidgetsBinding.instance.endOfFrame;
+  }
+
+  Future<void> _pickTarget() async {
+    final several = (_source?.lists.length ?? 0) > 1;
+    final choice = await showDialog<({String? id})>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Wohin?'),
+        children: [
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: const Icon(Icons.add),
+            title: Text(several ? 'Neue Listen' : 'Neue Liste'),
+            selected: _into == null,
+            onTap: () => Navigator.pop(dialog, (id: null)),
+          ),
+          ...targetLists(dialog.watch<AppState>().data,
+              selected: _into,
+              onTap: (l) => Navigator.pop(dialog, (id: l.id))),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _into = choice.id;
+      _error = null;
+    });
+  }
+
   Future<bool> _import() async {
+    try {
+      return await _run();
+    } finally {
+      if (mounted) setState(() => _progress = null);
+    }
+  }
+
+  Future<bool> _run() async {
     final source = _source;
     if (source == null || _chosen.isEmpty) {
       setState(() => _error ??= source == null
@@ -327,18 +419,31 @@ class _ImportEditorState extends State<ImportEditor> {
               'anlegen. Bitte wähle neu, wer die Liste sieht.')));
       return false;
     }
-    final lists = source.lists.where(_chosen.contains).toList();
+    if (_into != null && _count == 0) {
+      setState(() => _error = 'Alle Einträge sind schon erledigt. Bitte '
+          'schalte „Erledigte mitnehmen“ ein.');
+      return false;
+    }
+    final lists = _lists;
     if (source.lists.length == 1 && _into == null) {
       lists.single.name = _name.text.trim();
     }
+    _brokenImages = 0;
+    final withImages = [
+      for (final l in lists)
+        for (final i in l.items)
+          if (i.images.isNotEmpty)
+            if (imageOwner(l, i, withDone: _withDone) case final owner?)
+              (i, owner),
+    ];
     final images = <TransferItem, List<NewItemImage>>{};
-    for (final l in lists) {
-      for (final i in l.items) {
-        if (i.images.isEmpty) continue;
-        final owner = imageOwner(l, i, withDone: _withDone);
-        if (owner != null) images[owner] = await _imagesOf(i);
-      }
+    for (final (n, (item, owner)) in withImages.indexed) {
+      await _show('Bilder werden vorbereitet, ${n + 1} von '
+          '${withImages.length} …', n / withImages.length);
+      images[owner] = await _imagesOf(item);
     }
+    _leftOut = lists.fold(0, (n, l) => n + l.items.length) - _count;
+    await _show('Einträge werden angelegt …');
     late ImportResult result;
     await state.update(images: {
       for (final i in images.values.expand((i) => i)) ...i.contents,
@@ -355,23 +460,166 @@ class _ImportEditorState extends State<ImportEditor> {
     for (final group in result.groups) {
       await state.setCollapsed(group, false);
     }
-    final what = result.lists.length > 1
-        ? '${result.lists.length} Listen mit '
-            '${_withEntries(result.items.length)}'
-        : result.items.isEmpty
-            ? 'Liste'
-            : _entries(result.items.length);
+    if (mounted) {
+      setState(() => _result = result);
+      return false;
+    }
+    // Das Fenster ist schon zu, dann wenigstens unten.
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text('$what importiert'
-            '${result.shortened == 0 ? '' : ', bei ${result.shortened} davon '
-                'war der Inhalt zu lang und ist gekürzt'}'),
+        content: Text(_imported(result)),
         persist: false,
         action: SnackBarAction(
             label: 'Rückgängig', onPressed: () => state.update(result.undo)),
       ));
-    return true;
+    return false;
+  }
+
+  static String _imported(ImportResult result) => result.lists.length > 1
+      ? '${result.lists.length} Listen mit '
+          '${_withEntries(result.items.length)} importiert'
+      : result.items.isEmpty
+          ? 'Liste importiert'
+          : '${_entries(result.items.length)} importiert';
+
+  Future<void> _undo(ImportResult result) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await context.read<AppState>().update(result.undo);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+          const SnackBar(content: Text('Import zurückgenommen')));
+    if (mounted) navigator.pop();
+  }
+
+  void _open(PlannerList list) {
+    final navigator = Navigator.of(context)..pop();
+    // Von dort kam man gerade.
+    if (list.id == widget.into) return;
+    navigator.push(MaterialPageRoute<void>(
+        builder: (_) => ListScreen(listId: list.id)));
+  }
+
+  /// Was angekommen ist, wo es steht und was dabei wegfiel.
+  Widget _done(BuildContext context, ImportResult result) {
+    final data = context.watch<AppState>().data;
+    final theme = Theme.of(context);
+    final items = result.items.where((i) => data.table(Kind.item)[i.id] != null);
+    final notes = [
+      if (_leftOut > 0)
+        _leftOut == 1
+            ? '1 erledigter Eintrag blieb weg.'
+            : '$_leftOut erledigte Einträge blieben weg.',
+      if (result.shortened > 0)
+        'Bei ${_withEntries(result.shortened)} war der Inhalt zu lang und ist '
+            'gekürzt.',
+      if (_brokenImages > 0)
+        _brokenImages == 1
+            ? '1 Bild ließ sich nicht lesen und fehlt.'
+            : '$_brokenImages Bilder ließen sich nicht lesen und fehlen.',
+      if (result.unknownPeople.isNotEmpty)
+        'Hier gibt es keine Person mit dem Namen '
+            '${result.unknownPeople.join(', ')}, die Zuordnung entfällt.',
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text('Importieren', style: TextStyle(fontSize: 20)),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Fertig')),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Icon(Icons.check_circle_outline,
+              size: 56, color: theme.colorScheme.primary),
+          const SizedBox(height: 12),
+          Semantics(
+            liveRegion: true,
+            child: Text(_imported(result),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleLarge),
+          ),
+          const SizedBox(height: 20),
+          for (final id in {
+            for (final l in result.lists) l.id,
+            for (final i in items) i.listId,
+          })
+            if (data.list(id) case final list?)
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: ListIcon(list.icon),
+                  title: Text(list.name),
+                  subtitle: Text([
+                    if (placeOf(data, list) case final place
+                        when place.isNotEmpty)
+                      place,
+                    _entries(items.where((i) => i.listId == id).length),
+                  ].join(' · ')),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      if (list.audience != Audience.family)
+                        AudienceIcon(list.audience),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  onTap: () => _open(list),
+                ),
+              ),
+          for (final note in notes)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  Icon(Icons.info_outline,
+                      size: 20, color: theme.colorScheme.onSurfaceVariant),
+                  Expanded(child: Text(note)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 20),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => _undo(result),
+              icon: const Icon(Icons.undo),
+              label: const Text('Import rückgängig machen'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Was außer Text noch an den Einträgen von [lists] steht.
+  static String _details(List<TransferList> lists) {
+    final items = [for (final l in lists) ...l.items];
+    int count(bool Function(TransferItem i) test) => items.where(test).length;
+    final steps = items.fold(0, (n, i) => n + i.steps.length);
+    return [
+      for (final (n, one, many) in [
+        (count((i) => i.due != null), 'Termin', 'Termine'),
+        (count((i) => i.repeat != null), 'Wiederholung', 'Wiederholungen'),
+        (steps, 'Unteraufgabe', 'Unteraufgaben'),
+        (count((i) => i.tags.isNotEmpty), 'mit Tag', 'mit Tag'),
+        (count((i) => i.note.isNotEmpty), 'Notiz', 'Notizen'),
+        (items.fold(0, (n, i) => n + i.links.length), 'Link', 'Links'),
+        (items.fold(0, (n, i) => n + i.images.length), 'Bild', 'Bilder'),
+      ])
+        if (n > 0) '$n ${n == 1 ? one : many}',
+    ].join(', ');
   }
 
   List<Widget> _preview(BuildContext context, ImportSource source) {
@@ -389,7 +637,24 @@ class _ImportEditorState extends State<ImportEditor> {
           if (l.done > 0) '${l.done} erledigt',
         ].join(', ');
     return [
-      Text('Erkannt: ${source.format}', style: theme.textTheme.titleMedium),
+      Row(
+        spacing: 12,
+        children: [
+          Icon(Icons.check_circle_outline, color: theme.colorScheme.primary),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Erkannt: ${source.format}',
+                    style: theme.textTheme.titleMedium),
+                if (_details(source.lists) case final details
+                    when details.isNotEmpty)
+                  Text(details, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
+      ),
       if (several)
         Column(children: [
           for (final l in source.lists)
@@ -421,15 +686,18 @@ class _ImportEditorState extends State<ImportEditor> {
               children: [
                 Text(count(source.lists.single),
                     style: theme.textTheme.titleSmall),
-                for (final i in source.lists.single.items.take(5))
+                for (final i in source.lists.single.items
+                    .take(_all ? source.lists.single.items.length : 5))
                   Text(
                       '${i.done ? '☑' : '☐'} ${i.text}'
                       '${i.steps.isEmpty ? '' : ' (${i.steps.length} '
                           '${i.steps.length == 1 ? 'Unteraufgabe' : 'Unteraufgaben'})'}',
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                 if (source.lists.single.items.length > 5)
-                  Text('und ${source.lists.single.items.length - 5} weitere',
-                      style: theme.textTheme.bodySmall),
+                  TextButton(
+                    onPressed: () => setState(() => _all = !_all),
+                    child: Text(_all ? 'Weniger anzeigen' : 'Alle anzeigen'),
+                  ),
               ],
             ),
           ),
@@ -446,23 +714,24 @@ class _ImportEditorState extends State<ImportEditor> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Erledigte mitnehmen'),
           value: _withDone,
-          onChanged: (v) => setState(() => _withDone = v),
+          onChanged: (v) => setState(() {
+            _withDone = v;
+            _error = null;
+          }),
         ),
-      DropdownButtonFormField<String?>(
-        // Verschwindet die Liste, gilt wieder die Vorgabe.
-        key: ValueKey(into),
-        initialValue: into,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'Wohin?'),
-        items: [
-          DropdownMenuItem(
-              child: Text(several ? 'Neue Listen' : 'Neue Liste')),
-          for (final l in data.lists)
-            DropdownMenuItem(
-                value: l.id,
-                child: Text(l.name, overflow: TextOverflow.ellipsis)),
-        ],
-        onChanged: (id) => setState(() => _into = id),
+      PickerField(
+        label: 'Wohin?',
+        icon: Icons.drive_file_move_outlined,
+        value: switch (data.list(into)) {
+          null => several ? 'Neue Listen' : 'Neue Liste',
+          final l => [
+              l.name,
+              if (placeOf(data, l) case final place when place.isNotEmpty)
+                place,
+              if (l.audience != Audience.family) l.audience.label,
+            ].join(' · '),
+        },
+        onTap: _pickTarget,
       ),
       if (data.list(into) case final target?
           when needsTags(target, _chosen.toList(), withDone: _withDone))
@@ -472,7 +741,7 @@ class _ImportEditorState extends State<ImportEditor> {
         if (!several)
           TextField(
             controller: _name,
-            onChanged: (_) => _nameChosen = true,
+            onChanged: (_) => setState(() => _nameChosen = true),
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
                 labelText: 'Name',
@@ -532,15 +801,21 @@ class _ImportEditorState extends State<ImportEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (_result case final result?) return _done(context, result);
+    final plan = _plan(context.watch<AppState>().data);
     return EditorFrame(
       title: 'Importieren',
+      footer: _progress == null && plan == null
+          ? null
+          : _Status(plan: plan, progress: _progress),
       saveLabel: 'Importieren',
       onSave: _import,
       children: [
+        if (_reading) const LinearProgressIndicator(),
         FilledButton.tonalIcon(
           onPressed: _reading ? null : _pick,
           icon: const Icon(Icons.upload_file_outlined),
-          label: Text(_reading ? 'Moment …' : _file ?? 'Datei wählen',
+          label: Text(_reading ? 'Datei wird gelesen …' : _file ?? 'Datei wählen',
               overflow: TextOverflow.ellipsis),
         ),
         TextField(
@@ -554,7 +829,19 @@ class _ImportEditorState extends State<ImportEditor> {
               alignLabelWithHint: true),
         ),
         if (_error case final error?)
-          Text(error, style: TextStyle(color: theme.colorScheme.error)),
+          Row(
+            spacing: 12,
+            children: [
+              Icon(Icons.error_outline, color: theme.colorScheme.error),
+              Expanded(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(error,
+                      style: TextStyle(color: theme.colorScheme.error)),
+                ),
+              ),
+            ],
+          ),
         if (_source case final source?)
           ..._preview(context, source)
         else
@@ -567,4 +854,34 @@ class _ImportEditorState extends State<ImportEditor> {
       ],
     );
   }
+}
+
+/// Unten im Formular: was der Import tun wird, und während er läuft, wie weit
+/// er ist.
+class _Status extends StatelessWidget {
+  const _Status({this.plan, this.progress});
+
+  final String? plan;
+  final ({String text, double? value})? progress;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (progress case final progress?)
+                LinearProgressIndicator(value: progress.value),
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                child: Text(progress?.text ?? plan ?? ''),
+              ),
+            ],
+          ),
+        ),
+      );
 }
