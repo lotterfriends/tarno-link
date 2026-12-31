@@ -1751,12 +1751,16 @@ void main() {
 
   testWidgets('Notiz mit Tabelle: ansehen, kopieren, einfügen',
       (tester) async {
+    tester.view.physicalSize = const Size(360, 800) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.reset);
     init();
     await state.put(const Note(
         id: 'n',
         sort: 1,
         title: 'Plan',
-        text: 'Vorher\n| Tag | Essen |\n|---|--:|\n| Mo | **Suppe** |\nNachher'));
+        text: 'Vorher\n|  | Nr. | Essen | Preis |\n|---|---|---|--:|\n'
+            '| Mo | 1. | **Suppe** | 3 |\n| Di |\n| Mi | 2. |  | 4 |\n'
+            '| Do | | DE02120300000000202051 |\nNachher'));
     await start(tester);
     await tester.tap(find.text('Familie').last);
     await tester.pumpAndSettle();
@@ -1765,6 +1769,10 @@ void main() {
     expect(
         find.descendant(of: find.byType(Table), matching: find.text('Suppe')),
         findsOneWidget);
+    // Auch die letzte Spalte lässt sich ganz in Sicht schieben.
+    final table = find.byType(Table);
+    expect(tester.getRect(find.text('Preis')).right,
+        lessThanOrEqualTo(tester.getRect(table).right));
 
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -1784,7 +1792,8 @@ void main() {
         .firstWhere((b) => b.type == ContextMenuButtonType.copy)
         .onPressed!();
     await tester.pumpAndSettle();
-    expect(copied, 'Vorher\nTag\tEssen\nMo\tSuppe\nNachher');
+    expect(copied, 'Vorher\n\tNr.\tEssen\tPreis\nMo\t1.\tSuppe\t3\nDi\t\t\t\n'
+        'Mi\t2.\t\t4\nDo\t\tDE02120300000000202051\nNachher');
 
     await tester.tap(find.byTooltip('Notiz bearbeiten'));
     await tester.pumpAndSettle();
