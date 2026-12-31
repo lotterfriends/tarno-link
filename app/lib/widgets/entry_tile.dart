@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../wall_time.dart';
 import 'chore_tile.dart';
 import 'common.dart';
+import 'reappear.dart';
 
 /// Ein Kalendereintrag in der Tagesliste. Listeneinträge und Haushaltsaufgaben
 /// lassen sich hier auch abhaken.
@@ -59,79 +60,82 @@ class EntryTile extends StatelessWidget {
       ?e.item?.repeat?.label,
       if (e.item case final i? when i.pausedOn(today())) formatPause(i.pause!),
     ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: rowGap),
-      child: Card(
-        child: InkWell(
-          onTap: () => showEditor(
-              context,
-              event != null
-                  ? EventEditor(event: event, occurrence: e)
-                  : ItemEditor(item: e.item!, list: e.list!)),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(width: 5, color: entryColor(context, e, data)),
-                if (e.item case final item? when item.pausedOn(today()))
-                  ResumeButton(item)
-                else if (e.item case final item?)
-                  DoneCheckbox(
-                    label: '${item.text} erledigt',
-                    value: item.done,
-                    onChanged: (v) => state.setDone(item, v),
-                  )
-                else
-                  const SizedBox(width: 12),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(e.title,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                                decoration: e.done
-                                    ? TextDecoration.lineThrough
-                                    : null)),
-                        Text.rich(
-                            TextSpan(children: [
-                              if (overdue)
-                                TextSpan(
-                                    text: formatDue(e.start, !e.allDay),
-                                    style: TextStyle(
-                                        color: theme.colorScheme.error)),
-                              TextSpan(text: overdue ? ' · $details' : details),
-                            ]),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant)),
-                        if (excerpt case final text?)
-                          Text(text,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+    return Reappear(
+      id: e.sourceId,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: rowGap),
+        child: Card(
+          child: InkWell(
+            onTap: () => showEditor(
+                context,
+                event != null
+                    ? EventEditor(event: event, occurrence: e)
+                    : ItemEditor(item: e.item!, list: e.list!)),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(width: 5, color: entryColor(context, e, data)),
+                  if (e.item case final item? when item.pausedOn(today()))
+                    ResumeButton(item)
+                  else if (e.item case final item?)
+                    DoneCheckbox(
+                      label: '${item.text} erledigt',
+                      value: item.done,
+                      onChanged: (v) => state.setDone(item, v),
+                    )
+                  else
+                    const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(e.title,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                  decoration: e.done
+                                      ? TextDecoration.lineThrough
+                                      : null)),
+                          Text.rich(
+                              TextSpan(children: [
+                                if (overdue)
+                                  TextSpan(
+                                      text: formatDue(e.start, !e.allDay),
+                                      style: TextStyle(
+                                          color: theme.colorScheme.error)),
+                                TextSpan(text: overdue ? ' · $details' : details),
+                              ]),
                               style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant)),
-                      ],
+                          if (excerpt case final text?)
+                            Text(text,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant)),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                if (e.list?.audience case final audience?
-                    when audience != Audience.family)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: AudienceIcon(audience),
-                  ),
-                for (final p in e.people(data))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Center(
-                        child: Tooltip(
-                            message: p.name,
-                            child: PersonAvatar(p, radius: 14))),
-                  ),
-                const SizedBox(width: 12),
-              ],
+                  if (e.list?.audience case final audience?
+                      when audience != Audience.family)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: AudienceIcon(audience),
+                    ),
+                  for (final p in e.people(data))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Center(
+                          child: Tooltip(
+                              message: p.name,
+                              child: PersonAvatar(p, radius: 14))),
+                    ),
+                  const SizedBox(width: 12),
+                ],
+              ),
             ),
           ),
         ),

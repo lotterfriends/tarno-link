@@ -552,8 +552,26 @@ class AppState extends ChangeNotifier {
   Future<void> delete(Entity e) => update((d) => d.delete(e));
 
   /// Hakt [item] ab (oder wieder auf) und merkt sich, wer das wann war.
-  Future<void> setDone(ListItem item, bool done) => update((d) =>
-      d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now()));
+  Future<void> setDone(ListItem item, bool done) => update((d) {
+        d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now());
+        if (!done) return;
+        final now = d.items.where((i) => i.id == item.id).firstOrNull;
+        if (now?.next case final next?) markFollowed(next);
+      });
+
+  /// Was hier zuletzt durch Abhaken entstanden ist, und wann.
+  (String, DateTime)? _followed;
+
+  /// Merkt sich, dass [id] gerade auf etwas Abgehaktes folgt, siehe `Reappear`.
+  void markFollowed(String id) => _followed = (id, DateTime.now());
+
+  /// Nur kurz `true`, damit Späteres wie Scrollen nichts mehr ausblendet.
+  bool justFollowed(String id) => switch (_followed) {
+        (final last, final at) =>
+          last == id &&
+              DateTime.now().difference(at).abs() < const Duration(seconds: 1),
+        null => false,
+      };
 
   Future<void> resume(ListItem item) =>
       update((d) => d.resume(item.id, today()));

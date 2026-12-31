@@ -10,6 +10,7 @@ import '../screens/chore_editors.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import 'common.dart';
+import 'reappear.dart';
 
 /// Wer hier angemeldet ist; `null` ohne Konto.
 Person? _me(AppState state) => state.data.person(state.sync.account?.id);
@@ -63,9 +64,13 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
   }
   final before = state.data.choreScore(who?.id)?.number;
   var done = false;
-  await state.update((d) => done = d.finishChore(
-      entry.chore.id, entry.number, who?.id,
-      at: DateTime.now()));
+  await state.update((d) {
+    done = d.finishChore(entry.chore.id, entry.number, who?.id,
+        at: DateTime.now());
+    if (done) {
+      state.markFollowed(ChoreTurn.idOf(entry.chore.id, entry.number + 1));
+    }
+  });
   final after = state.data.choreScore(who?.id);
   final up = before != null && after != null && after.number > before;
   messenger
@@ -147,123 +152,126 @@ class ChoreTile extends StatelessWidget {
     final overdue = entry.overdueOn(today());
     final muted =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: rowGap),
-      child: Card(
-        child: InkWell(
-          onTap: manage
-              ? () => showEditor(context, ChoreEditor(chore: chore))
-              : null,
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (inCalendar)
-                  Container(
-                      width: 5,
-                      color: people.isEmpty
-                          ? scheme.primary
-                          : personColor(context, data, people.first)),
-                if (entry.done && !canReopen(state, entry.turn!.doneBy))
-                  const PointMark(done: true)
-                else
-                  DoneCheckbox(
-                    label: '${entry.title} erledigt',
-                    value: entry.done,
-                    onChanged: (v) => v
-                        ? _finish(context, entry)
-                        : confirmReopen(context, entry.turn!),
-                  ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(entry.title,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                                decoration: entry.done
-                                    ? TextDecoration.lineThrough
-                                    : null)),
-                        Text.rich(
-                          TextSpan(children: [
-                            if (showDay)
-                              TextSpan(
-                                  text: '${formatDayName(entry.due)} · ',
-                                  style: overdue
-                                      ? TextStyle(color: scheme.error)
-                                      : null),
-                            TextSpan(
-                                text: [
-                              if (inCalendar) AppModule.chores.label,
-                              formatPoints(entry.points),
-                              ?chore.repeat?.label,
-                            ].join(' · ')),
-                          ]),
-                          style: muted,
-                        ),
-                        if (chore.note.isNotEmpty && !inCalendar)
-                          Text(chore.note,
-                              maxLines: 4,
-                              overflow: TextOverflow.ellipsis,
-                              style: muted),
-                      ],
+    return Reappear(
+      id: ChoreTurn.idOf(chore.id, entry.number),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: rowGap),
+        child: Card(
+          child: InkWell(
+            onTap: manage
+                ? () => showEditor(context, ChoreEditor(chore: chore))
+                : null,
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (inCalendar)
+                    Container(
+                        width: 5,
+                        color: people.isEmpty
+                            ? scheme.primary
+                            : personColor(context, data, people.first)),
+                  if (entry.done && !canReopen(state, entry.turn!.doneBy))
+                    const PointMark(done: true)
+                  else
+                    DoneCheckbox(
+                      label: '${entry.title} erledigt',
+                      value: entry.done,
+                      onChanged: (v) => v
+                          ? _finish(context, entry)
+                          : confirmReopen(context, entry.turn!),
                     ),
-                  ),
-                ),
-                if (entry.isFree(data) && data.people.isNotEmpty)
-                  Center(
-                    // Bei großer Schrift bleibt sonst kein Platz für den Titel.
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 140),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: TextButton(
-                          onPressed: () => _claim(context),
-                          child: const Text('Übernehmen'),
-                        ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(entry.title,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                  decoration: entry.done
+                                      ? TextDecoration.lineThrough
+                                      : null)),
+                          Text.rich(
+                            TextSpan(children: [
+                              if (showDay)
+                                TextSpan(
+                                    text: '${formatDayName(entry.due)} · ',
+                                    style: overdue
+                                        ? TextStyle(color: scheme.error)
+                                        : null),
+                              TextSpan(
+                                  text: [
+                                if (inCalendar) AppModule.chores.label,
+                                formatPoints(entry.points),
+                                ?chore.repeat?.label,
+                              ].join(' · ')),
+                            ]),
+                            style: muted,
+                          ),
+                          if (chore.note.isNotEmpty && !inCalendar)
+                            Text(chore.note,
+                                maxLines: 4,
+                                overflow: TextOverflow.ellipsis,
+                                style: muted),
+                        ],
                       ),
                     ),
                   ),
-                for (final p in people)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Center(
-                        child: Tooltip(
-                            message: p.name,
-                            child: PersonAvatar(p, radius: 14))),
-                  ),
-                if (entry.done)
-                  const SizedBox(width: 12)
-                else
-                  Center(
-                    child: PopupMenuButton<_Action>(
-                      tooltip: 'Mehr zu ${entry.title}',
-                      onSelected: (a) => switch (a) {
-                        _Action.finishAs => _finish(context, entry, ask: true),
-                        _Action.release => state.update((d) =>
-                            d.releaseChore(chore.id, entry.number)),
-                        _Action.edit =>
-                          showEditor(context, ChoreEditor(chore: chore)),
-                      },
-                      itemBuilder: (_) => [
-                        if (data.people.isNotEmpty)
-                          const PopupMenuItem(
-                              value: _Action.finishAs,
-                              child: Text('Erledigt von …')),
-                        if (entry.isClaimed(data) &&
-                            (manage || people.single.id == me?.id))
-                          const PopupMenuItem(
-                              value: _Action.release,
-                              child: Text('Zurück in den Pool')),
-                        if (manage)
-                          const PopupMenuItem(
-                              value: _Action.edit, child: Text('Bearbeiten')),
-                      ],
+                  if (entry.isFree(data) && data.people.isNotEmpty)
+                    Center(
+                      // Bei großer Schrift bleibt sonst kein Platz für den Titel.
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 140),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: TextButton(
+                            onPressed: () => _claim(context),
+                            child: const Text('Übernehmen'),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
+                  for (final p in people)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Center(
+                          child: Tooltip(
+                              message: p.name,
+                              child: PersonAvatar(p, radius: 14))),
+                    ),
+                  if (entry.done)
+                    const SizedBox(width: 12)
+                  else
+                    Center(
+                      child: PopupMenuButton<_Action>(
+                        tooltip: 'Mehr zu ${entry.title}',
+                        onSelected: (a) => switch (a) {
+                          _Action.finishAs => _finish(context, entry, ask: true),
+                          _Action.release => state.update((d) =>
+                              d.releaseChore(chore.id, entry.number)),
+                          _Action.edit =>
+                            showEditor(context, ChoreEditor(chore: chore)),
+                        },
+                        itemBuilder: (_) => [
+                          if (data.people.isNotEmpty)
+                            const PopupMenuItem(
+                                value: _Action.finishAs,
+                                child: Text('Erledigt von …')),
+                          if (entry.isClaimed(data) &&
+                              (manage || people.single.id == me?.id))
+                            const PopupMenuItem(
+                                value: _Action.release,
+                                child: Text('Zurück in den Pool')),
+                          if (manage)
+                            const PopupMenuItem(
+                                value: _Action.edit, child: Text('Bearbeiten')),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
