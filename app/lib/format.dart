@@ -41,6 +41,22 @@ String formatDayName(DateTime t) => switch (
 String formatDue(DateTime t, bool hasTime) =>
     hasTime ? '${formatDayName(t)}, ${formatTime(t)}' : formatDayName(t);
 
+/// „5. Mai 2021“
+String formatBirthday(DateTime t) => DateFormat('d. MMMM y', _de).format(t);
+
+/// Alter für das Bild einer Person: „5J“, im ersten Lebensjahr „7M“.
+String formatAgeShort(int months) =>
+    months < 12 ? '${months}M' : '${months ~/ 12}J';
+
+/// Alter ausgeschrieben: „5 Jahre“, im ersten Lebensjahr „7 Monate“.
+String formatAge(int months) => switch (months) {
+      0 => 'Unter 1 Monat',
+      1 => '1 Monat',
+      < 12 => '$months Monate',
+      < 24 => '1 Jahr',
+      _ => '${months ~/ 12} Jahre',
+    };
+
 String formatPoints(int n) => n == 1 ? '1 Punkt' : '${formatNumber(n)} Punkte';
 
 String formatPause(ItemPause pause) => pause.until == null

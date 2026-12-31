@@ -5,8 +5,10 @@ import '../app_state.dart';
 import '../calendar.dart';
 import '../format.dart';
 import '../models.dart';
+import '../permissions.dart';
 import '../screens/event_editor.dart';
 import '../screens/list_editors.dart';
+import '../screens/person_editors.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import 'chore_tile.dart';
@@ -14,7 +16,8 @@ import 'common.dart';
 import 'reappear.dart';
 
 /// Ein Kalendereintrag in der Tagesliste. Listeneinträge und Haushaltsaufgaben
-/// lassen sich hier auch abhaken.
+/// lassen sich hier auch abhaken. Ein Geburtstag führt zur Person, dort lässt er
+/// sich ändern.
 class EntryTile extends StatelessWidget {
   const EntryTile(
       {super.key,
@@ -53,24 +56,30 @@ class EntryTile extends StatelessWidget {
     final data = state.data;
     final details = [
       if (showDay && !(e.allDay && e.firstDay != e.lastDay)) formatDayName(day),
-      if (!overdue && (e.item == null || !e.allDay)) formatEntryTime(e, day),
+      if (e.birthdayOf != null)
+        'Geburtstag'
+      else if (!overdue && (e.item == null || !e.allDay)) formatEntryTime(e, day),
       if (e.list != null) e.list!.name,
       if (event != null && event.location.isNotEmpty) event.location,
       ?event?.repeat?.label,
       ?e.item?.repeat?.label,
       if (e.item case final i? when i.pausedOn(today())) formatPause(i.pause!),
     ].join(' · ');
+    final editor = event != null
+        ? EventEditor(event: event, occurrence: e)
+        : e.item != null
+            ? ItemEditor(item: e.item!, list: e.list!)
+            : state.can(Permission.managePeople)
+                ? PersonEditor(person: e.birthdayOf)
+                : null;
     return Reappear(
       id: e.sourceId,
       child: Padding(
         padding: const EdgeInsets.only(bottom: rowGap),
         child: Card(
           child: InkWell(
-            onTap: () => showEditor(
-                context,
-                event != null
-                    ? EventEditor(event: event, occurrence: e)
-                    : ItemEditor(item: e.item!, list: e.list!)),
+            onTap:
+                editor == null ? null : () => showEditor(context, editor),
             child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -83,6 +92,12 @@ class EntryTile extends StatelessWidget {
                       label: '${item.text} erledigt',
                       value: item.done,
                       onChanged: (v) => state.setDone(item, v),
+                    )
+                  else if (e.birthdayOf != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Icon(Icons.cake_outlined,
+                          color: entryColor(context, e, data)),
                     )
                   else
                     const SizedBox(width: 12),

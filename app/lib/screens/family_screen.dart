@@ -33,12 +33,12 @@ const _upcomingDays = 60;
 const _shortCount = 3;
 
 /// Nächstes Vorkommen je Termin, damit ein wöchentlicher nicht alles füllt.
-List<CalendarEntry> upcoming(AppData data, String personId) {
+List<CalendarEntry> upcoming(AppState state, String personId) {
   final from = today();
   final seen = <String>{};
-  return entriesBetween(data, from, addDays(from, _upcomingDays),
+  return entriesBetween(state.data, from, addDays(from, _upcomingDays),
           CalendarFilter.person(personId))
-      .where((e) => !e.done && seen.add(e.sourceId))
+      .where((e) => state.shows(e) && !e.done && seen.add(e.sourceId))
       .toList();
 }
 
@@ -93,7 +93,7 @@ class FamilyScreen extends StatelessWidget {
                 for (final p in group)
                   Padding(
                     padding: const EdgeInsets.only(bottom: rowGap),
-                    child: _card(context, p, data),
+                    child: _card(context, p, state),
                   ),
               ],
             if (data.children.isEmpty && manage)
@@ -128,8 +128,8 @@ class FamilyScreen extends StatelessWidget {
     );
   }
 
-  Widget _card(BuildContext context, Person p, AppData data) {
-    final next = upcoming(data, p.id).firstOrNull;
+  Widget _card(BuildContext context, Person p, AppState state) {
+    final next = upcoming(state, p.id).firstOrNull;
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.all(12),
@@ -143,7 +143,7 @@ class FamilyScreen extends StatelessWidget {
                 : next == null
                     ? 'Keine Termine in nächster Zeit'
                     : '${formatDue(next.start, !next.allDay)}: ${next.title}'),
-            for (final d in data.diariesOf(p.id)) DiaryLine(d),
+            for (final d in state.data.diariesOf(p.id)) DiaryLine(d),
           ],
         ),
         trailing: const Icon(Icons.chevron_right),
@@ -215,7 +215,7 @@ class _PersonScreenState extends State<PersonScreen> {
     // Wird ein Konto mit einem Kind verknüpft, zeigt die Seite das Kind.
     final personId = person.id;
     final account = _account(state, person);
-    final entries = upcoming(data, personId);
+    final entries = upcoming(state, personId);
     final notes = data.notesOf(personId);
     final diaries = data.diariesOf(personId);
     final undated = data.undatedItemsOf(personId);
@@ -247,6 +247,15 @@ class _PersonScreenState extends State<PersonScreen> {
               Text(person.name,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium),
+              if (person.birthday case final born?)
+                Text(
+                    [
+                      formatBirthday(born),
+                      if (ageInMonths(born, today()) case final age
+                          when age >= 0)
+                        formatAge(age),
+                    ].join(' · '),
+                    textAlign: TextAlign.center),
               if (account != null)
                 Text(account,
                     textAlign: TextAlign.center,

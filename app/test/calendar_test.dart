@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tarno_link/calendar.dart';
+import 'package:tarno_link/format.dart';
 import 'package:tarno_link/item_repeat.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/wall_time.dart';
@@ -56,6 +57,93 @@ void main() {
           .toList();
       expect(days(e, '2027-01-01', '2027-01-31'), all, reason: '$repeat');
       expect(all.length, closeTo(count, 1), reason: '$repeat');
+    }
+  });
+
+  test('Alter in Monaten, auch am Monatsende und am 29. Februar', () {
+    for (final (born, day, months) in [
+      ('2021-05-05', '2026-05-04', 59),
+      ('2021-05-05', '2026-05-05', 60),
+      ('2026-05-31', '2026-06-29', 0),
+      ('2026-05-31', '2026-06-30', 1),
+      ('2024-02-29', '2026-02-27', 23),
+      ('2024-02-29', '2026-02-28', 24),
+      ('2026-12-05', '2027-01-04', 0),
+      ('2026-12-05', '2027-01-05', 1),
+      ('2026-05-05', '2026-05-04', -1),
+    ]) {
+      expect(ageInMonths(parseWall(born), parseWall(day)), months,
+          reason: '$born, $day');
+    }
+    expect([0, 11, 12, 23, 60].map(formatAgeShort),
+        ['0M', '11M', '1J', '1J', '5J']);
+    expect([0, 1, 11, 23, 24].map(formatAge),
+        ['Unter 1 Monat', '1 Monat', '11 Monate', '1 Jahr', '2 Jahre']);
+  });
+
+  test('Geburtstage stehen jedes Jahr ab der Geburt im Kalender', () {
+    final d = AppData()
+      ..put(Child(
+          id: 'mia', sort: 1, name: 'Mia', birthday: parseWall('2024-02-29')))
+      ..put(Member(
+          id: 'a', sort: 1, name: 'Anna', birthday: parseWall('1990-07-01')))
+      // Steht für Mia, die ihren eigenen Geburtstag hat.
+      ..put(Member(
+          id: 'm',
+          sort: 2,
+          name: 'Konto',
+          childId: 'mia',
+          birthday: parseWall('2000-01-01')))
+      ..put(Member(
+          id: 'weg',
+          sort: 3,
+          name: 'Weg',
+          removed: true,
+          birthday: parseWall('2000-01-01')))
+      ..put(const Note(id: 'n', sort: 1, personId: 'weg', text: 'x'));
+    List<(String, String)> show(Iterable<CalendarEntry> l) =>
+        [for (final e in l) (formatDay(e.firstDay), e.title)];
+    final from = parseWall('2023-08-01'), to = parseWall('2026-02-28');
+    expect(show(entriesBetween(d, from, to)), [
+      ('2024-02-29', 'Mia ist geboren'),
+      ('2024-07-01', 'Anna wird 34'),
+      ('2025-02-28', 'Mia wird 1'),
+      ('2025-07-01', 'Anna wird 35'),
+      ('2026-02-28', 'Mia wird 2'),
+    ]);
+    expect(
+        show(entriesBetween(d, from, to, const CalendarFilter.person('a')))
+            .length,
+        2);
+    expect(entriesBetween(d, from, to, const CalendarFilter.family()), isEmpty);
+    final all = allEntries(d, parseWall('2027-03-01'));
+    expect(show(all.upcoming),
+        [('2027-07-01', 'Anna wird 37'), ('2028-02-29', 'Mia wird 4')]);
+    expect(all.past, isEmpty);
+    // Am Tag selbst steht er noch an.
+    expect(show(nextBirthdays(d, parseWall('2027-07-01'))).toSet(),
+        {('2027-07-01', 'Anna wird 37'), ('2028-02-29', 'Mia wird 4')});
+
+    // Gespeichert und wieder gelesen.
+    for (final p in d.people.where((p) => p.birthday != null)) {
+      final read = p.kind.fromJson(p.toJson()) as Person;
+      expect(read.birthday, p.birthday);
+    }
+    expect(
+        d.member('a')!.copyWith(birthday: () => null).toJson(), isNot(contains('birthday')));
+  });
+
+  test('Beim Verknüpfen übernimmt das Kind den Geburtstag des Kontos', () {
+    final born = parseWall('2021-05-05'), other = parseWall('2020-01-01');
+    for (final (own, expected) in [(null, born), (other, other)]) {
+      final d = AppData()
+        ..put(Child(id: 'k', sort: 1, name: 'Mia', color: 3, birthday: own))
+        ..put(Member(
+            id: 'm', sort: 1, name: 'Mia', childRole: true, birthday: born))
+        ..relink('k', to: 'm');
+      final kid = d.child('k')!;
+      expect((kid.birthday, kid.color), (expected, 3));
+      expect(d.member('m')!.childId, 'k');
     }
   });
 

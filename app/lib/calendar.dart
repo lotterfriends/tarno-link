@@ -3,16 +3,18 @@ import 'models.dart';
 import 'wall_time.dart';
 
 /// Ein Vorkommen im Kalender: ein Termin (bzw. eine seiner Wiederholungen),
-/// ein Listeneintrag mit Termin oder eine Haushaltsaufgabe.
+/// ein Listeneintrag mit Termin, eine Haushaltsaufgabe oder ein Geburtstag.
 class CalendarEntry {
   const CalendarEntry.event(CalendarEvent this.event, this.start, this.end)
       : item = null,
         list = null,
-        chore = null;
+        chore = null,
+        birthdayOf = null;
 
   CalendarEntry.item(ListItem this.item, PlannerList this.list)
       : event = null,
         chore = null,
+        birthdayOf = null,
         start = item.due!,
         end = item.due!;
 
@@ -20,20 +22,42 @@ class CalendarEntry {
       : event = null,
         item = null,
         list = null,
+        birthdayOf = null,
         start = chore.due,
         end = chore.due;
+
+  /// Geburtstag von [birthdayOf] am Tag [start].
+  const CalendarEntry.birthday(Person this.birthdayOf, this.start)
+      : event = null,
+        item = null,
+        list = null,
+        chore = null,
+        end = start;
 
   final CalendarEvent? event;
   final ListItem? item;
   final PlannerList? list;
   final ChoreEntry? chore;
+  final Person? birthdayOf;
   final DateTime start;
   final DateTime end;
 
   /// Gleich für alle Vorkommen eines Termins oder einer Aufgabe.
-  String get sourceId => event?.id ?? item?.id ?? chore!.chore.id;
+  String get sourceId =>
+      event?.id ??
+      item?.id ??
+      chore?.chore.id ??
+      'birthday:${birthdayOf!.id}';
 
-  String get title => event?.title ?? item?.text ?? chore!.title;
+  String get title =>
+      event?.title ?? item?.text ?? chore?.title ?? _birthdayTitle;
+
+  String get _birthdayTitle {
+    final Person(:name, :birthday) = birthdayOf!;
+    final age = start.year - birthday!.year;
+    return age == 0 ? '$name ist geboren' : '$name wird $age';
+  }
+
   bool get allDay =>
       event?.allDay ?? (item == null || !item!.dueHasTime);
   bool get done => item?.done ?? chore?.done ?? false;
@@ -47,6 +71,7 @@ class CalendarEntry {
   /// Person seiner Liste.
   Set<Person> people(AppData data) {
     if (chore case final chore?) return {...chore.people(data)};
+    if (birthdayOf case final person?) return {person};
     if (item case final item?) {
       final assigned = data.assignedTo(item);
       return assigned.isNotEmpty ? assigned : {?data.person(list!.personId)};
@@ -89,6 +114,29 @@ Iterable<CalendarEntry> occurrences(
     final o = CalendarEntry.event(e, start, start.add(length));
     if (!o.lastDay.isBefore(from)) yield o;
   }
+}
+
+/// Geburtstage aller Personen von [from] bis [to] (einschließlich), auch der
+/// Tag der Geburt selbst.
+Iterable<CalendarEntry> birthdays(
+    AppData data, DateTime from, DateTime to) sync* {
+  for (final p in data.people) {
+    final born = p.birthday;
+    if (born == null || p is Member && p.removed) continue;
+    for (var year = from.year; year <= to.year; year++) {
+      final day = inMonth(DateTime.utc(year), born.month, born.day);
+      if (!day.isBefore(born) && !day.isBefore(from) && !day.isAfter(to)) {
+        yield CalendarEntry.birthday(p, day);
+      }
+    }
+  }
+}
+
+/// Je Person der nächste Geburtstag ab dem Tag [day].
+Iterable<CalendarEntry> nextBirthdays(AppData data, DateTime day) {
+  final seen = <String>{};
+  return birthdays(data, day, addDays(day, 366))
+      .where((e) => seen.add(e.sourceId));
 }
 
 /// Das Vorkommen von [e], das am Tag [day] läuft oder als nächstes kommt, sonst
@@ -139,6 +187,7 @@ List<CalendarEntry> entriesBetween(AppData data, DateTime from, DateTime to,
     [CalendarFilter filter = const CalendarFilter.all()]) {
   final out = <CalendarEntry>[
     for (final e in data.events) ...occurrences(e, from, to),
+    ...birthdays(data, from, to),
     for (final i in data.items)
       // Ohne Enddatum pausiert: Es steht kein nächster Termin fest.
       if (i.due != null &&
@@ -184,6 +233,7 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
   final chores = <String>{};
   for (final e in [
     for (final e in data.events) nearestOccurrence(e, today),
+    ...nextBirthdays(data, today),
     for (final i in [
       ...items.where((i) => !i.done),
       ...items.where((i) => i.done).toList()
@@ -205,7 +255,7 @@ List<CalendarEntry> overdueEntries(AppData data, DateTime today,
   ]) {
     if (!filter.matches(e, data)) continue;
     final over =
-        e.event == null ? e.done : e.lastDay.isBefore(today);
+        e.item != null || e.chore != null ? e.done : e.lastDay.isBefore(today);
     (over ? past : upcoming).add(e);
   }
   return (

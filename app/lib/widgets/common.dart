@@ -9,6 +9,7 @@ import '../format.dart';
 import '../icons.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../wall_time.dart';
 
 /// Ab dieser Breite stehen Bereiche nebeneinander.
 const wideLayout = 840.0;
@@ -95,7 +96,8 @@ class ServingsStepper extends StatelessWidget {
 }
 
 /// Bild einer Person, ohne Bild der Anfangsbuchstabe auf ihrer Farbe. Ein mit
-/// einem Kind verknüpftes Konto sieht aus wie das Kind.
+/// einem Kind verknüpftes Konto sieht aus wie das Kind. Ist es groß genug, steht
+/// unten rechts im Kreis das Alter, wenn der Geburtstag bekannt ist.
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar(this.person, {super.key, this.radius = 20});
 
@@ -104,14 +106,15 @@ class PersonAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.read<AppState>().data;
+    final state = context.read<AppState>();
+    final data = state.data;
     final shown = switch (person) {
       Member(:final childId) => data.child(childId) ?? person,
       Child() => person,
     };
     final color = personColor(context, data, shown);
     final bytes = _photoOf(shown, shown.photo);
-    return Container(
+    final picture = Container(
       width: radius * 2,
       height: radius * 2,
       alignment: Alignment.center,
@@ -125,6 +128,63 @@ class PersonAvatar extends StatelessWidget {
               gaplessPlayback: true,
               excludeFromSemantics: true)
           : _Initial(shown.name, color: color, size: radius),
+    );
+    final age = switch (shown.birthday) {
+      final born? when state.showAge && radius >= _minForAge => ageInMonths(born, today()),
+      _ => -1,
+    };
+    if (age < 0) return picture;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        picture,
+        Positioned(right: -2, bottom: -2, child: _Age(age, size: radius * .5 + 12)),
+      ],
+    );
+  }
+
+  /// Auf kleineren Bildern wäre das Alter nicht zu lesen.
+  static const _minForAge = 28;
+}
+
+/// Alter in einem Kreis: „5J“, bei Babys „7M“.
+class _Age extends StatelessWidget {
+  const _Age(this.months, {required this.size});
+
+  final int months;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'Alter: ${formatAge(months)}',
+      excludeSemantics: true,
+      child: Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * .1),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: scheme.primary,
+          border: Border.all(color: scheme.surface, width: 2),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            formatAgeShort(months),
+            textScaler: TextScaler.noScaling,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: size * .42,
+              height: 1,
+              fontWeight: FontWeight.w700,
+              color: scheme.onPrimary,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1037,7 +1097,7 @@ class PickerField extends StatelessWidget {
 }
 
 Future<DateTime?> pickDay(BuildContext context, DateTime initial,
-    {DateTime? first, DateTime? last}) async {
+    {DateTime? first, DateTime? last, bool yearFirst = false}) async {
   final from = first ?? DateTime.utc(2000);
   final d = await showDatePicker(
     context: context,
@@ -1046,6 +1106,8 @@ Future<DateTime?> pickDay(BuildContext context, DateTime initial,
     lastDate: last == null
         ? DateTime(2100, 12, 31)
         : DateTime(last.year, last.month, last.day),
+    initialDatePickerMode:
+        yearFirst ? DatePickerMode.year : DatePickerMode.day,
   );
   return d == null ? null : DateTime.utc(d.year, d.month, d.day);
 }

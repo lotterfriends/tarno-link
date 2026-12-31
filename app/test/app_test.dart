@@ -2212,6 +2212,105 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Geburtstag: Alter am Bild, im Kalender, wieder entfernen',
+      (tester) async {
+    init();
+    final now = today();
+    await state.update((d) => d
+      ..put(Child(
+          id: 'k',
+          sort: 1,
+          name: 'Mia',
+          birthday: DateTime.utc(now.year - 5, now.month)))
+      ..put(Child(id: 'b', sort: 2, name: 'Ben', birthday: addDays(now, -3)))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna')));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    expect(find.text('5J'), findsOneWidget);
+    expect(find.text('0M'), findsOneWidget);
+
+    // Heute geboren, über die Oberfläche eingetragen.
+    await tester.tap(find.widgetWithText(ListTile, 'Anna'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Anna bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Geburtstag'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('${now.year}').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text(formatBirthday(now)), findsOneWidget);
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.member('a')!.birthday, now);
+    expect(find.text('Anna ist geboren'), findsOneWidget);
+    expect(find.text('${formatBirthday(now)} · Unter 1 Monat'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kalender'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Anna ist geboren'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Geburtstag entfernen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.text('Anna ist geboren'), findsNothing);
+    expect((await Repository().load()).member('a')!.birthday, null);
+  });
+
+  testWidgets('Alter am Bild und Geburtstage im Kalender abschaltbar',
+      (tester) async {
+    init();
+    final now = today();
+    await state.put(Child(id: 'k', sort: 1, name: 'Mia', birthday: now));
+    await start(tester);
+    Future<void> open(String tab) async {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> toggle(String label) async {
+      await open('Einstellungen');
+      await tester.scrollUntilVisible(find.text(label), 200,
+          scrollable: find.byType(Scrollable).last);
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Mia ist geboren'), findsOneWidget);
+    await toggle('Geburtstage im Kalender');
+    await open('Kalender');
+    expect(find.text('Mia ist geboren'), findsNothing);
+    await open('Familie');
+    expect(find.text('Keine Termine in nächster Zeit'), findsOneWidget);
+    expect(find.text('0M'), findsOneWidget);
+    await tester.tap(find.byTooltip('Alles durchsuchen').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Geburtstag');
+    await tester.pumpAndSettle();
+    expect(find.text('Nichts gefunden.'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await toggle('Alter am Bild');
+    await open('Familie');
+    expect(find.text('0M'), findsNothing);
+    // Übersteht einen Neustart, der Geburtstag selbst bleibt.
+    for (final key in [Repository.kShowAge, Repository.kShowBirthdays]) {
+      expect(await Repository().loadFlag(key, orElse: true), isFalse);
+    }
+    expect(state.data.child('k')!.birthday, now);
+    await toggle('Geburtstage im Kalender');
+    await open('Kalender');
+    expect(find.text('Mia ist geboren'), findsOneWidget);
+  });
+
   testWidgets('Persönliche Notiz: Schloss, erst nach Rückfrage für alle',
       (tester) async {
     init();

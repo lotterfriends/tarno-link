@@ -31,7 +31,8 @@ class _PersonEventsScreenState extends State<PersonEventsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final person = data.person(widget.personId);
     if (person == null) {
       return Scaffold(
@@ -43,7 +44,8 @@ class _PersonEventsScreenState extends State<PersonEventsScreen> {
       );
     }
     final all = allEntries(data, today(), CalendarFilter.person(person.id));
-    final entries = _past ? all.past : all.upcoming;
+    final upcoming = all.upcoming.where(state.shows).toList();
+    final entries = _past ? all.past : upcoming;
     return Scaffold(
       appBar: AppBar(title: Text('Termine von ${person.name}')),
       floatingActionButton: AddButton(
@@ -61,7 +63,7 @@ class _PersonEventsScreenState extends State<PersonEventsScreen> {
                 segments: [
                   ButtonSegment(
                       value: false,
-                      label: Text('Kommende (${all.upcoming.length})')),
+                      label: Text('Kommende (${upcoming.length})')),
                   ButtonSegment(
                       value: true,
                       label: Text('Vergangene (${all.past.length})')),

@@ -69,6 +69,21 @@ void main() {
           {AppData? data, SearchScope scope = const SearchScope.all()}) =>
       search(data ?? _data(), q, scope: scope, now: now);
 
+  test('Geburtstage finden', () {
+    final d = _data()
+      ..put(Child(
+          id: 'mia', sort: 1, name: 'Mia', birthday: parseWall('2021-05-05')));
+    List<String> find(String q, [SearchScope scope = const SearchScope.all()]) =>
+        [
+          for (final e in search(d, q, scope: scope, now: DateTime(2027)).events)
+            if (e.birthdayOf != null) e.title,
+        ];
+    expect(find('geburtstag'), ['Mia wird 6']);
+    expect(find('geburtstag mia'), ['Mia wird 6']);
+    expect(find('mia'), isEmpty);
+    expect(find('geburtstag', const SearchScope.person('tom')), isEmpty);
+  });
+
   test('Findet überall, ohne Groß- und Kleinschreibung', () {
     final r = hits('  MILCH ');
     // Der Eintrag ohne Liste fehlt.

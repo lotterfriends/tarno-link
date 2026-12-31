@@ -70,11 +70,13 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final data = context.watch<AppState>().data;
+    final state = context.watch<AppState>();
+    final data = state.data;
     final scope = widget.scope;
     final person = data.person(scope.personId);
     final query = SearchQuery(_text.text);
     final found = search(data, _text.text, scope: scope);
+    found.events = found.events.where(state.shows).toList();
     return Scaffold(
       appBar: AppBar(
         title: SearchField(
@@ -129,7 +131,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     entry: e,
                     day: e.isOn(today()) ? today() : e.firstDay,
                     showDay: true,
-                    excerpt: query.excerpt(e.event!.note))),
+                    excerpt: query.excerpt(e.event?.note ?? ''))),
             ..._section('Haushalt', found.chores,
                 (c) => ChoreTile(c, key: ValueKey(c.chore.id), showDay: true)),
             ..._section('Notizen', found.notes, (n) => _note(n, query, data)),

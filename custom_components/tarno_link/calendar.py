@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .hub import Hub, TarnoLinkConfigEntry, TarnoLinkEntity, follow_entities
 from .planner import (
+    BIRTHDAY,
     REPEAT_FIELDS,
     Planner,
     UnsupportedRule,
@@ -34,6 +35,7 @@ from .planner import (
     format_wall,
     from_rule,
     occurrences,
+    parse_day,
     span,
     to_rule,
 )
@@ -61,10 +63,15 @@ async def async_setup_entry(
 def _to_event(event: Value, start: date | datetime, end: date | datetime) -> CalendarEvent:
     # Bei ganztägigen Terminen nennt Home Assistant den Tag danach.
     timed = isinstance(start, datetime)
-    rule = to_rule(event)
+    title = event["title"]
+    if birthday := event["id"].startswith(BIRTHDAY):
+        age = start.year - parse_day(event["start"]).year
+        title += f" wird {age}" if age else " ist geboren"
+    # Ohne Regel: Der Titel ist jedes Jahr ein anderer.
+    rule = None if birthday else to_rule(event)
     return CalendarEvent(
         uid=event["id"],
-        summary=event["title"],
+        summary=title,
         start=to_aware(start),
         end=to_aware(end) if timed else end + timedelta(days=1),
         description=event.get("note"),
@@ -111,7 +118,7 @@ class TarnoLinkCalendar(TarnoLinkEntity, CalendarEntity):
         planner = self._hub.planner
         if person := planner.person(self._person):
             self._attr_name = person["name"]
-        self._events = planner.events(self._person)
+        self._events = planner.events(self._person) + planner.birthdays(self._person)
 
     def _between(self, start: datetime, end: datetime) -> list[CalendarEvent]:
         first, last = dt_util.as_local(start).date(), dt_util.as_local(end).date()
@@ -144,6 +151,8 @@ class TarnoLinkCalendar(TarnoLinkEntity, CalendarEntity):
         self._hub.apply(planner)
 
     def _find(self, planner: Planner, uid: str) -> Value:
+        if uid.startswith(BIRTHDAY):
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="birthday")
         if not (event := planner.get("e", uid)):
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="event_not_found")
         return event

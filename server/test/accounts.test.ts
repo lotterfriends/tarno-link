@@ -536,7 +536,9 @@ function suite(name: string, makeStore: () => Promise<Store>) {
     test('Zweiter Faktor: TOTP und Wiederherstellungscodes, jeder nur einmal', async () => {
       const a = await family();
       const secret = randomBytes(20);
-      const code = (offset = 0) => totpCode(secret, currentStep() + offset);
+      // Fest: Beginnt mitten im Test der nächste Zeitschritt, wäre `code()` sonst ein neuer, noch gültiger Code.
+      const step = currentStep();
+      const code = (offset = 0) => totpCode(secret, step + offset);
       const enable = { op: 'totp-enable', secret: secret.toString('base64') };
       assert.equal((await call({ ...enable, auth: b64(32), code: code() }, a.token))['error'], ErrorCode.loginFailed);
       assert.equal((await call({ ...enable, auth: a.auth, code: code(5) }, a.token))['error'], ErrorCode.codeInvalid);

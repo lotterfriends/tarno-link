@@ -45,6 +45,8 @@ class Repository {
   static const kNotify = 'notify';
   static const kNotifyEvents = 'notify.events';
   static const kListCards = 'lists.cards';
+  static const kShowAge = 'birthdays.age';
+  static const kShowBirthdays = 'birthdays.calendar';
 
   /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät).
   static const _kCollapsed = 'lists.collapsed';
