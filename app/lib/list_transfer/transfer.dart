@@ -290,6 +290,9 @@ class ImportResult {
   /// Einträge, die für die Übertragung zu lang waren.
   int shortened = 0;
 
+  /// Namen an Listen und Einträgen, zu denen es hier keine Person gibt.
+  final unknownPeople = <String>{};
+
   void undo(AppData d) {
     // Auch, was inzwischen durch Abhaken darauf folgte.
     final series = {for (final i in items) (i.listId, i.series)};
@@ -398,6 +401,10 @@ ImportResult addLists(
         tagged: l.tagged,
         showImages: l.showImages,
       );
+      if (l.person?.trim() case final name?
+          when name.isNotEmpty && target.personId == null) {
+        result.unknownPeople.add(name);
+      }
       d.put(target);
       result.lists.add(target);
       result.groups.addAll([?target.personId ?? target.categoryId]);
@@ -430,6 +437,10 @@ ImportResult addLists(
       });
     sort += l.items.length;
     for (final (at, i) in items) {
+      result.unknownPeople.addAll([
+        for (final p in i.people)
+          if (p.trim().isNotEmpty && person(p) == null) p.trim(),
+      ]);
       var id = newId();
       if (i.series case final s?) {
         id = series.putIfAbsent(s, () => id);

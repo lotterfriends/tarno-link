@@ -9,6 +9,7 @@ import '../wall_time.dart';
 import '../screens/list_screen.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'move_lists.dart';
 
 typedef GroupAction = ({IconData icon, String label, VoidCallback onTap});
 
@@ -17,15 +18,18 @@ typedef GroupAction = ({IconData icon, String label, VoidCallback onTap});
 class ListGroup extends StatelessWidget {
   const ListGroup(
       {super.key,
-      required this.id,
+      required this.group,
       required this.name,
       required this.leading,
       required this.lists,
       this.emptyText,
       this.actions = const []});
 
-  /// ID der Kategorie oder Person, siehe [AppState.collapsed].
-  final String id;
+  /// Eine Kategorie oder Person.
+  final ListGroupKey group;
+
+  /// Siehe [AppState.collapsed].
+  String get id => (group.personId ?? group.categoryId)!;
   final String name;
   final Widget leading;
   final List<PlannerList> lists;
@@ -33,7 +37,10 @@ class ListGroup extends StatelessWidget {
   final List<GroupAction> actions;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListGroupTarget(group: group, child: _build(context));
+
+  Widget _build(BuildContext context) {
     final state = context.watch<AppState>();
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
@@ -59,7 +66,8 @@ class ListGroup extends StatelessWidget {
               ),
             ]),
           ),
-          if (expanded) ListGrid(lists, emptyText: emptyText),
+          if (expanded)
+            ListGrid(lists, emptyText: emptyText, movable: true),
         ],
       );
     }
@@ -129,7 +137,8 @@ class ListGroup extends StatelessWidget {
               border: Border(
                   left: BorderSide(color: scheme.outlineVariant, width: 2)),
             ),
-            child: ListGrid(lists, emptyText: emptyText, compact: true),
+            child: ListGrid(lists,
+                emptyText: emptyText, compact: true, movable: true),
           ),
       ],
     );
@@ -138,10 +147,18 @@ class ListGroup extends StatelessWidget {
 
 /// Karten der Listen, je nach Platz in mehreren Spalten.
 class ListGrid extends StatelessWidget {
-  const ListGrid(this.lists, {super.key, this.emptyText, this.compact = false});
+  const ListGrid(this.lists,
+      {super.key,
+      this.emptyText,
+      this.compact = false,
+      this.movable = false});
 
   /// Schmale Zeilen statt Karten.
   final bool compact;
+
+  /// [lists] sind eine ganze Gruppe und lassen sich durch langes Drücken
+  /// verschieben, siehe [ListDragArea].
+  final bool movable;
 
   final List<PlannerList> lists;
   final String? emptyText;
@@ -168,10 +185,19 @@ class ListGrid extends StatelessWidget {
         spacing: gap,
         runSpacing: compact ? 0 : gap,
         children: [
-          for (final l in lists)
+          for (final (i, l) in lists.indexed)
             SizedBox(
+                key: ValueKey(l.id),
                 width: width,
-                child: (compact ? _row : _card)(context, l, _open(l, data))),
+                child: switch ((compact ? _row : _card)(
+                    context, l, _open(l, data))) {
+                  final tile when movable => DraggableList(
+                      list: l,
+                      next: lists.elementAtOrNull(i + 1)?.id,
+                      sideways: columns > 1,
+                      child: tile),
+                  final tile => tile,
+                }),
         ],
       );
     });

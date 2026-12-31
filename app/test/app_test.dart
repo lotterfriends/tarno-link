@@ -187,6 +187,214 @@ void main() {
     expect(state.collapsed, {'einkaufen'});
   });
 
+  for (final cards in [false, true]) {
+    testWidgets('Listen ziehen, ${cards ? 'mit Karten' : 'kompakt'}',
+        (tester) async {
+      init();
+      state.listCards = cards;
+      await state.update((d) {
+        ListsScreen.addExamples(d);
+        d
+          ..put(const ListCategory(id: 'x', sort: 2, name: 'Schule'))
+          ..put(const Child(id: 'k', sort: 1, name: 'Mia'));
+      });
+      await state.setCollapsed('x', true);
+      await start(tester);
+      await tester.tap(find.text('Listen').last);
+      await tester.pumpAndSettle();
+      List<String> names(ListGroupKey g) =>
+          [for (final l in state.data.listsIn(g)) l.name];
+      const shop = (personId: null, categoryId: 'einkaufen');
+      const school = (personId: null, categoryId: 'x');
+      const mia = (personId: 'k', categoryId: null);
+
+      /// Zieht [name] auf [onto], das erst beim Ziehen erscheinen kann.
+      Future<void> drag(String name, String onto, {double dy = 0}) async {
+        final g = await tester.startGesture(tester.getCenter(find.text(name)));
+        await tester.pump(const Duration(milliseconds: 600));
+        await g.moveBy(const Offset(0, 30));
+        await tester.pump();
+        await g.moveTo(tester.getCenter(find.text(onto).first) + Offset(0, dy));
+        await tester.pump();
+        await g.up();
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Mia'), findsNothing);
+      await drag('Angebote', 'Supermarkt', dy: -15);
+      expect(names(shop), ['Angebote', 'Supermarkt', 'Drogeriemarkt']);
+      await drag('Angebote', 'Supermarkt', dy: 15);
+      expect(names(shop), ['Supermarkt', 'Angebote', 'Drogeriemarkt']);
+
+      // Eine zugeklappte Gruppe geht dabei auf.
+      await drag('Supermarkt', 'Schule');
+      expect(names(school), ['Supermarkt']);
+      expect(state.collapsed, isEmpty);
+      expect(find.text('Supermarkt'), findsOneWidget);
+
+      // Wer noch keine Liste hat, erscheint nur beim Ziehen.
+      await drag('Angebote', 'Mia');
+      expect(names(mia), ['Angebote']);
+      await drag('Angebote', 'Ohne Kategorie');
+      expect(names(ungrouped), ['Angebote']);
+      expect(find.text('Mia'), findsNothing);
+      final saved = await Repository().load();
+      expect(saved.list('angebote')!.categoryId, isNull);
+
+      // Verschwindet die Liste beim Ziehen, passiert nichts.
+      final g = await tester
+          .startGesture(tester.getCenter(find.text('Drogeriemarkt')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await g.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await state.update((d) => d.delete(d.list('drogeriemarkt')!));
+      await tester.pump();
+      await g.moveTo(tester.getCenter(find.text('Supermarkt')));
+      await tester.pump();
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(names(school), ['Supermarkt']);
+    });
+  }
+
+  testWidgets('Beim Ziehen am Rand rollt die Übersicht mit', (tester) async {
+    init();
+    await state.update((d) {
+      for (var i = 10; i < 60; i++) {
+        d.put(PlannerList(id: '$i', sort: i, name: 'Liste $i'));
+      }
+    });
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .state<ScrollableState>(find.ancestor(
+            of: find.text('Liste 10'), matching: find.byType(Scrollable)))
+        .position;
+    final g = await tester.startGesture(tester.getCenter(find.text('Liste 10')));
+    await tester.pump(const Duration(milliseconds: 600));
+    final edge = tester.getRect(find.byType(ListsScreen)).bottom - 5;
+    // Auch wenn der Finger dort stillhält und die Liste aus dem Bild ist.
+    await g.moveTo(Offset(200, edge));
+    for (var i = 0; i < 400; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(scroll.pixels, scroll.maxScrollExtent);
+    final row = tester.getRect(find.text('Liste 55')).center;
+    await g.moveTo(row);
+    await tester.pump();
+    // Rollt es unter dem ruhenden Finger weiter, gilt, was jetzt dort ist.
+    scroll.jumpTo(scroll.pixels - 48 * 5);
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    final stopped = scroll.pixels;
+    await tester.pump(const Duration(seconds: 1));
+    expect(scroll.pixels, stopped);
+    final ids = [for (final l in state.data.lists) l.id];
+    expect(ids.first, '11');
+    expect(ids.indexOf('10'), closeTo(ids.indexOf('50'), 1));
+  });
+
+  testWidgets('Listen lange drücken: zweiter Finger, kleines Zittern',
+      (tester) async {
+    init();
+    await state.update(ListsScreen.addExamples);
+    await state.update(
+        (d) => d.put(const Child(id: 'k', sort: 1, name: 'Mia', color: 0)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    List<String> order() => [for (final l in state.data.lists) l.id];
+
+    // Ein zweiter Finger beendet das Ziehen nicht und hält es nicht fest.
+    final a = await tester.startGesture(tester.getCenter(find.text('Angebote')),
+        pointer: 71);
+    await tester.pump(const Duration(milliseconds: 200));
+    final b = await tester
+        .startGesture(tester.getCenter(find.text('Einkaufen')), pointer: 72);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Mia'), findsOneWidget);
+    await b.cancel();
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsNothing);
+    await a.moveTo(
+        tester.getCenter(find.text('Supermarkt')) - const Offset(0, 15));
+    await tester.pump();
+    await a.up();
+    await tester.pumpAndSettle();
+    expect(find.text('Mia'), findsNothing);
+    expect(order(), ['angebote', 'supermarkt', 'drogeriemarkt']);
+
+    // Knapp auf die nächste Zeile gerutscht: nur die Auswahl, kein Verschieben.
+    final g = await tester.startGesture(
+        tester.getCenter(find.text('Angebote')) + const Offset(0, 19));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, 10));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(order(), ['angebote', 'supermarkt', 'drogeriemarkt']);
+  });
+
+  testWidgets('Listen ohne Ziehen verschieben', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    List<String> shop() => [
+          for (final l
+              in state.data.listsIn((personId: null, categoryId: 'einkaufen')))
+            l.id,
+        ];
+    await tap(find.text('Listen').last);
+    // Lange drücken, ohne zu ziehen.
+    await tester.longPress(find.text('Angebote'));
+    await tester.pumpAndSettle();
+    expect(find.text('Platz 3 von 3'), findsOneWidget);
+    await tap(find.byTooltip('Nach oben'));
+    expect(find.text('Platz 2 von 3'), findsOneWidget);
+    await tap(find.byTooltip('Nach oben'));
+    expect(shop(), ['angebote', 'supermarkt', 'drogeriemarkt']);
+    await tap(find.byTooltip('Nach unten'));
+    expect(shop(), ['supermarkt', 'angebote', 'drogeriemarkt']);
+    await tap(find.text('Mia'));
+    expect(find.text('„Angebote“ nach „Mia“ verschoben'), findsOneWidget);
+    expect(state.data.list('angebote')!.personId, 'k');
+
+    await tap(find.text('Supermarkt'));
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Liste verschieben'));
+    await tap(find.widgetWithText(ListTile, 'Mia'));
+    expect(state.data.listsOf('k').map((l) => l.id),
+        ['angebote', 'supermarkt']);
+
+    // Auf der Seite der Person lassen sie sich auch ziehen.
+    await tap(find.byType(BackButton));
+    await tap(find.text('Familie').last);
+    await tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.ensureVisible(find.text('Supermarkt'));
+    await tester.pumpAndSettle();
+    final to = tester.getCenter(find.text('Angebote')) - const Offset(0, 20);
+    final g =
+        await tester.startGesture(tester.getCenter(find.text('Supermarkt')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveTo(to);
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(state.data.listsOf('k').map((l) => l.id),
+        ['supermarkt', 'angebote']);
+  });
+
   testWidgets('Listenübersicht wieder mit Karten', (tester) async {
     init();
     await state.update((d) {
@@ -1363,6 +1571,7 @@ void main() {
     await tap(find.text('Einkaufen').last);
     await tap(find.widgetWithText(FilledButton, 'Importieren'));
     expect(find.text('3 Einträge importiert'), findsOneWidget);
+    expect(find.text('Einkaufen · 3 Einträge'), findsOneWidget);
     final list = state.data.lists.last;
     expect((list.name, list.icon, list.categoryId),
         ('Schule', '🎒', 'einkaufen'));
@@ -1370,7 +1579,8 @@ void main() {
         [('Hefte', false, null), ('Kleber', false, 'Wichtig'),
           ('Stifte', true, null)]);
 
-    await tap(find.text('Schule'));
+    // Von dort geht es gleich in die Liste.
+    await tap(find.text('Schule').last);
     await tap(find.byTooltip('Mehr'));
     await tap(find.text('Liste exportieren'));
     await tap(find.text('Speichern'));
@@ -1388,10 +1598,105 @@ void main() {
     expect(find.textContaining('Bitte eine Datei wählen'), findsOneWidget);
     await tester.enterText(find.byType(TextField).last, '- Lineal');
     await tester.pumpAndSettle();
+    expect(find.text('1 Eintrag kommt in „Schule“ (Einkaufen).'),
+        findsOneWidget);
     await tap(find.widgetWithText(FilledButton, 'Importieren'));
     expect(state.data.itemsOf(list.id), hasLength(4));
-    await tap(find.text('Rückgängig'));
+    await tap(find.text('Import rückgängig machen'));
     expect(state.data.itemsOf(list.id), hasLength(3));
+    expect(find.text('Import zurückgenommen'), findsOneWidget);
+  });
+
+  testWidgets('Ziel des Imports: Gruppe und Person, danach was wegfiel',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const ListCategory(id: 'k', sort: 1, name: 'Schule'))
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const Child(id: 'tom', sort: 2, name: 'Tom'))
+      ..put(const PlannerList(id: 'a', sort: 1, name: 'Packen'))
+      ..put(const PlannerList(
+          id: 'b', sort: 2, name: 'Packen', categoryId: 'k'))
+      ..put(const PlannerList(
+          id: 'c', sort: 3, name: 'Packen', personId: 'mia')));
+    FilePickerPlatform.instance = FakePicker(
+        utf8.encode(jsonEncode({
+          'format': 'tarno-link/lists',
+          'version': 1,
+          'lists': [
+            {
+              'name': 'Neu',
+              'items': [
+                {'text': 'Hefte', 'due': '2027-01-05', 'people': ['Lea']},
+                {'text': 'Stifte', 'done': true},
+              ],
+            },
+          ],
+        })),
+        name: 'a.json');
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    expect(find.text('1 Termin'), findsOneWidget);
+    expect(find.text('Neue Liste „Neu“ mit 2 Einträgen.'), findsOneWidget);
+
+    await tap(find.text('Wohin?'));
+    final dialog = find.byType(SimpleDialog);
+    Finder inDialog(String text) =>
+        find.descendant(of: dialog, matching: find.text(text));
+    expect(inDialog('Packen'), findsNWidgets(3));
+    for (final group in ['Ohne Kategorie', 'Schule', 'Mia']) {
+      expect(inDialog(group), findsOneWidget);
+    }
+    // Ohne Listen auch keine Überschrift.
+    expect(inDialog('Tom'), findsNothing);
+    await tap(inDialog('Packen').last);
+    expect(find.text('Packen · Mia'), findsOneWidget);
+    await tap(find.text('Erledigte mitnehmen'));
+    expect(find.text('1 Eintrag kommt in „Packen“ (Mia).'), findsOneWidget);
+
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.text('1 Eintrag importiert'), findsOneWidget);
+    expect(find.text('Mia · 1 Eintrag'), findsOneWidget);
+    expect(find.text('1 erledigter Eintrag blieb weg.'), findsOneWidget);
+    expect(find.textContaining('keine Person mit dem Namen Lea'),
+        findsOneWidget);
+    await tap(find.text('Fertig'));
+    expect(state.data.itemsOf('c').single.text, 'Hefte');
+
+    // Zweimal getippt schließt trotzdem nur den Import.
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(state.data.lists, hasLength(4));
+    final undo = find.text('Import rückgängig machen');
+    await tester.tap(undo);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(state.data.lists, hasLength(3));
+    expect(find.byTooltip('Neue Liste'), findsOneWidget);
+
+    // Geschlossen, während er noch läuft: Der Hinweis steht dann unten.
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Importieren'));
+    await tester.tap(find.byTooltip('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(state.data.lists, hasLength(4));
+    expect(find.textContaining('2 Einträge importiert. Hier gibt es keine'),
+        findsOneWidget);
+    expect(find.text('Rückgängig'), findsOneWidget);
   });
 
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',

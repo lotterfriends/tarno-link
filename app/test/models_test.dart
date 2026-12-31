@@ -24,7 +24,7 @@ void main() {
 
     String order(AppData d) => d.notesOf(null).map((n) => n.id).join();
     String sorts(AppData d) =>
-        [for (var i = 0; i < 4; i++) d.table(Kind.notePlace)['$i']?.sort ?? '-'].join(' ');
+        [for (var i = 0; i < 4; i++) d.table(Kind.place)['$i']?.sort ?? '-'].join(' ');
 
     final wide = [10000, 20000, 30000, 40000];
     var d = data(wide)..moveNote('3', after: '0');
@@ -35,10 +35,10 @@ void main() {
     // Der Platz zieht mit um und verschwindet mit der Notiz.
     final private = d.setNoteAudience(d.note('3')!, Audience.personal);
     expect(order(d), '0${private}12');
-    expect(d.part(Audience.personal).table(Kind.notePlace).keys, [private]);
-    expect(d.part(Audience.family).table(Kind.notePlace), isEmpty);
+    expect(d.part(Audience.personal).table(Kind.place).keys, [private]);
+    expect(d.part(Audience.family).table(Kind.place), isEmpty);
     d.delete(d.note(private)!);
-    expect(d.table(Kind.notePlace), isEmpty);
+    expect(d.table(Kind.place), isEmpty);
     d = data(wide)..moveNote('2');
     expect((order(d), sorts(d)), ('2013', '- - 9000 -'));
     d = data(wide)..moveNote('0', after: '3');
@@ -54,6 +54,65 @@ void main() {
       ..moveNote('weg')
       ..moveNote('0', after: 'andere');
     expect((order(d), sorts(d)), ('0123', '- - - -'));
+  });
+
+  test('Listen anordnen und in andere Gruppen verschieben', () {
+    const k = (personId: null, categoryId: 'k');
+    const mia = (personId: 'mia', categoryId: null);
+    final d = AppData()
+      ..put(const ListCategory(id: 'k', sort: 1, name: 'K'))
+      ..put(const Child(id: 'mia', sort: 1, name: 'Mia'))
+      ..put(const Member(id: 'konto', sort: 1, name: 'Mia', childId: 'mia'));
+    for (final (i, id) in ['a', 'b', 'c'].indexed) {
+      d.put(PlannerList(
+          id: id, sort: i * 10000, name: id, categoryId: 'k', memo: true));
+    }
+    d
+      ..put(const PlannerList(id: 'm', sort: 5, name: 'm', personId: 'konto'))
+      ..put(const PlannerList(id: 'o', sort: 5, name: 'o', categoryId: 'weg'));
+    String order(ListGroupKey g) => d.listsIn(g).map((l) => l.id).join();
+    int places() => d.table(Kind.place).length;
+    expect((order(k), order(mia), order(ungrouped)), ('abc', 'm', 'o'));
+
+    // Wo sie schon steht, ändert sich nichts.
+    final before = d.list('a')!.toJson();
+    d
+      ..moveList('a', k, before: 'b')
+      ..moveList('a', k, before: 'a')
+      ..moveList('c', k)
+      ..moveList('m', mia);
+    expect((order(k), places()), ('abc', 0));
+    d.moveList('c', k, before: 'a');
+    expect(order(k), 'cab');
+    d.moveList('c', k, before: 'b');
+    expect(order(k), 'acb');
+    d.moveList('a', k);
+    expect(order(k), 'cba');
+    // Nur der Platz ist neu, nicht die Liste.
+    expect(d.list('a')!.toJson(), before);
+
+    d.moveList('b', mia, before: 'm');
+    expect((order(k), order(mia)), ('ca', 'bm'));
+    expect(d.list('b')!.memo, isTrue);
+    d.moveList('b', ungrouped);
+    expect((order(mia), order(ungrouped)), ('m', 'ob'));
+    // Steht das Ziel inzwischen woanders, kommt sie ans Ende.
+    d.moveList('o', k, before: 'm');
+    expect(order(k), 'cao');
+
+    expect(d.moveList('weg', k), isFalse);
+    expect(d.moveList('a', (personId: 'weg', categoryId: null)), isFalse);
+    expect(d.moveList('a', (personId: null, categoryId: 'weg')), isFalse);
+    expect(order(k), 'cao');
+
+    // Der Platz zieht mit um und verschwindet mit der Liste.
+    d.moveList('o', k, before: 'c');
+    final id = d.setAudience(d.list('o')!, Audience.parents);
+    expect(order(k), '${id}ca');
+    expect(d.part(Audience.parents).table(Kind.place).keys, [id]);
+    expect(d.table(Kind.place)['o'], isNull);
+    d.delete(d.list(id)!);
+    expect(d.table(Kind.place)[id], isNull);
   });
 
   test('Kind löschen nimmt mit, was nur dazu gehört', () {

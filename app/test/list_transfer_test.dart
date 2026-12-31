@@ -500,6 +500,13 @@ void main() {
       expect(to.categories, isEmpty);
     });
 
+    test('Unbekannte Person einer Liste wird gemeldet', () {
+      final lists = [
+        TransferList('Neu', person: 'Lea')..items.add(TransferItem('Hefte')),
+      ];
+      expect(addLists(AppData(), lists).unknownPeople, {'Lea'});
+    });
+
     test('In eine bestehende Liste, ohne Erledigtes', () {
       final d = full();
       final before = d.itemsOf('l').length;
