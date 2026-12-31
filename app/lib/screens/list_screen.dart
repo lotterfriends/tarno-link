@@ -16,6 +16,7 @@ import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
 import '../widgets/item_text.dart';
 import '../widgets/move_items.dart';
+import '../widgets/reappear.dart';
 import '../widgets/repeat_picker.dart';
 import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
@@ -357,10 +358,12 @@ class _ListScreenState extends State<ListScreen> {
         onLongPress: item.done ? null : () => moveItems(context, [item]),
       ),
     );
-    return Padding(
-      key: ValueKey(item.id),
-      padding: const EdgeInsets.only(bottom: rowGap),
-      child: Card(child: tile),
+    return Reappear(
+      id: item.id,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: rowGap),
+        child: Card(child: tile),
+      ),
     );
   }
 
