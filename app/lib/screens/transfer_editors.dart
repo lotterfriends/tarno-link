@@ -208,6 +208,7 @@ class _ImportEditorState extends State<ImportEditor> {
   ImportResult? _result;
   int _brokenImages = 0;
   int _leftOut = 0;
+  bool _undoing = false;
 
   @override
   void dispose() {
@@ -404,13 +405,15 @@ class _ImportEditorState extends State<ImportEditor> {
     }
     final state = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
-    if (_into != null && state.data.list(_into) == null) {
-      setState(() => _into = null);
+    bool listGone() {
+      if (mounted) setState(() => _into = null);
       messenger.showSnackBar(const SnackBar(
           content: Text('Die Liste gibt es nicht mehr. Bitte wähle neu, '
               'wohin die Einträge sollen.')));
       return false;
     }
+
+    if (_into != null && state.data.list(_into) == null) return listGone();
     if (_into == null && !state.canUse(_audience)) {
       // Das Konto ist inzwischen ein Kinderkonto.
       setState(() => _audience = Audience.personal);
@@ -424,7 +427,13 @@ class _ImportEditorState extends State<ImportEditor> {
           'schalte „Erledigte mitnehmen“ ein.');
       return false;
     }
+    // Was jetzt gewählt ist, gilt, auch wenn die Bilder lange dauern.
+    FocusManager.instance.primaryFocus?.unfocus();
+    final route = ModalRoute.of(context);
+    final (into, audience, withDone) = (_into, _audience, _withDone);
+    final (fileCategories, category) = (_fileCategories, _category);
     final lists = _lists;
+    _leftOut = lists.fold(0, (n, l) => n + l.items.length) - _count;
     if (source.lists.length == 1 && _into == null) {
       lists.single.name = _name.text.trim();
     }
@@ -433,7 +442,7 @@ class _ImportEditorState extends State<ImportEditor> {
       for (final l in lists)
         for (final i in l.items)
           if (i.images.isNotEmpty)
-            if (imageOwner(l, i, withDone: _withDone) case final owner?)
+            if (imageOwner(l, i, withDone: withDone) case final owner?)
               (i, owner),
     ];
     final images = <TransferItem, List<NewItemImage>>{};
@@ -442,25 +451,26 @@ class _ImportEditorState extends State<ImportEditor> {
           '${withImages.length} …', n / withImages.length);
       images[owner] = await _imagesOf(item);
     }
-    _leftOut = lists.fold(0, (n, l) => n + l.items.length) - _count;
     await _show('Einträge werden angelegt …');
     late ImportResult result;
     await state.update(images: {
       for (final i in images.values.expand((i) => i)) ...i.contents,
     }, (d) {
       result = addLists(d, lists,
-          into: _into,
-          audience: _audience,
-          fileCategories: _fileCategories,
-          categoryId: _category,
-          withDone: _withDone,
+          into: into,
+          audience: audience,
+          fileCategories: fileCategories,
+          categoryId: category,
+          withDone: withDone,
           images: images);
     });
+    if (into != null && result.items.isEmpty) return listGone();
     // In einer zugeklappten Gruppe wären sie sonst nicht zu sehen.
     for (final group in result.groups) {
       await state.setCollapsed(group, false);
     }
-    if (mounted) {
+    // Beim Schließen ist das Fenster noch kurz da, aber nicht mehr aktiv.
+    if (mounted && (route?.isActive ?? false)) {
       setState(() => _result = result);
       return false;
     }
@@ -468,7 +478,8 @@ class _ImportEditorState extends State<ImportEditor> {
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-        content: Text(_imported(result)),
+        content: Text(
+            ['${_imported(result)}.', ..._losses(result)].join(' ')),
         persist: false,
         action: SnackBarAction(
             label: 'Rückgängig', onPressed: () => state.update(result.undo)),
@@ -483,15 +494,43 @@ class _ImportEditorState extends State<ImportEditor> {
           ? 'Liste importiert'
           : '${_entries(result.items.length)} importiert';
 
+  /// Was beim Import wegfiel oder sich änderte, je ein Satz.
+  List<String> _losses(ImportResult result) => [
+        if (_leftOut > 0)
+          _leftOut == 1
+              ? '1 erledigter Eintrag blieb weg.'
+              : '$_leftOut erledigte Einträge blieben weg.',
+        if (result.shortened > 0)
+          'Bei ${_withEntries(result.shortened)} war der Inhalt zu lang und '
+              'ist gekürzt.',
+        if (_brokenImages > 0)
+          _brokenImages == 1
+              ? '1 Bild ließ sich nicht lesen und fehlt.'
+              : '$_brokenImages Bilder ließen sich nicht lesen und fehlen.',
+        if (result.unknownPeople.isNotEmpty)
+          'Hier gibt es keine Person mit dem Namen '
+              '${result.unknownPeople.join(', ')}, die Zuordnung entfällt.',
+      ];
+
   Future<void> _undo(ImportResult result) async {
+    if (_undoing) return;
+    setState(() => _undoing = true);
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    await context.read<AppState>().update(result.undo);
+    final route = ModalRoute.of(context);
+    var text = 'Import zurückgenommen';
+    try {
+      await context.read<AppState>().update(result.undo);
+      // Sonst träfe es die Seite darunter.
+      if (route?.isCurrent ?? false) navigator.pop();
+    } catch (e) {
+      debugPrint('Import nicht zurückgenommen: $e');
+      text = 'Das hat nicht geklappt. Ist der Speicher voll?';
+      if (mounted) setState(() => _undoing = false);
+    }
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-          const SnackBar(content: Text('Import zurückgenommen')));
-    if (mounted) navigator.pop();
+      ..showSnackBar(SnackBar(content: Text(text)));
   }
 
   void _open(PlannerList list) {
@@ -507,22 +546,6 @@ class _ImportEditorState extends State<ImportEditor> {
     final data = context.watch<AppState>().data;
     final theme = Theme.of(context);
     final items = result.items.where((i) => data.table(Kind.item)[i.id] != null);
-    final notes = [
-      if (_leftOut > 0)
-        _leftOut == 1
-            ? '1 erledigter Eintrag blieb weg.'
-            : '$_leftOut erledigte Einträge blieben weg.',
-      if (result.shortened > 0)
-        'Bei ${_withEntries(result.shortened)} war der Inhalt zu lang und ist '
-            'gekürzt.',
-      if (_brokenImages > 0)
-        _brokenImages == 1
-            ? '1 Bild ließ sich nicht lesen und fehlt.'
-            : '$_brokenImages Bilder ließen sich nicht lesen und fehlen.',
-      if (result.unknownPeople.isNotEmpty)
-        'Hier gibt es keine Person mit dem Namen '
-            '${result.unknownPeople.join(', ')}, die Zuordnung entfällt.',
-    ];
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -531,7 +554,7 @@ class _ImportEditorState extends State<ImportEditor> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: FilledButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: _undoing ? null : () => Navigator.pop(context),
                 child: const Text('Fertig')),
           ),
         ],
@@ -574,10 +597,10 @@ class _ImportEditorState extends State<ImportEditor> {
                       const Icon(Icons.chevron_right),
                     ],
                   ),
-                  onTap: () => _open(list),
+                  onTap: _undoing ? null : () => _open(list),
                 ),
               ),
-          for (final note in notes)
+          for (final note in _losses(result))
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
               child: Row(
@@ -593,7 +616,7 @@ class _ImportEditorState extends State<ImportEditor> {
           const SizedBox(height: 20),
           Center(
             child: TextButton.icon(
-              onPressed: () => _undo(result),
+              onPressed: _undoing ? null : () => _undo(result),
               icon: const Icon(Icons.undo),
               label: const Text('Import rückgängig machen'),
             ),
@@ -810,6 +833,7 @@ class _ImportEditorState extends State<ImportEditor> {
           : _Status(plan: plan, progress: _progress),
       saveLabel: 'Importieren',
       onSave: _import,
+      // Während des Imports steht die Auswahl fest.
       children: [
         if (_reading) const LinearProgressIndicator(),
         FilledButton.tonalIcon(
@@ -851,7 +875,8 @@ class _ImportEditorState extends State<ImportEditor> {
               'iCalendar (Apple Erinnerungen, Nextcloud), dazu mit Markdown, '
               'CSV und einfachem Text. Auch als ZIP-Datei.',
               style: theme.textTheme.bodySmall),
-      ],
+      ].map((w) => AbsorbPointer(absorbing: _progress != null, child: w))
+          .toList(),
     );
   }
 }

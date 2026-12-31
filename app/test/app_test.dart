@@ -1399,6 +1399,31 @@ void main() {
         findsOneWidget);
     await tap(find.text('Fertig'));
     expect(state.data.itemsOf('c').single.text, 'Hefte');
+
+    // Zweimal getippt schließt trotzdem nur den Import.
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(state.data.lists, hasLength(4));
+    final undo = find.text('Import rückgängig machen');
+    await tester.tap(undo);
+    await tester.tap(undo);
+    await tester.pumpAndSettle();
+    expect(state.data.lists, hasLength(3));
+    expect(find.byTooltip('Neue Liste'), findsOneWidget);
+
+    // Geschlossen, während er noch läuft: Der Hinweis steht dann unten.
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Importieren'));
+    await tester.tap(find.byTooltip('Abbrechen'));
+    await tester.pumpAndSettle();
+    expect(state.data.lists, hasLength(4));
+    expect(find.textContaining('2 Einträge importiert. Hier gibt es keine'),
+        findsOneWidget);
+    expect(find.text('Rückgängig'), findsOneWidget);
   });
 
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',

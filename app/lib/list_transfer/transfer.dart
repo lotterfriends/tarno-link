@@ -290,7 +290,7 @@ class ImportResult {
   /// Einträge, die für die Übertragung zu lang waren.
   int shortened = 0;
 
-  /// Namen an Einträgen, zu denen es hier keine Person gibt.
+  /// Namen an Listen und Einträgen, zu denen es hier keine Person gibt.
   final unknownPeople = <String>{};
 
   void undo(AppData d) {
@@ -401,6 +401,10 @@ ImportResult addLists(
         tagged: l.tagged,
         showImages: l.showImages,
       );
+      if (l.person?.trim() case final name?
+          when name.isNotEmpty && target.personId == null) {
+        result.unknownPeople.add(name);
+      }
       d.put(target);
       result.lists.add(target);
       result.groups.addAll([?target.personId ?? target.categoryId]);
