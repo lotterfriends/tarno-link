@@ -13,6 +13,49 @@ import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/wall_time.dart';
 
 void main() {
+  test('Notiz verschieben ändert nur, was nötig ist', () {
+    AppData data(List<int> sorts) {
+      final d = AppData()..put(const Note(id: 'andere', sort: 3, personId: 'x'));
+      for (final (i, s) in sorts.indexed) {
+        d.put(Note(id: '$i', sort: s, title: 'T$i', text: 'x'));
+      }
+      return d;
+    }
+
+    String order(AppData d) => d.notesOf(null).map((n) => n.id).join();
+    String sorts(AppData d) =>
+        [for (var i = 0; i < 4; i++) d.table(Kind.notePlace)['$i']?.sort ?? '-'].join(' ');
+
+    final wide = [10000, 20000, 30000, 40000];
+    var d = data(wide)..moveNote('3', after: '0');
+    expect((order(d), sorts(d)), ('0312', '- - - 15000'));
+    // Der Text ist ein eigener Datensatz: Eine Änderung daran bleibt.
+    expect(d.note('3')!.toJson(), data(wide).note('3')!.toJson());
+
+    // Der Platz zieht mit um und verschwindet mit der Notiz.
+    final private = d.setNoteAudience(d.note('3')!, Audience.personal);
+    expect(order(d), '0${private}12');
+    expect(d.part(Audience.personal).table(Kind.notePlace).keys, [private]);
+    expect(d.part(Audience.family).table(Kind.notePlace), isEmpty);
+    d.delete(d.note(private)!);
+    expect(d.table(Kind.notePlace), isEmpty);
+    d = data(wide)..moveNote('2');
+    expect((order(d), sorts(d)), ('2013', '- - 9000 -'));
+    d = data(wide)..moveNote('0', after: '3');
+    expect((order(d), sorts(d)), ('1230', '41000 - - -'));
+
+    // Ohne Lücke rücken nur die nach, für die es nicht mehr passt.
+    d = data([5, 5, 5, 90000])..moveNote('2', after: '0');
+    expect((order(d), sorts(d)), ('0213', '- 2005 1005 -'));
+
+    // Gibt es das Ziel oder die Notiz nicht mehr, bleibt alles.
+    d = data(wide)
+      ..moveNote('0', after: 'weg')
+      ..moveNote('weg')
+      ..moveNote('0', after: 'andere');
+    expect((order(d), sorts(d)), ('0123', '- - - -'));
+  });
+
   test('Kind löschen nimmt mit, was nur dazu gehört', () {
     CalendarEvent event(String id, List<String> children,
             [List<String> parents = const []]) => CalendarEvent(

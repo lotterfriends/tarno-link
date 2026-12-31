@@ -14,6 +14,7 @@ import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/item_tile.dart';
 import '../widgets/list_card.dart';
+import '../widgets/note_scroll_view.dart';
 import '../widgets/note_tile.dart';
 import 'diary_editors.dart';
 import 'event_editor.dart';
@@ -72,9 +73,10 @@ class FamilyScreen extends StatelessWidget {
               onPressed: () => showEditor(context, const PersonEditor()),
             ),
       body: Narrow(
-        child: ListView(
+        child: NoteScrollView(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
-          children: [
+          notes: notes,
+          before: [
             for (final (title, group) in [
               ('Eltern', people.where((p) => p is Member && p.isParent)),
               ('Kinder', people
@@ -106,7 +108,8 @@ class FamilyScreen extends StatelessWidget {
                 ])),
             if (notes.isEmpty)
               _none(context, 'Noch keine Notizen für die ganze Familie.'),
-            for (final n in notes) NoteTile(n),
+          ],
+          after: [
             if (data.orphanNotes case final orphans when orphans.isNotEmpty) ...[
               const SectionTitle('Notizen gelöschter Personen'),
               for (final n in orphans) NoteTile(n, personId: n.personId),
@@ -222,9 +225,11 @@ class PersonScreen extends StatelessWidget {
         ],
       ),
       body: Narrow(
-        child: ListView(
+        child: NoteScrollView(
           padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
-          children: [
+          notes: notes,
+          personId: personId,
+          before: [
             Center(child: PersonAvatar(person, radius: 56)),
             const SizedBox(height: 12),
             Text(person.name,
@@ -272,7 +277,6 @@ class PersonScreen extends StatelessWidget {
             SectionTitle('Notizen',
                 trailing: _add(context, 'Notiz anlegen', NoteEditor(personId: personId))),
             if (notes.isEmpty) _none(context, 'Noch keine Notizen.'),
-            for (final n in notes) NoteTile(n, personId: personId),
           ],
         ),
       ),

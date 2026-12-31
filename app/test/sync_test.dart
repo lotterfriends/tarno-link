@@ -94,6 +94,7 @@ AppData fullData() => AppData()
       source: 'https://rezepte.example/suppe',
       photo: 'AAAA'))
   ..put(const Favorite(id: 'r', sort: 12))
+  ..put(const NotePlace(id: 'n', sort: 5))
   ..put(Meal(
       id: 'p',
       sort: 10,
@@ -158,7 +159,7 @@ void main() {
     final records = recordsOf(fullData());
     expect(records.keys, {
       'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'f:r', 'c:p', //
-      'p:l:frische milch', 'd:d', 't:t', 'o:cooking',
+      'p:l:frische milch', 'd:d', 't:t', 'o:cooking', 'x:n',
     });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));

@@ -49,7 +49,7 @@ Persönliche Listen liegen in einem eigenen Vault mit eigenem Sync-Code, abgegli
 
 Listen nur für Eltern liegen genauso in einem weiteren Vault je Familie, mit eigener Verbindung und dem Salt `tarno-link-parents-v1`. Hinein kommen alle Konten mit der Rolle Elternteil. `DELETE_VAULT` lehnt der Server für beide Bereiche ab. Andere Konten der Familie bekommen auf `HELLO` den Fehler 15; er trennt auch bestehende Verbindungen eines Kontos, das zum Kinderkonto wird. Die App entfernt den Bereich dann vom Gerät.
 
-In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b`, `s`, `a` und `v`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht. Ändert ein Gerät ohne Netz gerade die alte Notiz, taucht sie im alten Vault mit dieser Änderung wieder auf, neben der umgezogenen; verloren geht nichts.
+In beiden gibt es nur die Arten `l`, `i`, `p`, `d`, `t`, `b`, `s`, `a`, `v` und `x`. Die IDs persönlicher Listen beginnen mit `p-`, die der Listen nur für Eltern mit `e-`, im Vault der Familie kommen sie nie vor. Wechselt eine Liste, wird sie mit neuen IDs im anderen Vault angelegt und im alten gelöscht. Ändert ein Gerät ohne Netz gerade die alte Notiz, taucht sie im alten Vault mit dieser Änderung wieder auf, neben der umgezogenen; verloren geht nichts.
 
 
 ## Freigaben per Link
@@ -116,8 +116,9 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `z` | Erledigtes Mal einer Haushaltsaufgabe | `chore`, `turn` (Nummer), `title`, `points`, `due` (Stand der Aufgabe dabei), `doneAt` (ms), `doneBy?` (wer die Punkte bekommt), `next?` (nächste Fälligkeit). `id` ist `<Aufgabe>~<Nummer>` |
 | `q` | Aus dem Pool übernommenes Mal | `chore`, `turn`, `person` (wer es übernommen hat). `id` wie bei `z`. Eigener Datensatz, damit ein Übernehmen ohne Netz das Erledigen nicht überschreibt; ohne Wirkung, sobald es `z` gibt oder `h` `people` hat |
 | `w` | Level der Familie | `levels`: Liste aus `name` und `points`, aufsteigend, das erste mit 0. `id` ist `levels`. Fehlt der Datensatz, gelten die Vorgaben der App |
+| `x` | Platz einer Notiz | nur `id` (dieselbe wie bei `n` oder `v`, im selben Vault) und `sort`; erst da, wenn sie jemand verschoben hat, sonst gilt das `sort` der Notiz. Eigener Datensatz, damit Verschieben keine gleichzeitige Änderung am Text überschreibt. Zieht die Notiz in einen anderen Bereich um, zieht er mit |
 
-Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms).
+Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms). Für verschobene Notizen gilt stattdessen das `sort` aus `x`.
 
 **Zeiten** sind Ortszeiten ohne Zeitzone: `yyyy-MM-ddTHH:mm`, ganztägig `yyyy-MM-dd`. Das Ende eines ganztägigen Termins ist sein letzter Tag. Fällt eine monatliche oder jährliche Wiederholung auf einen Tag, den es nicht gibt, gilt der letzte Tag des Monats.
 
@@ -133,4 +134,4 @@ Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms)
 
 **Tagebücher umziehen:** Wechselt ein Tagebuch den Bereich, stehen seine bisherigen IDs in `former`. Seine Einträge bekommen die ID `<neues Tagebuch>~<alte ID, nach dem letzten ~>`. Trifft später noch ein Eintrag für eine der früheren IDs ein, weil ein Gerät kein Netz hatte, zieht ihn der Client genauso um und löscht den alten.
 
-**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge, früheren Einträge und ihre Freigabe, bei einem Tagebuch dessen Einträge, bei einem Rezept das Herz, bei einer Haushaltsaufgabe ihre `q`: Die `z` bleiben wegen der Punkte. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.
+**Löschen** kaskadiert im Client: Wer eine Liste löscht, löscht auch ihre Einträge, früheren Einträge und ihre Freigabe, bei einem Tagebuch dessen Einträge, bei einem Rezept das Herz, bei einer Notiz ihr `x`, bei einer Haushaltsaufgabe ihre `q`: Die `z` bleiben wegen der Punkte. Wer einen einzelnen Eintrag löscht, zählt ihn bei den früheren Einträgen mit. Einträge, deren Liste fehlt, werden nicht angezeigt. Mahlzeiten bleiben stehen, wenn ihr Rezept gelöscht wird, und zeigen dann `name`.

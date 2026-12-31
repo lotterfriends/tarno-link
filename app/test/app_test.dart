@@ -1508,6 +1508,84 @@ void main() {
     expect((saved.title, saved.audience), ('Geschenke', Audience.family));
   });
 
+  testWidgets('Notizen durch langes Drücken verschieben', (tester) async {
+    init();
+    await state.update((d) {
+      d.put(const Member(id: 'a', sort: 1, name: 'Anna'));
+      for (final (i, t) in ['Eins', 'Zwei', 'Drei'].indexed) {
+        d
+          ..put(Note(id: 'f$i', sort: i, title: t))
+          ..put(Note(
+              id: i == 1 ? newListId(Audience.personal) : 'a$i',
+              sort: i,
+              personId: 'a',
+              title: t));
+      }
+    });
+    await start(tester);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    List<String> shown() => ['Eins', 'Zwei', 'Drei']
+      ..sort((a, b) => top(a).compareTo(top(b)));
+    Future<void> drag(String text, String onto, {bool hold = true}) async {
+      final to = tester.getCenter(find.text(onto));
+      final g = await tester.startGesture(tester.getCenter(find.text(text)));
+      if (hold) await tester.pump(const Duration(milliseconds: 600));
+      for (var i = 0; i < 10; i++) {
+        await g.moveTo(Offset.lerp(
+            tester.getCenter(find.text(text).last), to, (i + 1) / 10)!);
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await g.up();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    // Ändert sich die Reihenfolge beim Ziehen, bewegt sich keine falsche.
+    final g = await tester.startGesture(tester.getCenter(find.text('Drei')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await state.update((d) => d.moveNote('f2'));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await g.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(shown(), ['Drei', 'Eins', 'Zwei']);
+    await state.update((d) => d.moveNote('f2', after: 'f1'));
+    await tester.pumpAndSettle();
+    // Ohne langes Drücken bleibt alles, wie es ist.
+    await drag('Drei', 'Eins', hold: false);
+    expect(shown(), ['Eins', 'Zwei', 'Drei']);
+    await drag('Drei', 'Eins');
+    expect(shown(), ['Drei', 'Eins', 'Zwei']);
+    await drag('Drei', 'Zwei');
+    expect(shown(), ['Eins', 'Zwei', 'Drei']);
+
+    await tester.tap(find.widgetWithText(ListTile, 'Anna'));
+    await tester.pumpAndSettle();
+    await drag('Eins', 'Zwei');
+    expect(shown(), ['Zwei', 'Eins', 'Drei']);
+    final saved = await Repository().load();
+    expect(saved.notesOf('a').map((n) => n.title), ['Zwei', 'Eins', 'Drei']);
+    expect(saved.notesOf(null).map((n) => n.title), ['Eins', 'Zwei', 'Drei']);
+
+    // Antippen öffnet sie weiterhin.
+    await tester.tap(find.text('Zwei'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Notiz bearbeiten'));
+    await tester.pumpAndSettle();
+    // Inzwischen woanders verschoben: Speichern lässt sie dort.
+    await state.update((d) => d.moveNote(d.notesOf('a').first.id, after: 'a2'));
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.notesOf('a').map((n) => n.title),
+        ['Eins', 'Drei', 'Zwei']);
+  });
+
   testWidgets('Notizen öffnen zum Lesen, bearbeiten über den Stift',
       (tester) async {
     init();
