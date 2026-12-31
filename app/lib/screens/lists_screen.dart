@@ -9,6 +9,7 @@ import '../widgets/list_card.dart';
 import 'activity_screen.dart';
 import 'list_editors.dart';
 import 'search_screen.dart';
+import 'transfer_editors.dart';
 
 /// Alle Listen, Kategorien und Personen als Gruppen zum Auf- und Zuklappen. Die
 /// ohne Kategorie stehen oben, mit Karten ([AppState.listCards]) hinter den
@@ -62,6 +63,21 @@ class ListsScreen extends StatelessWidget {
             tooltip: 'Neue Kategorie',
             icon: const Icon(Icons.create_new_folder_outlined),
             onPressed: () => showEditor(context, const CategoryEditor()),
+          ),
+          PopupMenuButton<void>(
+            tooltip: 'Mehr',
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                onTap: () => showEditor(context, const ImportEditor()),
+                child: const Text('Listen importieren'),
+              ),
+              if (data.lists.isNotEmpty)
+                PopupMenuItem(
+                  onTap: () => showDialog<void>(
+                      context: context, builder: (_) => const ExportDialog()),
+                  child: const Text('Listen exportieren'),
+                ),
+            ],
           ),
           const SizedBox(width: 8),
         ],

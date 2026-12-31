@@ -69,6 +69,7 @@ bool itemMatches(SearchQuery q, ListItem i, AppData data,
     q.matches([
       i.text,
       i.note,
+      for (final s in i.steps) s.text,
       i.store,
       data.tagOf(i),
       ...i.links,

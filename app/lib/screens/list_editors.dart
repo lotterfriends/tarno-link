@@ -9,11 +9,14 @@ import '../format.dart';
 import '../icons.dart';
 import '../item_images.dart';
 import '../item_repeat.dart';
+import '../item_step.dart';
 import '../models.dart';
+import '../sync/sync_service.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
+import '../widgets/item_steps.dart';
 import '../widgets/move_items.dart';
 import 'page_images_screen.dart';
 import '../widgets/repeat_picker.dart';
@@ -504,7 +507,8 @@ class ItemEditor extends StatefulWidget {
             price: point.price,
             validUntil: point.validUntil,
             tag: point.tag,
-            personIds: point.personIds);
+            personIds: point.personIds,
+            steps: [for (final s in point.steps) s.withDone(false)]);
 
   final ListItem item;
   final ListItem? point;
@@ -550,6 +554,7 @@ class _ItemEditorState extends State<ItemEditor> {
     }
     return _old.tag;
   }
+  late final _steps = StepsController(_old.steps);
   late final _links = [..._old.links];
   final _added = PickedImages();
   final _removed = <String>{};
@@ -612,6 +617,7 @@ class _ItemEditorState extends State<ItemEditor> {
     for (final c in [_text, _note, _store, _price]) {
       c.dispose();
     }
+    _steps.dispose();
     super.dispose();
   }
 
@@ -637,6 +643,21 @@ class _ItemEditorState extends State<ItemEditor> {
     if (_textError != null || _priceError != null) return false;
     if (_loadingImages) {
       showImagesLoading(context);
+      return false;
+    }
+    final steps = _steps.steps;
+    if (steps.isNotEmpty &&
+        !SyncService.fits(ListItem(
+            id: _old.id,
+            sort: _old.sort,
+            listId: _old.listId,
+            text: text,
+            note: _note.text.trim(),
+            links: _links,
+            steps: steps))) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Der Eintrag ist zu lang. Bitte kürze Notiz oder '
+              'Unteraufgaben.')));
       return false;
     }
     final moveTo = _moveTo == null ? null : state.data.list(_moveTo);
@@ -702,6 +723,8 @@ class _ItemEditorState extends State<ItemEditor> {
                 : null
             : _tagIn(_old.listId),
         personIds: [..._people],
+        steps: ItemStep.merge(
+            _old.steps, steps, (now ?? _old).steps),
       );
       d.put(item);
       if (missed) d.pause(now.next, _pause!.until);
@@ -928,13 +951,9 @@ class _ItemEditorState extends State<ItemEditor> {
       saveLabel: isNew ? 'Erstellen' : 'Speichern',
       onSave: _save,
       onDelete: isNew ? null : _delete,
-      children: [
-        TextField(
-          controller: _text,
-          textCapitalization: TextCapitalization.sentences,
-          decoration:
-              InputDecoration(labelText: 'Text', errorText: _textError),
-        ),
+      sliver: StepsSliver(_steps, checkable: !memo && !_old.done && !isNew),
+      after: [
+        NewStepField(_steps),
         if (isNew) ...[
           const Text('Liste'),
           ListPicker(
@@ -1068,6 +1087,14 @@ class _ItemEditorState extends State<ItemEditor> {
           onAdd: _pickImages,
           onRemove: (i) => setState(() => _removed.add(i.id)),
           onRemoveAdded: (i) => setState(() => _added.remove(i)),
+        ),
+      ],
+      children: [
+        TextField(
+          controller: _text,
+          textCapitalization: TextCapitalization.sentences,
+          decoration:
+              InputDecoration(labelText: 'Text', errorText: _textError),
         ),
       ],
     );

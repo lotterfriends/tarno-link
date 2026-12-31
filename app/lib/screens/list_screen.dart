@@ -14,6 +14,7 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
+import '../widgets/item_steps.dart';
 import '../widgets/item_text.dart';
 import '../widgets/move_items.dart';
 import '../widgets/reappear.dart';
@@ -22,6 +23,7 @@ import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
 import 'page_images_screen.dart';
+import 'transfer_editors.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
 /// eingetragen sind.
@@ -307,6 +309,7 @@ class _ListScreenState extends State<ListScreen> {
       direction: DismissDirection.endToStart,
       onDismissed: (_) => _remove([item]),
       child: ListTile(
+        titleAlignment: stepsAlignment(item),
         contentPadding:
             const EdgeInsets.fromLTRB(8, 2, 16, 2),
         leading: list.memo
@@ -319,12 +322,17 @@ class _ListScreenState extends State<ListScreen> {
                     onChanged: (v) => setItemDone(context, item, v),
                   ),
         title: ItemTitle(shown),
-        subtitle: details == null && !showImages && !peopleBelow
+        subtitle: details == null &&
+                !showImages &&
+                !peopleBelow &&
+                item.steps.isEmpty
             ? null
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ?details,
+                  if (item.steps.isNotEmpty)
+                    StepsView(item, onChanged: stepChanger(context, item)),
                   if (peopleBelow)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -680,15 +688,27 @@ class _ListScreenState extends State<ListScreen> {
                             list: list,
                             onSaved: _onSaved)),
                   ),
-                  if (expired.isNotEmpty)
-                    PopupMenuButton<void>(
-                      itemBuilder: (_) => [
+                  PopupMenuButton<void>(
+                    tooltip: 'Mehr',
+                    itemBuilder: (_) => [
+                      if (expired.isNotEmpty)
                         PopupMenuItem(
                           onTap: () => _remove(expired),
                           child: const Text('Abgelaufene löschen'),
                         ),
-                      ],
-                    ),
+                      PopupMenuItem(
+                        onTap: () =>
+                            showEditor(context, ImportEditor(into: list.id)),
+                        child: const Text('Einträge importieren'),
+                      ),
+                      PopupMenuItem(
+                        onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => ExportDialog(list: list)),
+                        child: const Text('Liste exportieren'),
+                      ),
+                    ],
+                  ),
                   const SizedBox(width: 8),
                 ],
           bottom: ListHeader(

@@ -14,6 +14,7 @@ import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/icons.dart';
 import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
+import 'package:tarno_link/item_step.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
@@ -1181,6 +1182,151 @@ void main() {
     expect(find.textContaining('Speicher voll'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Milch'), findsOneWidget);
     expect(find.text('1 Bild'), findsOneWidget);
+  });
+
+  testWidgets('Unteraufgaben anlegen, abhaken und ändern', (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haus'))
+      ..put(ListItem(
+          id: 'i', sort: 1, listId: 'l', text: 'Kuchen', due: today(),
+          repeat: ItemRepeat(RepeatUnit.week, weekdays: [today().weekday]))));
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    List<(String, bool)> steps([String id = 'i']) => [
+          for (final s in (state.data.table(Kind.item)[id] as ListItem).steps)
+            (s.text, s.done),
+        ];
+    await tap(find.text('Listen').last);
+    await tap(find.text('Haus'));
+    await tap(find.text('Kuchen'));
+    final field = find.widgetWithText(TextField, 'Unteraufgabe hinzufügen');
+    await tester.enterText(field, 'Eier');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    // Noch in der Eingabe, zählt aber mit.
+    await tester.enterText(field, 'Mehl');
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Eier', false), ('Mehl', false)]);
+
+    await tap(find.text('0 von 2'));
+    await tap(find.text('Mehl'));
+    expect(steps(), [('Eier', false), ('Mehl', true)]);
+    expect(find.text('1 von 2'), findsOneWidget);
+
+    // Während des Bearbeitens hakt jemand anderes ab.
+    await tap(find.text('Kuchen'));
+    final eggs = (state.data.items.single).steps.first.id;
+    await state.update((d) => d.setStepDone('i', eggs, true));
+    await tester.enterText(find.widgetWithText(TextField, 'Mehl'), 'Zucker');
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Eier', true), ('Zucker', true)]);
+
+    await state.setDone(state.data.items.single, true);
+    expect(steps(), [('Eier', true), ('Zucker', true)]);
+    expect(steps('i~1'), [('Eier', false), ('Zucker', false)]);
+    await state.setDone(state.data.items.first, false);
+    expect(state.data.items, hasLength(1));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    await tap(find.text('Kuchen'));
+    await tap(find.byTooltip('Unteraufgabe entfernen').first);
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Zucker', true)]);
+  });
+
+  testWidgets('Zu lange Einträge mit Unteraufgaben werden nicht gespeichert',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haus'))
+      ..put(ListItem(id: 'i', sort: 1, listId: 'l', text: 'Kuchen', steps: [
+        for (var n = 0; n < 98; n++) ItemStep(id: 's$n', text: 'x' * 500),
+      ])));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haus'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kuchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Kuchen').last, 'Torte');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Der Eintrag ist zu lang'), findsWidgets);
+    expect(state.data.items.single.text, 'Kuchen');
+  });
+
+  testWidgets('Listen importieren und exportieren', (tester) async {
+    init();
+    await state.update(ListsScreen.addExamples);
+    final picker = FakePicker(
+        utf8.encode('🎒Schule\n\n  ❏ Hefte\n  ❏ Kleber ✭\n  ✔ Stifte\n'),
+        name: 'Data.txt');
+    FilePickerPlatform.instance = picker;
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    // Der gewählte Name bleibt, wenn sich der Text darunter ändert.
+    final paste = find.byType(TextField).last;
+    await tester.enterText(paste, '- Lineal');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Büro');
+    await tester.enterText(
+        find.widgetWithText(TextField, '- Lineal'), '- Locher');
+    await tester.pumpAndSettle();
+    expect(find.text('Büro'), findsOneWidget);
+    await tap(find.text('Datei wählen'));
+    expect(find.text('Büro'), findsNothing);
+    expect(find.text('Erkannt: Microsoft To Do'), findsOneWidget);
+    expect(find.text('3 Einträge, 1 erledigt'), findsOneWidget);
+    await tap(find.text('Einkaufen').last);
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.text('3 Einträge importiert'), findsOneWidget);
+    final list = state.data.lists.last;
+    expect((list.name, list.icon, list.categoryId),
+        ('Schule', '🎒', 'einkaufen'));
+    expect(state.data.itemsOf(list.id).map((i) => (i.text, i.done, i.tag)),
+        [('Hefte', false, null), ('Kleber', false, 'Wichtig'),
+          ('Stifte', true, null)]);
+
+    await tap(find.text('Schule'));
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Liste exportieren'));
+    await tap(find.text('Speichern'));
+    expect(find.text('Datei gespeichert'), findsOneWidget);
+    final file = picker.saved.entries.single;
+    expect(file.key, 'Schule ${formatDay(today())}.json');
+    expect(utf8.decode(file.value), contains('"text": "Kleber"'));
+
+    // Eingefügter Text in die geöffnete Liste, dann doch nicht.
+    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
+        .removeCurrentSnackBar();
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Einträge importieren'));
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.textContaining('Bitte eine Datei wählen'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '- Lineal');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(state.data.itemsOf(list.id), hasLength(4));
+    await tap(find.text('Rückgängig'));
+    expect(state.data.itemsOf(list.id), hasLength(3));
   });
 
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',

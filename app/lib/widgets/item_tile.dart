@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../wall_time.dart';
 import 'common.dart';
 import 'item_text.dart';
+import 'item_steps.dart';
 import 'reappear.dart';
 
 /// Ein Eintrag außerhalb seiner Liste: wie dort, dazu ihr Name und ein Knopf,
@@ -44,6 +45,7 @@ class ItemTile extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: rowGap),
         child: Card(
           child: ListTile(
+            titleAlignment: stepsAlignment(item),
             contentPadding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
             leading: list.memo
                 ? PointMark(done: item.done)
@@ -59,6 +61,8 @@ class ItemTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(details, maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (item.steps.isNotEmpty)
+                  StepsView(item, onChanged: stepChanger(context, item)),
                 // Neben den Knöpfen bliebe sonst kaum Platz für den Text.
                 if (people.length > 1)
                   Padding(

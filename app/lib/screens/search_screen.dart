@@ -118,7 +118,10 @@ class _SearchScreenState extends State<SearchScreen> {
             ..._section('Personen', found.people, _person),
             ..._section('Listen', found.lists, (l) => ListGrid([l])),
             ..._section('Einträge', found.items, (i) => ItemTile(i,
-                key: ValueKey(i.id), excerpt: query.excerpt(i.note))),
+                key: ValueKey(i.id), excerpt: [i.note, for (final s in i.steps) s.text]
+                    .map(query.excerpt)
+                    .nonNulls
+                    .firstOrNull)),
             ..._section(
                 'Termine',
                 found.events,

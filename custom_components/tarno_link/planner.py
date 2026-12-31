@@ -24,7 +24,7 @@ MAX_SUGGESTION = 100
 
 ITEM_FIELDS = (
     *("id", "sort", "list", "text", "done", "doneBy", "guest", "doneAt", "due", "repeat", "pause", "next", "note"),
-    *("links", "store", "price", "until", "tag", "people"),
+    *("links", "store", "price", "until", "tag", "people", "steps"),
 )
 
 # Arten, die gebraucht werden, mit den Feldern, die sie nie weglassen. Von Bildern zählt nur, wozu sie gehören.
@@ -284,7 +284,10 @@ class Planner:
     @staticmethod
     def _following(item: Value, item_id: str, today: date) -> Value:
         due = next_due(item["repeat"], parse_wall(item["due"]), today)
-        return _without(item, "pause", "until") | {"id": item_id, "due": format_wall(due)}
+        following = _without(item, "pause", "until") | {"id": item_id, "due": format_wall(due)}
+        if "steps" in item:
+            following["steps"] = [_without(step, "done") for step in item["steps"]]
+        return following
 
     def _untouched(self, item: Value, following: Value, now: datetime) -> bool:
         """Ist der nächste Eintrag noch so, wie er beim Abhaken entstanden ist?"""
