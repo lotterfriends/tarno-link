@@ -50,6 +50,16 @@ class SettingsScreen extends StatelessWidget {
                 ]),
               ),
             ],
+            const SectionTitle('Ton'),
+            Card(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.music_note_outlined),
+                title: const Text('Pling beim Abhaken'),
+                subtitle: const Text('Nur auf diesem Gerät'),
+                value: state.plingOn,
+                onChanged: state.setPlingOn,
+              ),
+            ),
             const SectionTitle('Darstellung'),
             Align(
               alignment: Alignment.centerLeft,

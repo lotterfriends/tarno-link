@@ -66,6 +66,7 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
   await state.update((d) => done = d.finishChore(
       entry.chore.id, entry.number, who?.id,
       at: DateTime.now()));
+  if (done) state.pling();
   final after = state.data.choreScore(who?.id);
   final up = before != null && after != null && after.number > before;
   messenger

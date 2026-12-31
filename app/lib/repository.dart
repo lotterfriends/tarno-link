@@ -40,6 +40,7 @@ class Repository {
 
   /// Schalter nur für dieses Gerät, siehe die gleichnamigen in AppState.
   static const kLocalOnly = 'localOnly';
+  static const kPling = 'pling';
   static const kNotify = 'notify';
   static const kNotifyEvents = 'notify.events';
 
@@ -134,8 +135,8 @@ class Repository {
       ? _prefs.remove(_kPersonalOwner)
       : _prefs.setString(_kPersonalOwner, id);
 
-  Future<bool> loadFlag(String key) async =>
-      await _prefs.getBool(key) ?? false;
+  Future<bool> loadFlag(String key, {bool orElse = false}) async =>
+      await _prefs.getBool(key) ?? orElse;
 
   Future<void> saveFlag(String key, bool on) => _prefs.setBool(key, on);
 

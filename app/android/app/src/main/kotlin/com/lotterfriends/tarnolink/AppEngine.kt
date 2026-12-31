@@ -45,6 +45,7 @@ object AppEngine {
             }
         }
         AppUpdate.register(app, engine)
+        Pling.register(app, engine)
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ENGINE_ID, engine)
         return engine

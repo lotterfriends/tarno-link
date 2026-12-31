@@ -40,6 +40,7 @@ Future<void> main() async {
   final state = AppState(repo, await repo.load(),
       themeMode: await repo.loadThemeMode(),
       localAccent: await repo.loadAccent(),
+      plingOn: await repo.loadFlag(Repository.kPling, orElse: true),
       localOnly: await repo.loadFlag(Repository.kLocalOnly),
       notify: await repo.loadFlag(Repository.kNotify),
       notifyEvents: await repo.loadFlag(Repository.kNotifyEvents));

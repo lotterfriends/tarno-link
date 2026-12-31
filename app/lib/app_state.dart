@@ -9,6 +9,7 @@ import 'activity.dart';
 import 'models.dart';
 import 'notifier.dart';
 import 'permissions.dart';
+import 'pling.dart';
 import 'repository.dart';
 import 'shares.dart';
 import 'sync/account_client.dart';
@@ -42,6 +43,8 @@ class AppState extends ChangeNotifier {
     this.data, {
     this.themeMode = ThemeMode.system,
     this.localAccent,
+    this.plingOn = true,
+    this._pling = const Pling(),
     this.localOnly = false,
     this.notify = false,
     this.notifyEvents = false,
@@ -67,6 +70,7 @@ class AppState extends ChangeNotifier {
 
   final Repository _repo;
   final Notifier _notifier;
+  final Pling _pling;
 
   /// Abgleich mit der Familie und, davon getrennt, der persönlichen Listen und
   /// der Listen nur für Eltern.
@@ -85,6 +89,9 @@ class AppState extends ChangeNotifier {
   /// oder bevor das Mitglied abgeglichen war. Sobald es da ist, zieht sie dorthin
   /// um, siehe [_moveAccent].
   int? localAccent;
+
+  /// Ton, wenn man hier etwas abhakt (nur dieses Gerät).
+  bool plingOn;
 
   /// Ohne Konto, nur auf diesem Gerät.
   bool localOnly;
@@ -543,8 +550,16 @@ class AppState extends ChangeNotifier {
   Future<void> delete(Entity e) => update((d) => d.delete(e));
 
   /// Hakt [item] ab (oder wieder auf) und merkt sich, wer das wann war.
-  Future<void> setDone(ListItem item, bool done) => update((d) =>
-      d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now()));
+  Future<void> setDone(ListItem item, bool done) {
+    if (done) pling();
+    return update((d) =>
+        d.setDone(item.id, done, by: sync.account?.id, at: DateTime.now()));
+  }
+
+  /// Der Ton nach dem Abhaken, wenn er eingeschaltet ist.
+  void pling() {
+    if (plingOn) _pling.play();
+  }
 
   Future<void> resume(ListItem item) =>
       update((d) => d.resume(item.id, today()));
@@ -572,6 +587,14 @@ class AppState extends ChangeNotifier {
     localOnly = true;
     notifyListeners();
     await _repo.saveFlag(Repository.kLocalOnly, true);
+  }
+
+  /// Beim Einschalten ist der Ton gleich zu hören.
+  Future<void> setPlingOn(bool on) async {
+    plingOn = on;
+    pling();
+    notifyListeners();
+    await _repo.saveFlag(Repository.kPling, on);
   }
 
   /// Schaltet Benachrichtigungen für Abgehaktes und neue Termine; `null` lässt
