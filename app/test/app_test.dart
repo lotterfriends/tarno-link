@@ -122,6 +122,168 @@ void main() {
     expect(state.collapsed, {'einkaufen'});
   });
 
+  for (final cards in [false, true]) {
+    testWidgets('Listen ziehen, ${cards ? 'mit Karten' : 'kompakt'}',
+        (tester) async {
+      init();
+      state.listCards = cards;
+      await state.update((d) {
+        ListsScreen.addExamples(d);
+        d
+          ..put(const ListCategory(id: 'x', sort: 2, name: 'Schule'))
+          ..put(const Child(id: 'k', sort: 1, name: 'Mia'));
+      });
+      await state.setCollapsed('x', true);
+      await start(tester);
+      await tester.tap(find.text('Listen').last);
+      await tester.pumpAndSettle();
+      List<String> names(ListGroupKey g) =>
+          [for (final l in state.data.listsIn(g)) l.name];
+      const shop = (personId: null, categoryId: 'einkaufen');
+      const school = (personId: null, categoryId: 'x');
+      const mia = (personId: 'k', categoryId: null);
+
+      /// Zieht [name] auf [onto], das erst beim Ziehen erscheinen kann.
+      Future<void> drag(String name, String onto, {double dy = 0}) async {
+        final g = await tester.startGesture(tester.getCenter(find.text(name)));
+        await tester.pump(const Duration(milliseconds: 600));
+        await g.moveBy(const Offset(0, 30));
+        await tester.pump();
+        await g.moveTo(tester.getCenter(find.text(onto).first) + Offset(0, dy));
+        await tester.pump();
+        await g.up();
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Mia'), findsNothing);
+      await drag('Angebote', 'Supermarkt', dy: -15);
+      expect(names(shop), ['Angebote', 'Supermarkt', 'Drogeriemarkt']);
+      await drag('Angebote', 'Supermarkt', dy: 15);
+      expect(names(shop), ['Supermarkt', 'Angebote', 'Drogeriemarkt']);
+
+      // Eine zugeklappte Gruppe geht dabei auf.
+      await drag('Supermarkt', 'Schule');
+      expect(names(school), ['Supermarkt']);
+      expect(state.collapsed, isEmpty);
+      expect(find.text('Supermarkt'), findsOneWidget);
+
+      // Wer noch keine Liste hat, erscheint nur beim Ziehen.
+      await drag('Angebote', 'Mia');
+      expect(names(mia), ['Angebote']);
+      await drag('Angebote', 'Ohne Kategorie');
+      expect(names(ungrouped), ['Angebote']);
+      expect(find.text('Mia'), findsNothing);
+      final saved = await Repository().load();
+      expect(saved.list('angebote')!.categoryId, isNull);
+
+      // Verschwindet die Liste beim Ziehen, passiert nichts.
+      final g = await tester
+          .startGesture(tester.getCenter(find.text('Drogeriemarkt')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await g.moveBy(const Offset(0, 30));
+      await tester.pump();
+      await state.update((d) => d.delete(d.list('drogeriemarkt')!));
+      await tester.pump();
+      await g.moveTo(tester.getCenter(find.text('Supermarkt')));
+      await tester.pump();
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(names(school), ['Supermarkt']);
+    });
+  }
+
+  testWidgets('Beim Ziehen am Rand rollt die Übersicht mit', (tester) async {
+    init();
+    await state.update((d) {
+      for (var i = 10; i < 60; i++) {
+        d.put(PlannerList(id: '$i', sort: i, name: 'Liste $i'));
+      }
+    });
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .state<ScrollableState>(find.ancestor(
+            of: find.text('Liste 10'), matching: find.byType(Scrollable)))
+        .position;
+    final g = await tester.startGesture(tester.getCenter(find.text('Liste 10')));
+    await tester.pump(const Duration(milliseconds: 600));
+    final edge = tester.getRect(find.byType(ListsScreen)).bottom - 5;
+    // Auch wenn der Finger dort stillhält und die Liste aus dem Bild ist.
+    await g.moveTo(Offset(200, edge));
+    for (var i = 0; i < 400; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(scroll.pixels, scroll.maxScrollExtent);
+    await g.moveTo(tester.getCenter(find.text('Liste 55')));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    final stopped = scroll.pixels;
+    await tester.pump(const Duration(seconds: 1));
+    expect(scroll.pixels, stopped);
+    final ids = [for (final l in state.data.lists) l.id];
+    expect(ids.first, '11');
+    expect(ids.indexOf('10'), closeTo(ids.indexOf('55'), 1));
+  });
+
+  testWidgets('Listen ohne Ziehen verschieben', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d.put(const Child(id: 'k', sort: 1, name: 'Mia'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    List<String> shop() => [
+          for (final l
+              in state.data.listsIn((personId: null, categoryId: 'einkaufen')))
+            l.id,
+        ];
+    await tap(find.text('Listen').last);
+    // Lange drücken, ohne zu ziehen.
+    await tester.longPress(find.text('Angebote'));
+    await tester.pumpAndSettle();
+    expect(find.text('Platz 3 von 3'), findsOneWidget);
+    await tap(find.byTooltip('Nach oben'));
+    expect(find.text('Platz 2 von 3'), findsOneWidget);
+    await tap(find.byTooltip('Nach oben'));
+    expect(shop(), ['angebote', 'supermarkt', 'drogeriemarkt']);
+    await tap(find.byTooltip('Nach unten'));
+    expect(shop(), ['supermarkt', 'angebote', 'drogeriemarkt']);
+    await tap(find.text('Mia'));
+    expect(find.text('„Angebote“ nach „Mia“ verschoben'), findsOneWidget);
+    expect(state.data.list('angebote')!.personId, 'k');
+
+    await tap(find.text('Supermarkt'));
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Liste verschieben'));
+    await tap(find.widgetWithText(ListTile, 'Mia'));
+    expect(state.data.listsOf('k').map((l) => l.id),
+        ['angebote', 'supermarkt']);
+
+    // Auf der Seite der Person lassen sie sich auch ziehen.
+    await tap(find.byType(BackButton));
+    await tap(find.text('Familie').last);
+    await tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.ensureVisible(find.text('Supermarkt'));
+    await tester.pumpAndSettle();
+    final to = tester.getCenter(find.text('Angebote')) - const Offset(0, 20);
+    final g =
+        await tester.startGesture(tester.getCenter(find.text('Supermarkt')));
+    await tester.pump(const Duration(milliseconds: 600));
+    await g.moveTo(to);
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(state.data.listsOf('k').map((l) => l.id),
+        ['supermarkt', 'angebote']);
+  });
+
   testWidgets('Listenübersicht wieder mit Karten', (tester) async {
     init();
     await state.update((d) {

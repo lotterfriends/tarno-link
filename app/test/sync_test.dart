@@ -94,7 +94,7 @@ AppData fullData() => AppData()
       source: 'https://rezepte.example/suppe',
       photo: 'AAAA'))
   ..put(const Favorite(id: 'r', sort: 12))
-  ..put(const NotePlace(id: 'n', sort: 5))
+  ..put(const Place(id: 'n', sort: 5))
   ..put(Meal(
       id: 'p',
       sort: 10,

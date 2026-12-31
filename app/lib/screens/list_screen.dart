@@ -17,6 +17,7 @@ import '../widgets/item_links.dart';
 import '../widgets/item_steps.dart';
 import '../widgets/item_text.dart';
 import '../widgets/move_items.dart';
+import '../widgets/move_lists.dart';
 import '../widgets/reappear.dart';
 import '../widgets/repeat_picker.dart';
 import '../widgets/search_field.dart';
@@ -691,6 +692,10 @@ class _ListScreenState extends State<ListScreen> {
                   PopupMenuButton<void>(
                     tooltip: 'Mehr',
                     itemBuilder: (_) => [
+                      PopupMenuItem(
+                        onTap: () => showListMover(context, list.id),
+                        child: const Text('Liste verschieben'),
+                      ),
                       if (expired.isNotEmpty)
                         PopupMenuItem(
                           onTap: () => _remove(expired),

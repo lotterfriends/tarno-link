@@ -14,6 +14,7 @@ import '../widgets/diary_tile.dart';
 import '../widgets/entry_tile.dart';
 import '../widgets/item_tile.dart';
 import '../widgets/list_card.dart';
+import '../widgets/move_lists.dart';
 import '../widgets/note_scroll_view.dart';
 import '../widgets/note_tile.dart';
 import 'diary_editors.dart';
@@ -235,73 +236,76 @@ class _PersonScreenState extends State<PersonScreen> {
         ],
       ),
       body: Narrow(
-        child: NoteScrollView(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
-          notes: notes,
-          personId: personId,
-          before: [
-            Center(child: PersonAvatar(person, radius: 56)),
-            const SizedBox(height: 12),
-            Text(person.name,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineMedium),
-            if (account != null)
-              Text(account,
+        child: ListDragArea(
+          builder: (_, _) => NoteScrollView(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 32),
+            notes: notes,
+            personId: personId,
+            before: [
+              Center(child: PersonAvatar(person, radius: 56)),
+              const SizedBox(height: 12),
+              Text(person.name,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            SectionTitle('Termine',
-                trailing:
-                    _add(context, 'Termin anlegen', EventEditor(personId: personId))),
-            if (entries.isEmpty)
-              _none(context, 'Keine Termine in den nächsten $_upcomingDays Tagen.'),
-            for (final e in _allUpcoming ? entries : entries.take(_shortCount))
-              EntryTile(
-                  entry: e,
-                  day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
-                  showDay: true),
-            if (entries.length > _shortCount)
+                  style: Theme.of(context).textTheme.headlineMedium),
+              if (account != null)
+                Text(account,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              SectionTitle('Termine',
+                  trailing:
+                      _add(context, 'Termin anlegen', EventEditor(personId: personId))),
+              if (entries.isEmpty)
+                _none(context, 'Keine Termine in den nächsten $_upcomingDays Tagen.'),
+              for (final e in _allUpcoming ? entries : entries.take(_shortCount))
+                EntryTile(
+                    entry: e,
+                    day: e.firstDay.isBefore(today()) ? today() : e.firstDay,
+                    showDay: true),
+              if (entries.length > _shortCount)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: Icon(
+                        _allUpcoming ? Icons.expand_less : Icons.expand_more),
+                    label: Text(_allUpcoming
+                        ? 'Weniger anzeigen'
+                        : 'Alle in den nächsten $_upcomingDays Tagen '
+                            '(${entries.length})'),
+                    onPressed: () =>
+                        setState(() => _allUpcoming = !_allUpcoming),
+                  ),
+                ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  icon: Icon(
-                      _allUpcoming ? Icons.expand_less : Icons.expand_more),
-                  label: Text(_allUpcoming
-                      ? 'Weniger anzeigen'
-                      : 'Alle in den nächsten $_upcomingDays Tagen '
-                          '(${entries.length})'),
-                  onPressed: () =>
-                      setState(() => _allUpcoming = !_allUpcoming),
+                  icon: const Icon(Icons.event_note_outlined),
+                  label: const Text('Alle Termine anzeigen'),
+                  onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                          builder: (_) =>
+                              PersonEventsScreen(personId: personId))),
                 ),
               ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                icon: const Icon(Icons.event_note_outlined),
-                label: const Text('Alle Termine anzeigen'),
-                onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                        builder: (_) =>
-                            PersonEventsScreen(personId: personId))),
-              ),
-            ),
-            if (undated.isNotEmpty) ...[
-              const SectionTitle('Einträge ohne Termin'),
-              for (final i in undated) ItemTile(i, key: ValueKey(i.id)),
+              if (undated.isNotEmpty) ...[
+                const SectionTitle('Einträge ohne Termin'),
+                for (final i in undated) ItemTile(i, key: ValueKey(i.id)),
+              ],
+              SectionTitle('Listen',
+                  trailing: _add(context, 'Liste anlegen', ListEditor(personId: personId))),
+              ListGrid(data.listsOf(personId),
+                  emptyText: 'Noch keine Listen.', movable: true),
+              SectionTitle('Tagebücher',
+                  trailing:
+                      _add(context, 'Tagebuch anlegen', DiaryEditor(personId: personId))),
+              if (diaries.isEmpty) _none(context, 'Noch keine Tagebücher.'),
+              for (final d in diaries) DiaryTile(d),
+              SectionTitle('Notizen',
+                  trailing: _add(context, 'Notiz anlegen', NoteEditor(personId: personId))),
+              if (notes.isEmpty) _none(context, 'Noch keine Notizen.'),
             ],
-            SectionTitle('Listen',
-                trailing: _add(context, 'Liste anlegen', ListEditor(personId: personId))),
-            ListGrid(data.listsOf(personId), emptyText: 'Noch keine Listen.'),
-            SectionTitle('Tagebücher',
-                trailing:
-                    _add(context, 'Tagebuch anlegen', DiaryEditor(personId: personId))),
-            if (diaries.isEmpty) _none(context, 'Noch keine Tagebücher.'),
-            for (final d in diaries) DiaryTile(d),
-            SectionTitle('Notizen',
-                trailing: _add(context, 'Notiz anlegen', NoteEditor(personId: personId))),
-            if (notes.isEmpty) _none(context, 'Noch keine Notizen.'),
-          ],
+          ),
         ),
       ),
     );
