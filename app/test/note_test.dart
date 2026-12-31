@@ -131,6 +131,128 @@ void main() {
     }
   });
 
+  /// Zellen mit `¦` getrennt, wie sie in der Ansicht stehen.
+  List<String> table(NoteBlock block) => [
+        for (final r in (block as NoteTable).rows)
+          r.map((c) => c.plain).join('¦'),
+      ];
+
+  test('Tabellen', () {
+    final blocks = parseNote('Plan\n| Tag | *Essen* | € |\r\n'
+        '|:---:|---|--:|\n| Mo | a \\| **b** | 3 |\n|Di|\n'
+        '| Mi | - x | # y | mehr |\nohne Strich');
+    expect(blocks, hasLength(3));
+    expect(table(blocks[1]), [
+      'Tag¦Essen¦€¦',
+      'Mo¦a | b¦3¦',
+      'Di¦¦¦',
+      'Mi¦- x¦# y¦mehr',
+    ]);
+    expect((blocks[1] as NoteTable).columns, [
+      NoteAlign.center,
+      NoteAlign.left,
+      NoteAlign.right,
+      NoteAlign.left,
+    ]);
+    expect(blocks[1].plain,
+        'Tag | Essen | €\nMo | a | b | 3\nDi\nMi | - x | # y | mehr');
+    expect(blocks[2].plain, 'ohne Strich');
+
+    // Ohne Striche am Rand, und zwei Tabellen nacheinander.
+    expect(parseNote('a | b\n--|--\n1 | 2\n\nc|d\n-|-').map((b) => b.runtimeType),
+        [NoteTable, NoteLine, NoteTable]);
+    // Keine Tabelle.
+    for (final s in [
+      'a | b',
+      'a | b\nc | d',
+      'a | b\n---',
+      'a | b\n|---|',
+      'Text\n|---|---|',
+      '|\n|',
+      '- a | b\n--- | ---',
+      '|---|',
+    ]) {
+      expect(parseNote(s), everyElement(isA<NoteLine>()), reason: s);
+    }
+  });
+
+  /// Wie [val] und [str], mit `^` statt `|`.
+  TextEditingValue cursor(String s) {
+    final a = s.indexOf('^');
+    final b = s.lastIndexOf('^');
+    return TextEditingValue(
+        text: s.replaceAll('^', ''),
+        selection: TextSelection(
+            baseOffset: a, extentOffset: a == b ? a : b - 1));
+  }
+
+  String shown(TextEditingValue v) => v.selection.isCollapsed
+      ? v.text.replaceRange(v.selection.start, v.selection.start, '^')
+      : v.text
+          .replaceRange(v.selection.end, v.selection.end, '^')
+          .replaceRange(v.selection.start, v.selection.start, '^');
+
+  test('Formatieren in Tabellen', () {
+    const head = 'a | b\n--|--\n';
+    for (final (before, after) in [
+      ('$head| Mi^lch | 2 |', '$head| **Mi^lch** | 2 |'),
+      ('$head|^ Milch | zwei Liter ^|', '$head|^ **Milch** | **zwei Liter** ^|'),
+      ('$head| ^ |  |', '$head| **^** |  |'),
+      // Ein Paar reicht nicht über Zellen hinweg.
+      ('$head| *a | ^b*^ |', '$head| *a | **^b*^** |'),
+      ('a | b\n--^|--\n', 'a | b\n--^|--\n'),
+    ]) {
+      expect(shown(toggleStyle(cursor(before), NoteStyle.bold)), after,
+          reason: before);
+    }
+    for (final s in ['a |^ b\n--|--\n', '${head}1 ^| 2']) {
+      expect(shown(toggleLines(cursor(s), NoteLineType.bullet)), s);
+    }
+  });
+
+  test('Tabelle einfügen', () {
+    const empty = '|  |  |\n| --- | --- |\n|  |  |';
+    final cell = empty.replaceFirst('| ', '| ^');
+    for (final (before, after) in [
+      ('^', cell),
+      ('Te^xt', 'Text\n$cell'),
+      ('Text\n^\nmehr', 'Text\n$cell\n\nmehr'),
+      ('a^|b\n-|-\n1|2\n', 'a|b\n-|-\n1|2\n\n$cell\n'),
+      ('a|b\n-|-\n1|2\n^', 'a|b\n-|-\n1|2\n\n$cell'),
+    ]) {
+      expect(shown(insertTable(cursor(before), 2)), after, reason: before);
+    }
+  });
+
+  test('Eingabetaste in Tabellen', () {
+    String enter(String s, {int? maxLength}) {
+      final old = cursor(s);
+      final at = old.selection.start;
+      return shown(NoteListFormatter(maxLength: maxLength).formatEditUpdate(
+          old,
+          TextEditingValue(
+              text: old.text.replaceRange(at, at, '\n'),
+              selection: TextSelection.collapsed(offset: at + 1))));
+    }
+
+    const head = '| a | b |\n|---|---|\n';
+    for (final (before, after) in [
+      ('| a^ | b |\n|---|---|\n|  |  |', '| a | b^ |\n|---|---|\n|  |  |'),
+      ('| a | b^ |\n|---|---|\n|  |  |', '$head| ^ |  |'),
+      ('| a | b |^\n|---|---|', '| a | b |\n|---|---|\n| ^ |  |'),
+      ('$head| 1^ |  |', '$head| 1 | ^ |'),
+      ('$head| 1 | 2^ |\nText', '$head| 1 | 2 |\n| ^ |  |\nText'),
+      ('$head| 1 | 2^ |\n| 3 | 4 |', '$head| 1 | 2 |\n| ^ |  |\n| 3 | 4 |'),
+      ('$head| 1 | 2 |\n| ^ |  |', '$head| 1 | 2 |\n^'),
+      ('$head^| 1 | 2 |', '$head\n^| 1 | 2 |'),
+      ('^| a | b |\n|---|---|', '\n^| a | b |\n|---|---|'),
+    ]) {
+      expect(enter(before), after, reason: before);
+    }
+    // Zu lang: nichts passiert, statt die Zeile zu zerreißen.
+    expect(enter('$head| 1 | 2^ |', maxLength: 32), '$head| 1 | 2^ |');
+  });
+
   test('Eingabetaste in Listen', () {
     String enter(String s) {
       final old = val(s);
@@ -165,6 +287,35 @@ void main() {
   test('Links im PDF sind ASCII', () {
     expect(pdfUrl('https://müller.de/Käse?q=日&x=%20'),
         'https://xn--mller-kva.de/K%C3%A4se?q=%E6%97%A5&x=%20');
+  });
+
+  testWidgets('PDF mit Tabellen', (tester) async {
+    final note = Note(id: 'n', sort: 1, title: 'Tabellen', text: '''
+| Tag | Essen | Preis |
+|:---:|-------|------:|
+| Mo | **Suppe** 🍲 mit ${'viel Gemüse und ' * 12}Brot | 3,50 € |
+| Di | https://example.org/rezept | 12 € |
+${[for (var i = 1; i < 60; i++) '| $i | Zeile | $i € |'].join('\n')}
+
+Zu hoch für eine Seite:
+| A | B |
+|---|---|
+| ${'lang ' * 1000} | kurz |
+
+Zu breit:
+${'| Spalte ' * 20}|
+${'|---' * 20}|
+${'| Wert ' * 20}|
+
+| nur | Kopf |
+|---|---|
+''');
+    final pdf = (await tester.runAsync(() => notePdf(note,
+        about: 'Familie', today: parseWall('2027-01-05'))))!;
+    expect(latin1.decode(pdf), contains('https://example.org/rezept)'));
+    if (Platform.environment['PDF_TABLES_OUT'] case final path?) {
+      File(path).writeAsBytesSync(pdf);
+    }
   });
 
   testWidgets('PDF mit Formatierung, Link und langem Text', (tester) async {
