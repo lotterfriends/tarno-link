@@ -95,6 +95,7 @@ AppData fullData() => AppData()
       photo: 'AAAA'))
   ..put(const Favorite(id: 'r', sort: 12))
   ..put(const NotePlace(id: 'n', sort: 5))
+  ..put(const ItemPlace(id: 'i', sort: 5, listId: 'l'))
   ..put(Meal(
       id: 'p',
       sort: 10,
@@ -159,7 +160,7 @@ void main() {
     final records = recordsOf(fullData());
     expect(records.keys, {
       'k:k', 'g:g', 'l:l', 'i:i', 'e:e', 'n:n', 'm:m', 'm:m2', 'r:r', 'f:r', 'c:p', //
-      'p:l:frische milch', 'd:d', 't:t', 'o:cooking', 'x:n',
+      'p:l:frische milch', 'd:d', 't:t', 'o:cooking', 'x:n', 'y:i',
     });
     final copy = AppData();
     records.forEach((name, json) => applyRecord(copy, name, jsonDecode(json)));
@@ -174,7 +175,7 @@ void main() {
     expect(() => applyRecord(d, 'l:l', {'id': 'l'}), throwsA(anything));
     expect(() => applyRecord(d, 'l:l', {'id': 'x', 'name': 'x'}),
         throwsFormatException);
-    applyRecord(d, 'y:1', {'id': '1'});
+    applyRecord(d, 'j:1', {'id': '1'});
     expect(recordsOf(d), before);
   });
 

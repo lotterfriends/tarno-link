@@ -70,6 +70,71 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Einträge sortieren und neu anordnen', (tester) async {
+    init();
+    await state.update((d) {
+      d.put(const PlannerList(id: 'l', sort: 1, name: 'Gucken'));
+      for (final (i, t) in ['Milde', 'Zebra', 'Anfang'].indexed) {
+        d.put(ListItem(id: '$i', sort: 1000 * i, listId: 'l', text: t));
+      }
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    List<String> shown() {
+      final texts = ['Milde', 'Zebra', 'Anfang'];
+      double top(String t) => tester.getTopLeft(find.text(t)).dy;
+      return texts..sort((a, b) => top(a).compareTo(top(b)));
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.text('Gucken'));
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Sortieren nach'));
+    await tap(find.text('Alphabetisch'));
+    expect(shown(), ['Anfang', 'Milde', 'Zebra']);
+    await tap(find.text('Alphabetisch sortiert'));
+    expect(shown(), ['Zebra', 'Milde', 'Anfang']);
+    expect(await Repository().loadItemSorts(), state.itemSorts);
+
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Einträge neu anordnen'));
+    // Die eigene Reihenfolge, nicht die Sortierung.
+    expect(shown(), ['Milde', 'Zebra', 'Anfang']);
+    await tap(find.byTooltip('„Milde“ nach oben'));
+    expect(shown(), ['Milde', 'Zebra', 'Anfang']);
+    await tap(find.byTooltip('„Milde“ nach unten'));
+    expect(shown(), ['Zebra', 'Milde', 'Anfang']);
+    expect(state.itemSorts, isEmpty);
+
+    final drag = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.drag_handle).last));
+    await tester.pump(const Duration(milliseconds: 50));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(shown(), ['Anfang', 'Zebra', 'Milde']);
+
+    await tap(find.byTooltip('Schließen'));
+    expect(shown(), ['Anfang', 'Zebra', 'Milde']);
+    expect(find.byTooltip('Sortierung entfernen'), findsNothing);
+    expect((await Repository().load()).itemsOf('l').map((i) => i.id),
+        ['2', '1', '0']);
+
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Sortieren nach'));
+    await tap(find.text('Erstellungsdatum'));
+    expect(shown(), ['Anfang', 'Zebra', 'Milde']);
+    await tap(find.byTooltip('Sortierung entfernen'));
+    expect(state.itemSorts, isEmpty);
+  });
+
   testWidgets('Gruppen der Listenübersicht zuklappen', (tester) async {
     init();
     await state.update((d) {

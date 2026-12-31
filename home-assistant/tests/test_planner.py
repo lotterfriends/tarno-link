@@ -123,6 +123,20 @@ def test_deleting_remembers_and_drops_images() -> None:
     assert planner.changes["p:l:milch 1 l"] == past
 
 
+def test_moved_items() -> None:
+    """Die Reihenfolge aus der App gilt, und der Platz verschwindet mit dem Eintrag."""
+    records = {
+        "i:a": {"id": "a", "sort": 1, "list": "l", "text": "A"},
+        "i:b~1": {"id": "b~1", "sort": 2, "list": "l", "text": "B"},
+        "y:b": {"id": "b", "sort": 0, "list": "l"},
+    }
+    assert readable("y:b", records["y:b"])
+    planner = Planner(records)
+    assert [item["text"] for item in planner.items("l")] == ["B", "A"]
+    planner.delete_item(records["i:b~1"])
+    assert planner.changes["y:b"] is None
+
+
 def test_occurrences() -> None:
     """Wiederholte Termine, auch mit Lücken und Ende."""
     event = {"id": "e", "title": "x", "start": "2026-10-31", "end": "2026-10-31", "repeat": "monthly"}

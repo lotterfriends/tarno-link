@@ -81,14 +81,11 @@ Widget? itemDetails(BuildContext context, ListItem item,
   );
 }
 
-/// Einträge einer Liste, bei Angeboten je Markt ein Abschnitt, sonst je Tag,
-/// wenn die Liste welche hat; [tagOf] liefert ihn, [tagIcon] sein Icon. [action] steht neben dem
-/// Namen des Abschnitts.
-List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
-    Widget Function(ListItem item) tile,
-    {required String? Function(ListItem item) tagOf,
-    required String? Function(String tag) tagIcon,
-    Widget? Function(String group, List<ListItem> items)? action}) {
+/// Einträge einer Liste in Abschnitten: bei Angeboten je Markt, sonst je Tag,
+/// wenn die Liste welche hat; [tagOf] liefert ihn. Der Name ist leer ohne Markt
+/// oder Tag.
+List<(String name, List<ListItem> items)> groupItems(
+    PlannerList list, List<ListItem> items, String? Function(ListItem) tagOf) {
   final groups = <String, List<ListItem>>{};
   for (final i in items) {
     (groups[(list.offers ? i.store : tagOf(i)) ?? ''] ??= []).add(i);
@@ -100,29 +97,47 @@ List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
         : b.isEmpty
             ? -1
             : a.toLowerCase().compareTo(b.toLowerCase()));
-  // Solange nichts einen Tag hat, braucht es keine Überschrift.
-  if (!list.offers && names.every((n) => n.isEmpty)) {
-    return [for (final i in items) tile(i)];
-  }
+  return [for (final n in names) (n, groups[n]!)];
+}
+
+/// Überschrift eines Abschnitts aus [groups] (siehe [groupItems]); [tagIcon]
+/// liefert das Icon eines Tags, [trailing] steht daneben. `null`, solange nichts
+/// einen Tag hat.
+Widget? groupTitle(PlannerList list, List<(String, List<ListItem>)> groups,
+    String name, String? Function(String tag) tagIcon,
+    {Widget? trailing}) {
+  if (!list.offers && groups.every((g) => g.$1.isEmpty)) return null;
+  return Padding(
+    padding: const EdgeInsets.only(left: 4),
+    child: SectionTitle(
+        name.isNotEmpty
+            ? name
+            : list.offers
+                ? 'Ohne Supermarkt'
+                : 'Ohne Tag',
+        leading: list.offers
+            ? const Icon(Icons.storefront_outlined, size: 20)
+            : switch (name.isEmpty ? null : tagIcon(name)) {
+                final icon? => ListIcon(icon, size: 20),
+                null => const Icon(Icons.sell_outlined, size: 20),
+              },
+        trailing: trailing),
+  );
+}
+
+/// Einträge einer Liste mit Überschriften, siehe [groupItems] und [groupTitle].
+/// [action] steht neben dem Namen des Abschnitts.
+List<Widget> itemsByGroup(PlannerList list, List<ListItem> items,
+    Widget Function(ListItem item) tile,
+    {required String? Function(ListItem item) tagOf,
+    required String? Function(String tag) tagIcon,
+    Widget? Function(String group, List<ListItem> items)? action}) {
+  final groups = groupItems(list, items, tagOf);
   return [
-    for (final n in names) ...[
-      Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: SectionTitle(
-            n.isNotEmpty
-                ? n
-                : list.offers
-                    ? 'Ohne Supermarkt'
-                    : 'Ohne Tag',
-            leading: list.offers
-                ? const Icon(Icons.storefront_outlined, size: 20)
-                : switch (n.isEmpty ? null : tagIcon(n)) {
-                    final icon? => ListIcon(icon, size: 20),
-                    null => const Icon(Icons.sell_outlined, size: 20),
-                  },
-            trailing: action?.call(n, groups[n]!)),
-      ),
-      for (final i in groups[n]!) tile(i),
+    for (final (name, items) in groups) ...[
+      ?groupTitle(list, groups, name, tagIcon,
+          trailing: action?.call(name, items)),
+      for (final i in items) tile(i),
     ],
   ];
 }

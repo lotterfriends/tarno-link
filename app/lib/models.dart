@@ -34,7 +34,8 @@ enum Kind {
   /// Versionen vor 0.37.0 [note] nur im gemeinsamen Teil kennen: Sie würden
   /// solche Notizen verwerfen und das als Löschung an alle Geräte verteilen.
   privateNote('v'),
-  notePlace('x');
+  notePlace('x'),
+  itemPlace('y');
 
   const Kind(this.prefix);
   final String prefix;
@@ -65,6 +66,7 @@ enum Kind {
         choreLevels => ChoreLevels.fromJson(j),
         choreClaim => ChoreClaim.fromJson(j),
         notePlace => NotePlace.fromJson(j),
+        itemPlace => ItemPlace.fromJson(j),
       };
 }
 
@@ -102,6 +104,7 @@ enum Audience {
     Kind.tag,
     Kind.privateNote,
     Kind.notePlace,
+    Kind.itemPlace,
   ];
 
   static Audience of(String listId) =>
@@ -906,6 +909,28 @@ class NotePlace extends Entity {
 
   factory NotePlace.fromJson(Map<String, dynamic> j) =>
       NotePlace(id: j['id'] as String, sort: _sortOf(j));
+}
+
+/// Platz eines Listeneintrags, sobald ihn jemand verschoben hat, wie
+/// [NotePlace]. [ListItem.sort] bleibt der Zeitpunkt des Anlegens. [id] ist
+/// [ListItem.series]: Der nächste einer Wiederholung steht so am selben Platz.
+class ItemPlace extends Entity {
+  const ItemPlace(
+      {required super.id, required super.sort, required this.listId});
+
+  final String listId;
+
+  @override
+  Audience get audience => Audience.of(listId);
+
+  @override
+  Kind get kind => Kind.itemPlace;
+
+  @override
+  Map<String, dynamic> toJson() => {'id': id, 'sort': sort, 'list': listId};
+
+  factory ItemPlace.fromJson(Map<String, dynamic> j) => ItemPlace(
+      id: j['id'] as String, sort: _sortOf(j), listId: j['list'] as String);
 }
 
 /// Macht das Rezept mit derselben [id] zum Lieblingsrezept der Familie.
@@ -1940,8 +1965,52 @@ class AppData {
 
   ListShare? share(String listId) => table(Kind.share)[listId] as ListShare?;
 
-  List<ListItem> itemsOf(String listId) =>
-      items.where((i) => i.listId == listId).toList();
+  /// Einträge der Liste, wie angelegt oder zuletzt verschoben, siehe
+  /// [ItemPlace].
+  List<ListItem> itemsOf(String listId) => [
+        for (final i in table(Kind.item).values.cast<ListItem>())
+          if (i.listId == listId) i,
+      ]..sort((a, b) {
+          final c = _itemPlaceOf(a).compareTo(_itemPlaceOf(b));
+          return c != 0 ? c : a.id.compareTo(b.id);
+        });
+
+  ItemPlace? _itemPlace(ListItem i) =>
+      table(Kind.itemPlace)[i.series] as ItemPlace?;
+
+  int _itemPlaceOf(ListItem i) => _itemPlace(i)?.sort ?? i.sort;
+
+  void _putItemPlace(ListItem i, int sort) =>
+      put(ItemPlace(id: i.series, sort: sort, listId: i.listId));
+
+  /// Stellt den offenen Eintrag [id] in seiner Liste hinter [after] (`null` =
+  /// ganz nach oben).
+  ///
+  /// Ändert wie [moveNote] möglichst nur seinen Platz. Ohne Lücke rücken aber
+  /// die davor weiter nach vorn, nicht die danach nach hinten: Sonst lägen
+  /// Plätze in der Zukunft, und Neues stünde nicht mehr am Ende.
+  void moveItem(String id, {String? after}) {
+    const step = 1000;
+    final moved = _item(id);
+    if (moved == null || moved.done || id == after) return;
+    final others = itemsOf(moved.listId)
+      ..removeWhere((i) => i.done || i.id == id);
+    final at =
+        after == null ? 0 : others.indexWhere((i) => i.id == after) + 1;
+    if (others.isEmpty || after != null && at == 0) return;
+    if (at == others.length) {
+      _putItemPlace(moved, max(newSort(), _itemPlaceOf(others.last) + 1));
+      return;
+    }
+    final next = _itemPlaceOf(others[at]);
+    final gap = at == 0 ? 2 * step : next - _itemPlaceOf(others[at - 1]);
+    var first = next - (gap < 2 ? step : gap ~/ 2);
+    _putItemPlace(moved, first);
+    for (final i in others.take(at).toList().reversed) {
+      if (_itemPlaceOf(i) < first) break;
+      _putItemPlace(i, first -= step);
+    }
+  }
 
   /// Alle Tags der Liste, alphabetisch.
   List<String> tagsOf(String listId) => sortedByName([
@@ -1984,6 +2053,10 @@ class AppData {
   List<ItemImagePart> imagePartsOf(ListItem item) => imageParts
       .where((p) => p.series == item.series && p.listId == item.listId)
       .toList();
+
+  /// Was mit [item] gelöscht wird und [restore] zurückbringt: Bilder und Platz.
+  List<Entity> belongingsOf(ListItem item) =>
+      [...imagePartsOf(item), ?_itemPlace(item)];
 
   /// Entfernt Bilder von vor [before], deren Eintrag es nicht mehr gibt, etwa
   /// weil ihn jemand löschte, während ein anderer ohne Netz ein Bild anhängte.
@@ -2184,11 +2257,12 @@ class AppData {
     ));
   }
 
-  /// Nimmt das Löschen von [i] mit den Bildern [images] zurück.
-  void restore(ListItem i, [List<ItemImagePart> images = const []]) {
+  /// Nimmt das Löschen von [i] zurück, samt [belongings], siehe
+  /// [belongingsOf].
+  void restore(ListItem i, [List<Entity> belongings = const []]) {
     if (table(Kind.item).containsKey(i.id)) return;
     put(i);
-    images.forEach(put);
+    belongings.forEach(put);
     final old = past(i.listId, i.text);
     if (old == null || old.count == 0 || i.sort <= old.hidden) return;
     old.count > 1 || old.hidden > 0
@@ -2227,7 +2301,9 @@ class AppData {
     }
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
-      put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));
+      final copy = i.copyTo(id, series: series.putIfAbsent(i.series, newId));
+      put(copy);
+      if (_itemPlace(i) case final place?) _putItemPlace(copy, place.sort);
     }
     final images = <String, String>{};
     for (final p in imageParts.toList()) {
@@ -2270,6 +2346,8 @@ class AppData {
       if (old == null || old.done || old.listId == to) continue;
       final item = old._copy(id: newId(), listId: to);
       put(item);
+      // Mehrere behalten so ihre Reihenfolge, und beim Zurückholen stimmt sie.
+      if (_itemPlace(old) case final place?) _putItemPlace(item, place.sort);
       final images = <String, String>{};
       for (final p in imagePartsOf(old)) {
         put(ItemImagePart(
@@ -2298,10 +2376,11 @@ class AppData {
   }
 
   /// Entfernt [item] und, wenn sie kein anderer Eintrag derselben Wiederholung
-  /// mehr zeigt, seine Bilder.
+  /// mehr zeigt, seine Bilder und seinen Platz.
   void _drop(ListItem item) {
     table(Kind.item).remove(item.id);
     if (itemsOf(item.listId).any((i) => i.series == item.series)) return;
+    table(Kind.itemPlace).remove(item.series);
     for (final p in imagePartsOf(item)) {
       table(Kind.image).remove(p.id);
     }
@@ -2430,6 +2509,8 @@ class AppData {
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
         table(Kind.tag).removeWhere((_, t) => (t as ListTag).listId == e.id);
         table(Kind.share).remove(e.id);
+        table(Kind.itemPlace)
+            .removeWhere((_, p) => (p as ItemPlace).listId == e.id);
         table(Kind.image)
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Recipe():
@@ -2449,6 +2530,7 @@ class AppData {
       case ListCategory() ||
             CalendarEvent() ||
             NotePlace() ||
+            ItemPlace() ||
             Member() ||
             Meal() ||
             PastItem() ||

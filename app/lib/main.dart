@@ -45,6 +45,7 @@ Future<void> main() async {
       notify: await repo.loadFlag(Repository.kNotify),
       notifyEvents: await repo.loadFlag(Repository.kNotifyEvents),
       collapsed: await repo.loadCollapsed(),
+      itemSorts: await repo.loadItemSorts(),
       listCards: await repo.loadFlag(Repository.kListCards));
   final invite = takeInviteLink();
   // Vor dem ersten Bild: Davon hängt ab, ob die Anmeldung erscheint.

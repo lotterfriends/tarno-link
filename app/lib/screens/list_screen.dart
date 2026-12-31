@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +8,7 @@ import '../format.dart';
 import '../icons.dart';
 import '../item_images.dart';
 import '../item_repeat.dart';
+import '../item_sort.dart';
 import '../models.dart';
 import '../search.dart';
 import '../suggestions.dart';
@@ -14,6 +17,7 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
+import '../widgets/item_sort.dart';
 import '../widgets/item_steps.dart';
 import '../widgets/item_text.dart';
 import '../widgets/move_items.dart';
@@ -21,6 +25,7 @@ import '../widgets/reappear.dart';
 import '../widgets/repeat_picker.dart';
 import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
+import 'item_order_screen.dart';
 import 'list_editors.dart';
 import 'page_images_screen.dart';
 import 'transfer_editors.dart';
@@ -83,6 +88,9 @@ class _ListScreenState extends State<ListScreen> {
     if (!mounted || id == _listId) return;
     // „Rückgängig“ bezöge sich noch auf die alte Liste.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    // Neue ID, weil sie jetzt andere sehen: Die Sortierung zieht mit um.
+    final state = context.read<AppState>();
+    unawaited(state.setItemSort(id, state.itemSorts[_listId]));
     setState(() => _listId = id);
   }
 
@@ -239,9 +247,9 @@ class _ListScreenState extends State<ListScreen> {
     if (items.isEmpty) return;
     final state = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
-    late Map<ListItem, List<ItemImagePart>> images;
+    late Map<ListItem, List<Entity>> belongings;
     await state.update((d) {
-      images = {for (final i in items) i: d.imagePartsOf(i)};
+      belongings = {for (final i in items) i: d.belongingsOf(i)};
       items.forEach(d.delete);
     });
     messenger
@@ -254,9 +262,17 @@ class _ListScreenState extends State<ListScreen> {
         action: SnackBarAction(
           label: 'Rückgängig',
           onPressed: () => state.update(
-              (d) => images.forEach((item, parts) => d.restore(item, parts))),
+              (d) => belongings.forEach((item, all) => d.restore(item, all))),
         ),
       ));
+  }
+
+  Future<void> _pickSort(PlannerList list, ItemSort? current) async {
+    final state = context.read<AppState>();
+    final by = await pickSortBy(context, list, current?.by);
+    if (by != null && by != current?.by) {
+      await state.setItemSort(list.id, ItemSort(by));
+    }
   }
 
   Future<void> _newStore() async {
@@ -624,7 +640,10 @@ class _ListScreenState extends State<ListScreen> {
     }
     final all = data.itemsOf(list.id);
     final query = SearchQuery(_search.text);
-    final items = all.where((i) => itemMatches(query, i, data)).toList();
+    final state = context.read<AppState>();
+    final sort = list.sortOf(state.itemSorts);
+    final items = sortItems(
+        all.where((i) => itemMatches(query, i, data)).toList(), sort);
     bool isPaused(ListItem i) => !list.memo && i.pausedOn(today());
     final paused = items.where((i) => !i.done && isPaused(i)).toList();
     final open = items.where((i) => !i.done && !isPaused(i)).toList();
@@ -691,6 +710,19 @@ class _ListScreenState extends State<ListScreen> {
                   PopupMenuButton<void>(
                     tooltip: 'Mehr',
                     itemBuilder: (_) => [
+                      if (all.length > 1)
+                        PopupMenuItem(
+                          onTap: () => _pickSort(list, sort),
+                          child: const Text('Sortieren nach'),
+                        ),
+                      if (open.length > 1)
+                        PopupMenuItem(
+                          onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                  builder: (_) => ItemOrderScreen(list.id))),
+                          child: Text('${list.itemsLabel} neu anordnen'),
+                        ),
                       if (expired.isNotEmpty)
                         PopupMenuItem(
                           onTap: () => _remove(expired),
@@ -755,6 +787,9 @@ class _ListScreenState extends State<ListScreen> {
                       padding: EdgeInsets.fromLTRB(
                           8, 0, 8, wide || _adding ? 8 : 88),
                       children: [
+                        if (sort != null && items.isNotEmpty)
+                          SortedByLine(sort,
+                              onChanged: (s) => state.setItemSort(list.id, s)),
                         if (items.isEmpty && all.isNotEmpty)
                           const EmptyHint(
                               icon: Icons.search_off,
