@@ -11,6 +11,7 @@ import '../item_images.dart';
 import '../item_repeat.dart';
 import '../item_step.dart';
 import '../models.dart';
+import '../sync/sync_service.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
@@ -644,6 +645,21 @@ class _ItemEditorState extends State<ItemEditor> {
       showImagesLoading(context);
       return false;
     }
+    final steps = _steps.steps;
+    if (steps.isNotEmpty &&
+        !SyncService.fits(ListItem(
+            id: _old.id,
+            sort: _old.sort,
+            listId: _old.listId,
+            text: text,
+            note: _note.text.trim(),
+            links: _links,
+            steps: steps))) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Der Eintrag ist zu lang. Bitte kürze Notiz oder '
+              'Unteraufgaben.')));
+      return false;
+    }
     final moveTo = _moveTo == null ? null : state.data.list(_moveTo);
     if (_moveTo != null && moveTo == null) {
       setState(() => _moveTo = null);
@@ -708,7 +724,7 @@ class _ItemEditorState extends State<ItemEditor> {
             : _tagIn(_old.listId),
         personIds: [..._people],
         steps: ItemStep.merge(
-            _old.steps, _steps.steps, (now ?? _old).steps),
+            _old.steps, steps, (now ?? _old).steps),
       );
       d.put(item);
       if (missed) d.pause(now.next, _pause!.until);

@@ -29,12 +29,13 @@ ImportSource readListsText(String text, {String fileName = ''}) {
   final name = dot > 0 ? fileName.substring(0, dot) : fileName;
   final ending = dot > 0 ? fileName.substring(dot).toLowerCase() : '';
   final source = _read(text, name, ending);
-  final lists = tidy(source.lists);
+  final lists = tidy(source.lists, own: source.own);
   if (lists.isEmpty) throw _unknown;
   for (final l in lists) {
     if (l.name.isEmpty) l.name = name;
   }
-  return ImportSource(source.format, lists, skipped: source.skipped);
+  return ImportSource(source.format, lists,
+      skipped: source.skipped, own: source.own);
 }
 
 ImportSource _read(String text, String name, String ending) {
@@ -85,6 +86,11 @@ ImportSource _readZip(Uint8List bytes) {
     }
     try {
       final source = readListsText(_decode(f.content), fileName: name);
+      // Liesmich-Dateien und fremde Tabellen, nicht als Liste zu erkennen.
+      if (source.format == plainText ||
+          name.toLowerCase().endsWith('.csv') && source.format == markdown) {
+        continue;
+      }
       formats.add(source.format);
       lists.addAll(source.lists);
       skipped += source.skipped;

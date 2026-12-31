@@ -74,7 +74,7 @@ Pflicht sind `format`, `version`, `lists`, je Liste `items` und je Eintrag `text
 
 **Unteraufgaben** übernimmt die App aus allen Quellen, die welche haben: Checklisten in Trello und TickTick, Schritte in Microsoft To Do, untergeordnete Aufgaben in Todoist, Asana, Google Tasks und iCalendar, eingerückte Punkte in Text und Markdown. Die App kennt nur eine Ebene, tiefere kommen in dieselbe. Hat eine Unteraufgabe selbst einen Termin, eine Notiz oder Ähnliches, wird sie ein eigener Eintrag.
 
-Die App erkennt das Format am Inhalt. ZIP-Dateien durchsucht sie nach allem, was sie kennt.
+Die App erkennt das Format am Inhalt. ZIP-Dateien durchsucht sie nach allem, was sie kennt; Text ohne Punkte oder Kästchen und Tabellen ohne passende Spalten lässt sie dort aus.
 
 | Quelle | Datei | Besonderheiten |
 | --- | --- | --- |
@@ -88,10 +88,13 @@ Die App erkennt das Format am Inhalt. ZIP-Dateien durchsucht sie nach allem, was
 | iCalendar | `.ics` mit Aufgaben (VTODO), z. B. aus Nextcloud, Tasks.org, Thunderbird, Apple Erinnerungen | Kalendertermine werden nicht eingelesen |
 | Markdown | Listen mit `-`, `*`, `+`, Zahlen, `[ ]` und `[x]` | Überschriften der obersten Ebene werden Listen, die darunter Tags |
 | Tabelle | CSV mit einer Spalte wie `Title`, `Name` oder `Aufgabe` | auch deutsche Spaltennamen, z. B. aus Outlook |
-| Text | eine Zeile je Eintrag | |
+| Text | eine Zeile je Eintrag | auch dann, wenn nur vereinzelte Zeilen mit einem Strich oder einer Zahl beginnen |
 
 Was die App nicht kennt, landet nach Möglichkeit in der Notiz:
 
 - **Weitere Tags** neben dem ersten, denn ein Eintrag hat höchstens einen.
 - **Unteraufgaben** über die hundertste hinaus.
+- **Links**, die keine Webadressen oder zu lang sind.
+- **Tags** in einer Angebotsliste. Andere bestehende Listen zeigen nach dem Import Tags, wenn die Einträge welche haben.
+- **Erledigt-Daten** in Tabellen, die sich nicht lesen lassen; der Eintrag gilt trotzdem als erledigt.
 - **Wiederholungen**, die sich nicht abbilden lassen, etwa „jeden zweiten Dienstag im Monat“.

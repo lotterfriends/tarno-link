@@ -14,6 +14,7 @@ import 'package:tarno_link/calendar.dart';
 import 'package:tarno_link/icons.dart';
 import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
+import 'package:tarno_link/item_step.dart';
 import 'package:tarno_link/main.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
@@ -1240,6 +1241,29 @@ void main() {
     expect(steps(), [('Zucker', true)]);
   });
 
+  testWidgets('Zu lange Einträge mit Unteraufgaben werden nicht gespeichert',
+      (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haus'))
+      ..put(ListItem(id: 'i', sort: 1, listId: 'l', text: 'Kuchen', steps: [
+        for (var n = 0; n < 98; n++) ItemStep(id: 's$n', text: 'x' * 500),
+      ])));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haus'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kuchen'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Kuchen').last, 'Torte');
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Der Eintrag ist zu lang'), findsWidgets);
+    expect(state.data.items.single.text, 'Kuchen');
+  });
+
   testWidgets('Listen importieren und exportieren', (tester) async {
     init();
     await state.update(ListsScreen.addExamples);
@@ -1258,7 +1282,17 @@ void main() {
     await tap(find.text('Listen').last);
     await tap(find.byTooltip('Mehr'));
     await tap(find.text('Listen importieren'));
+    // Der gewählte Name bleibt, wenn sich der Text darunter ändert.
+    final paste = find.byType(TextField).last;
+    await tester.enterText(paste, '- Lineal');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Büro');
+    await tester.enterText(
+        find.widgetWithText(TextField, '- Lineal'), '- Locher');
+    await tester.pumpAndSettle();
+    expect(find.text('Büro'), findsOneWidget);
     await tap(find.text('Datei wählen'));
+    expect(find.text('Büro'), findsNothing);
     expect(find.text('Erkannt: Microsoft To Do'), findsOneWidget);
     expect(find.text('3 Einträge, 1 erledigt'), findsOneWidget);
     await tap(find.text('Einkaufen').last);

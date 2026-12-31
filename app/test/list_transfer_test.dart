@@ -79,6 +79,79 @@ void main() {
     });
   });
 
+  group('Sonderfälle', () {
+    List<String> read(String text) => texts(readListsText(text).lists.single);
+
+    test('Text bleibt, wie er ist', () {
+      expect(read('Brett 20*30*2 cm\nEier'), ['Brett 20*30*2 cm', 'Eier']);
+      expect(read('❏ Schrauben 4*40*2'), ['Schrauben 4*40*2']);
+      expect(read('- Brett 20*30*2 und *schnell*'),
+          ['Brett 20*30*2 und schnell']);
+      expect(read('Milch\nEier\n2. Januar Zahnarzt\nBrot'),
+          ['Milch', 'Eier', '2. Januar Zahnarzt', 'Brot']);
+      expect(read('Milch\nEier\n- Käse\nBrot\nSalz'),
+          ['Milch', 'Eier', 'Käse', 'Brot', 'Salz']);
+      expect(read('1. Milch\n2. Maiskolben'), ['Milch', 'Maiskolben']);
+      expect(read('---\n- Milch\n---\n- Brot'), ['Milch', 'Brot']);
+      expect(read('---\ntitle: x\n---\n- Brot'), ['Brot']);
+    });
+
+    test('Links', () {
+      final i = readListsText('- [Band](https://example.org/B_(Band))')
+          .lists.single.items.single;
+      expect((i.text, i.links.single), ('Band', 'https://example.org/B_(Band)'));
+      final s = readListsText(jsonEncode({
+        'title': 'A', 'kind': 'tasks#tasks', //
+        'items': [
+          {'title': 'Post', 'links': [{'link': 'message:abc'}]},
+        ],
+      }));
+      expect(s.lists.single.items.single.note, 'message:abc');
+    });
+
+    test('Wiederholungen und Daten anderer Apps', () {
+      final due = DateTime.utc(2027, 1, 5);
+      expect(repeatFromRule('FREQ=DAILY;TT_SKIP=WEEKEND', due), isNull);
+      final s = readListsText('Name,Due Date,Completed At\n'
+          'A,13/02/2027,\nB,05/02/2027,\nC,,"Jan 2, 2027"');
+      expect([for (final i in s.lists.single.items) i.due],
+          [DateTime.utc(2027, 2, 13), DateTime.utc(2027, 2, 5), null]);
+      expect(texts(s.lists.single).last, 'x C');
+      expect(s.lists.single.items.last.note, 'Erledigt: Jan 2, 2027');
+
+      TransferItem graph(Map<String, dynamic> pattern) =>
+          readListsText(jsonEncode([
+            {
+              'title': 'T', 'status': 'notStarted', 'importance': 'low', //
+              'dueDateTime': {'dateTime': '2027-01-05T00:00:00'},
+              'recurrence': {'pattern': pattern},
+            },
+          ])).lists.single.items.single;
+      expect(
+          graph({'type': 'weekly', 'interval': 2, 'daysOfWeek': ['tuesday']})
+              .repeat?.label,
+          'Alle 2 Wochen');
+      final other = graph({
+        'type': 'relativeMonthly', 'interval': 1, 'index': 'second', //
+        'daysOfWeek': ['tuesday'],
+      });
+      expect(other.repeat, isNull);
+      expect(other.note, 'Wiederholung: FREQ=MONTHLY;BYDAY=2TU');
+    });
+
+    test('Beifang in ZIP-Dateien', () {
+      final zip = Archive();
+      for (final (name, text) in [
+        ('Labels.txt', 'Haus\nGarten'), ('x.csv', 'a,b\n1,2'),
+        ('Liste.md', '- Milch'),
+      ]) {
+        zip.addFile(ArchiveFile.bytes(name, bytes(text)));
+      }
+      final s = readListsFile('a.zip', ZipEncoder().encodeBytes(zip));
+      expect(s.lists.map((l) => l.name), ['Liste']);
+    });
+  });
+
   test('Datum und Uhrzeit', () {
     final day = DateTime.utc(2027, 1, 5);
     final time = DateTime.utc(2027, 1, 5, 15, 30);
@@ -437,6 +510,56 @@ void main() {
           ['Birne', 'Kiwi']);
       result.undo(d);
       expect(d.itemsOf('l'), hasLength(before));
+    });
+
+    test('Leere Listen und ausgeschaltete Tags bleiben so', () async {
+      final d = AppData()
+        ..put(const PlannerList(id: 'a', sort: 1, name: 'Leer'))
+        ..put(const PlannerList(id: 'b', sort: 2, name: 'Ohne'))
+        ..addTag('b', 'Obst')
+        ..put(const ListItem(
+            id: 'i', sort: 1, listId: 'b', text: 'Kiwi', tag: 'Obst'));
+      final s = readListsText(
+          await exportLists(d, ['a', 'b'], now: DateTime.utc(2027)));
+      expect(s.lists.map((l) => (l.name, l.tagged)),
+          [('Leer', false), ('Ohne', false)]);
+    });
+
+    test('Tags in einer Liste, die bisher keine zeigt', () {
+      final d = AppData()
+        ..put(const PlannerList(id: 'a', sort: 1, name: 'A'))
+        ..put(const PlannerList(id: 'o', sort: 2, name: 'O', offers: true));
+      final lists = readListsText('❏ Tee ✭').lists;
+      final result = addLists(d, lists, into: 'a');
+      expect(d.tagOf(d.itemsOf('a').single), 'Wichtig');
+      result.undo(d);
+      expect(d.list('a')!.tagged, isFalse);
+      expect(d.tagsOf('a'), isEmpty);
+      addLists(d, lists, into: 'o');
+      expect(d.itemsOf('o').single.note, 'Tag: Wichtig');
+    });
+
+    test('Bilder wandern zum offenen Eintrag, Zurücknehmen trifft auch Folgende',
+        () async {
+      final d = full();
+      final l = readListsText(await exportLists(d, ['l'],
+              now: DateTime.utc(2027),
+              loadImages: (i) async => i.series == 's' ? ['abcd'] : []))
+          .lists.single;
+      final owner = imageOwner(l, l.items.first, withDone: false)!;
+      expect(owner.done, isFalse);
+      final to = AppData()..put(const PlannerList(id: 'z', sort: 1, name: 'Z'));
+      final result = addLists(to, [l],
+          into: 'z', withDone: false, images: {owner: NewItemImage.all(['abcd'])});
+      final item = to.items.firstWhere((i) => i.repeat != null);
+      expect(to.imagesOf(item), hasLength(1));
+      to
+        ..resume(item.id, DateTime.utc(2027, 1, 12))
+        ..setDone(item.id, true, at: DateTime.utc(2027, 1, 12));
+      expect(to.items, hasLength(3));
+      result.undo(to);
+      expect(to.items, isEmpty);
+      expect(to.imageParts, isEmpty);
     });
 
     test('Zu lange Texte passen danach in einen Datensatz', () {

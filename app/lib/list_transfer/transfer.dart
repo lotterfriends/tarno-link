@@ -10,6 +10,7 @@ import '../models.dart';
 import '../recipe_import/recipe_page.dart';
 import '../sync/sync_service.dart';
 import '../wall_time.dart';
+import 'dates.dart';
 
 /// Tag für Einträge, die in der anderen App als wichtig markiert waren.
 const importantTag = 'Wichtig';
@@ -87,6 +88,13 @@ class TransferItem {
       tags.isEmpty &&
       images.isEmpty;
 
+  /// Übernimmt eine RRULE; kennt die App sie nicht, steht sie in der Notiz.
+  void setRule(String rule) {
+    if (rule.isEmpty || due == null || done) return;
+    repeat = repeatFromRule(rule, due!);
+    if (repeat == null) addNote('Wiederholung: $rule');
+  }
+
   /// Bringt die Unteraufgaben auf eine Ebene, die App kennt nur eine. Was mehr
   /// als Text hat, etwa einen eigenen Termin, wird ein eigener Eintrag dahinter:
   /// So geht nichts verloren.
@@ -154,7 +162,7 @@ class TransferList {
 
 /// Was in einer Datei oder einem Text steckt.
 class ImportSource {
-  ImportSource(this.format, this.lists, {this.skipped = 0});
+  ImportSource(this.format, this.lists, {this.skipped = 0, this.own = false});
 
   /// Name des Formats zur Anzeige.
   final String format;
@@ -162,6 +170,9 @@ class ImportSource {
 
   /// Zeilen, die sich keinem Eintrag zuordnen ließen.
   final int skipped;
+
+  /// Aus Tarno Link selbst: Leere Listen und ausgeschaltete Tags sind gewollt.
+  final bool own;
 }
 
 /// Die Datei lässt sich nicht einlesen; [message] ist für die Anzeige.
@@ -174,8 +185,8 @@ class ImportException implements Exception {
 }
 
 /// Bringt Listen aus fremden Quellen in eine Form, die die App speichern kann.
-/// Leere Listen entfallen.
-List<TransferList> tidy(List<TransferList> lists) {
+/// Leere Listen entfallen, außer aus Tarno Link ([own]).
+List<TransferList> tidy(List<TransferList> lists, {bool own = false}) {
   for (final l in lists) {
     var name = _oneLine(l.name);
     final first = name.characters.firstOrNull;
@@ -198,7 +209,7 @@ List<TransferList> tidy(List<TransferList> lists) {
       _tidyItem(i);
       if (i.text.isEmpty) continue;
       if (i.tags.firstOrNull case final tag?) {
-        l.tagged = l.tagged || !l.offers;
+        if (!own && !l.offers) l.tagged = true;
         if (!l.tags.keys.any((t) => t.toLowerCase() == tag.toLowerCase())) {
           l.tags[tag] = tag == importantTag ? 'star' : null;
         }
@@ -206,7 +217,7 @@ List<TransferList> tidy(List<TransferList> lists) {
       l.items.add(i);
     }
   }
-  return lists.where((l) => l.items.isNotEmpty).toList();
+  return own ? lists : lists.where((l) => l.items.isNotEmpty).toList();
 }
 
 String _oneLine(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -247,10 +258,12 @@ void _tidyItem(TransferItem i) {
     ..addAll(tags.take(1).map((t) => _cut(t, ListTag.maxLength)));
   if (tags.length > 1) i.addNote('Tags: ${tags.skip(1).join(', ')}');
 
-  final links = {
-    for (final l in i.links)
-      if (webUrl(l)?.toString() case final url? when url.length <= 2000) url,
-  }.toList();
+  final links = <String>{};
+  for (final l in i.links) {
+    final url = webUrl(l)?.toString();
+    // Andere kann die App nicht öffnen oder abrufen.
+    url != null && url.length <= 2000 ? links.add(url) : i.addNote(l);
+  }
   i.links
     ..clear()
     ..addAll(links.take(ListItem.maxLinks));
@@ -268,6 +281,9 @@ class ImportResult {
   final _categories = <ListCategory>[];
   final _tags = <(String, String)>[];
 
+  /// Bestehende Liste, in der dafür Tags eingeschaltet wurden.
+  String? _tagged;
+
   /// Kategorien und Personen, bei denen jetzt neue Listen stehen.
   final groups = <String>{};
 
@@ -275,12 +291,13 @@ class ImportResult {
   int shortened = 0;
 
   void undo(AppData d) {
-    for (final i in items) {
-      for (final p in d.imagePartsOf(i)) {
-        d.table(Kind.image).remove(p.id);
-      }
-      d.table(Kind.item).remove(i.id);
-    }
+    // Auch, was inzwischen durch Abhaken darauf folgte.
+    final series = {for (final i in items) (i.listId, i.series)};
+    d.table(Kind.image).removeWhere((_, e) =>
+        series.contains(((e as ItemImagePart).listId, e.series)));
+    d.table(Kind.item).removeWhere(
+        (_, e) => series.contains(((e as ListItem).listId, e.series)));
+    if (d.list(_tagged) case final list?) d.put(_withTags(list, false));
     for (final (list, tag) in _tags) {
       d.removeTag(list, tag);
     }
@@ -290,6 +307,31 @@ class ImportResult {
     }
   }
 }
+
+PlannerList _withTags(PlannerList l, bool on) =>
+    PlannerList.fromJson({...l.toJson(), 'tagged': on});
+
+/// Der Eintrag, der die Bilder von [item] bekommt. Bleibt Erledigtes weg, ist es
+/// der erste offene derselben Wiederholung; `null` = keiner.
+TransferItem? imageOwner(TransferList list, TransferItem item,
+        {required bool withDone}) =>
+    withDone || !item.done
+        ? item
+        : item.series == null
+            ? null
+            : list.items
+                .where((i) => !i.done && i.series == item.series)
+                .firstOrNull;
+
+/// Schaltet das Einfügen von [lists] in [target] dort Tags ein? Sonst wären die
+/// der Einträge nicht zu sehen.
+bool needsTags(PlannerList target, List<TransferList> lists,
+        {required bool withDone}) =>
+    !target.offers &&
+    !target.tagged &&
+    lists.any((l) =>
+        l.tagged &&
+        l.items.any((i) => i.tags.isNotEmpty && (withDone || !i.done)));
 
 /// Legt [lists] an, oder ihre Einträge in der Liste [into].
 ///
@@ -335,6 +377,11 @@ ImportResult addLists(
     return c.id;
   }
 
+  if (d.list(into) case final target?
+      when needsTags(target, lists, withDone: withDone)) {
+    d.put(_withTags(target, true));
+    result._tagged = target.id;
+  }
   for (final l in lists) {
     var target = d.list(into);
     if (into != null && target == null) return result;
@@ -413,13 +460,18 @@ ImportResult addLists(
         for (final s in i.steps)
           ItemStep(id: newId(), text: s.text, done: s.done),
       ];
-      var item = make(i.note, steps);
+      // Angebotslisten zeigen keine Tags.
+      final tag = target.offers && !l.offers ? i.tags.firstOrNull : null;
+      final note = tag == null
+          ? i.note
+          : ['Tag: $tag', if (i.note.isNotEmpty) i.note].join('\n');
+      var item = make(note, steps);
       if (!SyncService.fits(item)) {
         result.shortened++;
-        var length = i.note.length;
+        var length = note.length;
         while (!SyncService.fits(item) && length > 0) {
           length ~/= 2;
-          item = make(length == 0 ? '' : _cut(i.note, length), steps);
+          item = make(length == 0 ? '' : _cut(note, length), steps);
         }
         while (!SyncService.fits(item) && steps.isNotEmpty) {
           steps.removeLast();

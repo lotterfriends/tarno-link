@@ -73,11 +73,7 @@ bool _under(TransferItem item, TransferItem to) =>
   item.setDue(looseDate(of(fields.containsKey('DUE') ? 'DUE' : 'DTSTART')));
   final priority = int.tryParse(of('PRIORITY')) ?? 0;
   if (priority >= 1 && priority <= 4) item.tags.add(importantTag);
-  final rule = fields['RRULE']?.$2;
-  if (rule != null && item.due != null && !item.done) {
-    item.repeat = repeatFromRule(rule, item.due!);
-    if (item.repeat == null) item.addNote('Wiederholung: $rule');
-  }
+  item.setRule(fields['RRULE']?.$2 ?? '');
   final (params, parent) = fields['RELATED-TO'] ?? ('', '');
   final type = RegExp('RELTYPE=([^;]+)').firstMatch(params.toUpperCase())?[1];
   return (item, of('UID'), type == null || type == 'PARENT' ? parent : '');

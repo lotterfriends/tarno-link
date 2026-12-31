@@ -159,7 +159,7 @@ ImportSource _readTickTick(List<Map<String, String>> rows) {
         hasTime && !allDay
       ));
     }
-    _repeat(item, of('repeat'));
+    item.setRule(of('repeat'));
     if (of('priority') == '5') item.tags.add(importantTag);
     final folder = of('folder name');
     final name = of('list name');
@@ -181,12 +181,6 @@ ImportSource _readTickTick(List<Map<String, String>> rows) {
 /// Steht [to] schon unter [item]? Dann liefe das Zusammenfassen im Kreis.
 bool _under(TransferItem item, TransferItem to) =>
     item == to || item.steps.any((s) => _under(s, to));
-
-void _repeat(TransferItem item, String rule) {
-  if (rule.isEmpty || item.due == null || item.done) return;
-  item.repeat = repeatFromRule(rule, item.due!);
-  if (item.repeat == null) item.addNote('Wiederholung: $rule');
-}
 
 ImportSource _readTodoist(List<Map<String, String>> rows, String name) {
   // „Einkaufen [2203306141].csv“ in einer Sicherung.
@@ -228,13 +222,16 @@ ImportSource _readTable(
     for (final MapEntry(:key, :value) in _columns.entries)
       key: value.where(header.contains).firstOrNull,
   };
+  // Sonst wäre 13/02 der 13. Februar und 05/02 daneben der 2. Mai.
+  final dayFirst = rows.any((r) => ['due', 'doneAt'].any((c) =>
+      (int.tryParse((r[column[c]] ?? '').trim().split('/').first) ?? 0) > 12));
   final lists = <String, TransferList>{};
   final byTitle = <String, TransferItem>{};
   for (final r in rows) {
     String of(String meaning) => r[column[meaning]]?.trim() ?? '';
-    final doneAt = looseInstant(of('doneAt'));
+    final doneAt = looseInstant(of('doneAt'), dayFirst: dayFirst);
     final item = TransferItem(of('title'),
-        done: doneAt != null || _yes.contains(of('done').toLowerCase()),
+        done: of('doneAt').isNotEmpty || _yes.contains(of('done').toLowerCase()),
         doneAt: doneAt,
         note: of('note'),
         links: RegExp(r'https?://\S+')
@@ -242,8 +239,11 @@ ImportSource _readTable(
             .map((m) => m[0]!)
             .toList(),
         tags: [of('section'), ...of('tags').split(RegExp('[,;]'))]);
+    if (doneAt == null && of('doneAt').isNotEmpty) {
+      item.addNote('Erledigt: ${of('doneAt')}');
+    }
     final due = of('due');
-    item.setDue(looseDate(due));
+    item.setDue(looseDate(due, dayFirst: dayFirst));
     if (item.due == null && due.isNotEmpty) item.addNote('Termin: $due');
     if (const {'yes', 'true', 'ja', 'wahr', 'high', 'hoch', 'urgent'}
         .contains(of('important').toLowerCase())) {

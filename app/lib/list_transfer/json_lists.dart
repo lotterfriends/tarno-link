@@ -108,7 +108,7 @@ ImportSource _readOwn(_Json json) {
         },
         items: _maps(l['items']).map(item).toList(),
       ),
-  ]);
+  ], own: true);
 }
 
 /// Google Notizen (Keep) aus Google Takeout: eine Datei je Notiz.
@@ -235,6 +235,7 @@ ImportSource _readMicrosoft(List<_Json> maps) {
     if (time(t['completedDateTime']) case (final at, _)?) {
       item.doneAt = looseInstant(formatWall(at));
     }
+    item.setRule(_rule(t['recurrence']));
     for (final s in _maps(t['checklistItems'])) {
       item.steps
           .add(TransferItem(_s(s['displayName']), done: s['isChecked'] == true));
@@ -251,6 +252,43 @@ ImportSource _readMicrosoft(List<_Json> maps) {
     else
       TransferList('', items: maps.map(task).toList()),
   ]);
+}
+
+/// Wiederholung aus Microsoft Graph als RRULE; leer = keine.
+String _rule(Object? recurrence) {
+  if (recurrence is! _Json || recurrence['pattern'] is! _Json) return '';
+  final pattern = recurrence['pattern'] as _Json;
+  final range = recurrence['range'];
+  final type = _s(pattern['type']);
+  final relative = type.startsWith('relative');
+  final days = [
+    for (final d in _strings(pattern['daysOfWeek']))
+      if (d.length > 1) d.substring(0, 2).toUpperCase(),
+  ];
+  final nth = const {
+    'first': '1', 'second': '2', 'third': '3', 'fourth': '4', 'last': '-1', //
+  }[pattern['index']];
+  return [
+    'FREQ=${switch (type) {
+      'daily' => 'DAILY',
+      'weekly' => 'WEEKLY',
+      'absoluteMonthly' || 'relativeMonthly' => 'MONTHLY',
+      'absoluteYearly' || 'relativeYearly' => 'YEARLY',
+      _ => type,
+    }}',
+    if (pattern['interval'] case final num n when n > 1) 'INTERVAL=${n.toInt()}',
+    if (type == 'weekly' && days.isNotEmpty) 'BYDAY=${days.join(',')}',
+    if (relative) 'BYDAY=${[for (final d in days) '${nth ?? ''}$d'].join(',')}',
+    if (type.startsWith('absolute'))
+      if (pattern['dayOfMonth'] case final num d when d > 0)
+        'BYMONTHDAY=${d.toInt()}',
+    if (type.endsWith('Yearly'))
+      if (pattern['month'] case final num m when m > 0) 'BYMONTH=${m.toInt()}',
+    if (range is _Json && range['type'] == 'endDate')
+      'UNTIL=${_s(range['endDate'])}',
+    if (range is _Json && range['type'] == 'numbered')
+      'COUNT=${range['numberOfOccurrences']}',
+  ].join(';');
 }
 
 String _plain(String html) => html

@@ -4,8 +4,8 @@ import '../wall_time.dart';
 /// Liest Datum und Uhrzeit, wie andere Apps sie schreiben: ISO 8601, iCalendar,
 /// `5.1.2027 15:00` und amerikanisch `1/5/2027 3:00 PM`. Zeiten mit Zeitzone
 /// gelten danach in der des Geräts. `null` = nichts davon; das zweite Feld sagt,
-/// ob eine Uhrzeit dabei war.
-(DateTime, bool)? looseDate(String? text) {
+/// ob eine Uhrzeit dabei war. Mit [dayFirst] ist `5/1/2027` der 5. Januar.
+(DateTime, bool)? looseDate(String? text, {bool dayFirst = false}) {
   final s = text?.trim() ?? '';
   if (_iso.firstMatch(s) case final m?) {
     final hasTime = m[4] != null;
@@ -24,7 +24,7 @@ import '../wall_time.dart';
   }
   if (_american.firstMatch(s) case final m?) {
     var (month, day) = (m[1]!, m[2]!);
-    if (int.parse(month) > 12) (month, day) = (day, month);
+    if (dayFirst || int.parse(month) > 12) (month, day) = (day, month);
     var hour = m[4];
     if (m[6] case final half? when hour != null) {
       hour = '${int.parse(hour) % 12 + (half.toLowerCase() == 'pm' ? 12 : 0)}';
@@ -43,8 +43,8 @@ import '../wall_time.dart';
 }
 
 /// Zeitpunkt in ms seit 1970, etwa des Abhakens.
-int? looseInstant(String? text) {
-  final at = looseDate(text);
+int? looseInstant(String? text, {bool dayFirst = false}) {
+  final at = looseDate(text, dayFirst: dayFirst);
   if (at == null) return null;
   final t = at.$1;
   final ms = DateTime(t.year, t.month, t.day, t.hour, t.minute)
@@ -113,9 +113,7 @@ ItemRepeat? repeatFromRule(String rule, DateTime due) {
     parts.remove('BYMONTHDAY');
   }
   // Mit Ende, Anzahl oder anderen Regeln wäre es etwas anderes.
-  if (parts.keys.any((k) => k.startsWith('BY') || k == 'COUNT' || k == 'UNTIL')) {
-    return null;
-  }
+  if (parts.isNotEmpty) return null;
   return ItemRepeat(unit, every: every, weekdays: weekdays).startingAt(due);
 }
 

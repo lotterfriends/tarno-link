@@ -63,6 +63,11 @@ class _ExportDialogState extends State<ExportDialog> {
                     final jpeg = await state.loadImage(image);
                     jpeg == null ? missing++ : jpegs.add(base64Encode(jpeg));
                   }
+                  // Von manchen fehlen noch Teile.
+                  missing += {
+                        for (final p in data.imagePartsOf(item)) p.imageId,
+                      }.length -
+                      data.imagesOf(item).length;
                   return jpegs;
                 });
       final saved = await saveFile(
@@ -185,6 +190,12 @@ class _ImportEditorState extends State<ImportEditor> {
   bool _fileCategories = false;
   String? _category;
 
+  /// Von Hand Gewähltes bleibt, wenn sich der eingefügte Text ändert.
+  bool _audienceChosen = false;
+  bool _nameChosen = false;
+  bool _categoryChosen = false;
+  final _unticked = <String>{};
+
   @override
   void dispose() {
     _text.dispose();
@@ -209,19 +220,28 @@ class _ImportEditorState extends State<ImportEditor> {
       _error = error;
       _chosen
         ..clear()
-        ..addAll([...?source?.lists]);
+        ..addAll([
+          for (final l in source?.lists ?? const <TransferList>[])
+            if (!_unticked.contains(l.name)) l,
+        ]);
       if (source == null) return;
-      _name.text = source.lists.first.name;
-      _fileCategories = source.lists.any((l) => l.category?.isNotEmpty ?? false);
+      if (!_nameChosen) _name.text = source.lists.first.name;
+      if (!_categoryChosen) {
+        _fileCategories =
+            source.lists.any((l) => l.category?.isNotEmpty ?? false);
+      }
       // Persönliches soll nicht aus Versehen für alle sichtbar werden.
       final narrowest = source.lists
           .map((l) => l.audience ?? Audience.family)
           .reduce((a, b) => a.index > b.index ? a : b);
-      _audience = Audience.values
+      final fromFile = Audience.values
               .skip(narrowest.index)
               .where(state.canUse)
               .firstOrNull ??
           Audience.family;
+      if (!_audienceChosen || fromFile.index > _audience.index) {
+        _audience = fromFile;
+      }
     });
   }
 
@@ -236,6 +256,8 @@ class _ImportEditorState extends State<ImportEditor> {
       if (!mounted) return;
       _text.clear();
       _file = file.name;
+      _nameChosen = _categoryChosen = false;
+      _unticked.clear();
       _read(() => readListsFile(file.name, bytes));
     } catch (e) {
       debugPrint('Datei nicht lesbar: $e');
@@ -310,9 +332,12 @@ class _ImportEditorState extends State<ImportEditor> {
       lists.single.name = _name.text.trim();
     }
     final images = <TransferItem, List<NewItemImage>>{};
-    for (final i in lists.expand((l) => l.items)) {
-      if (i.images.isEmpty || i.done && !_withDone) continue;
-      images[i] = await _imagesOf(i);
+    for (final l in lists) {
+      for (final i in l.items) {
+        if (i.images.isEmpty) continue;
+        final owner = imageOwner(l, i, withDone: _withDone);
+        if (owner != null) images[owner] = await _imagesOf(i);
+      }
     }
     late ImportResult result;
     await state.update(images: {
@@ -333,7 +358,9 @@ class _ImportEditorState extends State<ImportEditor> {
     final what = result.lists.length > 1
         ? '${result.lists.length} Listen mit '
             '${_withEntries(result.items.length)}'
-        : _entries(result.items.length);
+        : result.items.isEmpty
+            ? 'Liste'
+            : _entries(result.items.length);
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -378,6 +405,7 @@ class _ImportEditorState extends State<ImportEditor> {
               value: _chosen.contains(l),
               onChanged: (on) => setState(() {
                 on! ? _chosen.add(l) : _chosen.remove(l);
+                on ? _unticked.remove(l.name) : _unticked.add(l.name);
                 _error = null;
               }),
             ),
@@ -436,10 +464,15 @@ class _ImportEditorState extends State<ImportEditor> {
         ],
         onChanged: (id) => setState(() => _into = id),
       ),
+      if (data.list(into) case final target?
+          when needsTags(target, _chosen.toList(), withDone: _withDone))
+        Text('In „${target.name}“ werden dafür Tags eingeschaltet.',
+            style: theme.textTheme.bodySmall),
       if (into == null) ...[
         if (!several)
           TextField(
             controller: _name,
+            onChanged: (_) => _nameChosen = true,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(
                 labelText: 'Name',
@@ -451,7 +484,10 @@ class _ImportEditorState extends State<ImportEditor> {
             title: several ? 'Wer sieht die Listen?' : 'Wer sieht die Liste?',
             value: _audience,
             hint: ' Kategorien sehen weiterhin alle.',
-            onChanged: (a) => setState(() => _audience = a),
+            onChanged: (a) => setState(() {
+              _audience = a;
+              _audienceChosen = true;
+            }),
           ),
         const Text('Kategorie'),
         Wrap(
@@ -462,12 +498,15 @@ class _ImportEditorState extends State<ImportEditor> {
               ChoiceChip(
                 label: const Text('Wie in der Datei'),
                 selected: _fileCategories,
-                onSelected: (_) => setState(() => _fileCategories = true),
+                onSelected: (_) => setState(() {
+                  _fileCategories = _categoryChosen = true;
+                }),
               ),
             ChoiceChip(
               label: const Text('Ohne'),
               selected: !_fileCategories && data.category(_category) == null,
               onSelected: (_) => setState(() {
+                _categoryChosen = true;
                 _fileCategories = false;
                 _category = null;
               }),
@@ -479,6 +518,7 @@ class _ImportEditorState extends State<ImportEditor> {
                 label: Text(c.name),
                 selected: !_fileCategories && _category == c.id,
                 onSelected: (_) => setState(() {
+                  _categoryChosen = true;
                   _fileCategories = false;
                   _category = c.id;
                 }),
