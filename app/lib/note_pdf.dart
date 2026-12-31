@@ -45,23 +45,9 @@ Future<Uint8List> notePdf(Note note,
         ..add(await text.build(parts, size: line.level == 1 ? 16 : 13))
         ..add(pw.SizedBox(height: 2));
     } else if (line.isList) {
-      final mark = PdfPart(line.mark);
-      final left = 14.0 * line.level;
-      // Eine Zeile aus Spalten passt nur ganz auf eine Seite.
-      content.add(pw.Padding(
-        padding: pw.EdgeInsets.only(left: left, bottom: 2),
-        child: line.content.length > 1500
-            ? await text.build([mark, const PdfPart(' '), ...parts])
-            : pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.SizedBox(
-                      width: line.type == NoteLineType.bullet ? 12 : 22,
-                      child: await text.build([mark])),
-                  pw.Expanded(child: await text.build(parts)),
-                ],
-              ),
-      ));
+      content.add(await text.marked(line.mark, parts,
+          width: line.type == NoteLineType.bullet ? 12 : 22,
+          left: 14.0 * line.level));
     } else {
       content.add(await text.build(parts));
     }
