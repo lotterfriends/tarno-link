@@ -34,7 +34,7 @@ enum Kind {
   /// Versionen vor 0.37.0 [note] nur im gemeinsamen Teil kennen: Sie würden
   /// solche Notizen verwerfen und das als Löschung an alle Geräte verteilen.
   privateNote('v'),
-  notePlace('x');
+  place('x');
 
   const Kind(this.prefix);
   final String prefix;
@@ -64,7 +64,7 @@ enum Kind {
         choreTurn => ChoreTurn.fromJson(j),
         choreLevels => ChoreLevels.fromJson(j),
         choreClaim => ChoreClaim.fromJson(j),
-        notePlace => NotePlace.fromJson(j),
+        place => Place.fromJson(j),
       };
 }
 
@@ -101,7 +101,7 @@ enum Audience {
     Kind.image,
     Kind.tag,
     Kind.privateNote,
-    Kind.notePlace,
+    Kind.place,
   ];
 
   static Audience of(String listId) =>
@@ -222,6 +222,12 @@ class ListCategory extends Entity {
       );
 }
 
+/// Gruppe der Listenübersicht: eine Person oder eine Kategorie der Familie,
+/// ohne beides die Listen ohne Kategorie.
+typedef ListGroupKey = ({String? personId, String? categoryId});
+
+const ListGroupKey ungrouped = (personId: null, categoryId: null);
+
 class PlannerList extends Entity {
   const PlannerList({
     required super.id,
@@ -263,6 +269,21 @@ class PlannerList extends Entity {
   final bool tagged;
 
   bool get hasTags => tagged && !offers;
+
+  /// Bei einer Person bleibt die Kategorie erhalten, sie ruht nur.
+  PlannerList _copy({String? id, ListGroupKey? group}) => PlannerList(
+      id: id ?? this.id,
+      sort: sort,
+      name: name,
+      icon: icon,
+      categoryId: group == null || group.personId != null
+          ? categoryId
+          : group.categoryId,
+      personId: group == null ? personId : group.personId,
+      offers: offers,
+      showImages: showImages,
+      memo: memo,
+      tagged: tagged);
 
   /// Was nicht alle sehen, wird getrennt gespeichert und abgeglichen, siehe
   /// [AppData.part]. Ändern mit [AppData.setAudience].
@@ -889,23 +910,24 @@ class Recipe extends Entity {
       );
 }
 
-/// Platz der Notiz mit derselben [id], sobald sie jemand verschoben hat: [sort]
-/// gilt dann statt [Note.sort]. Ein eigener Datensatz wie [Favorite]: Wer nur
-/// verschiebt, soll keinen Text überschreiben, den jemand gerade ändert.
-class NotePlace extends Entity {
-  const NotePlace({required super.id, required super.sort});
+/// Platz der Notiz oder Liste mit derselben [id], sobald sie jemand verschoben
+/// hat: [sort] gilt dann statt dem dortigen. Ein eigener Datensatz wie
+/// [Favorite]: Wer nur verschiebt, soll nichts überschreiben, was jemand
+/// gerade ändert.
+class Place extends Entity {
+  const Place({required super.id, required super.sort});
 
   @override
   Audience get audience => Audience.of(id);
 
   @override
-  Kind get kind => Kind.notePlace;
+  Kind get kind => Kind.place;
 
   @override
   Map<String, dynamic> toJson() => {'id': id, 'sort': sort};
 
-  factory NotePlace.fromJson(Map<String, dynamic> j) =>
-      NotePlace(id: j['id'] as String, sort: _sortOf(j));
+  factory Place.fromJson(Map<String, dynamic> j) =>
+      Place(id: j['id'] as String, sort: _sortOf(j));
 }
 
 /// Macht das Rezept mit derselben [id] zum Lieblingsrezept der Familie.
@@ -1802,19 +1824,22 @@ class AppData {
           return c != 0 ? c : a.id.compareTo(b.id);
         });
 
+  /// Wie angelegt oder zuletzt verschoben, siehe [Place].
+  List<T> _placed<T extends Entity>(Kind kind, [Kind? other]) =>
+      _sorted<T>(kind, other)
+        ..sort((a, b) {
+          final c = _placeOf(a).compareTo(_placeOf(b));
+          return c != 0 ? c : a.id.compareTo(b.id);
+        });
+
+  int _placeOf(Entity e) => table(Kind.place)[e.id]?.sort ?? e.sort;
+
   List<Child> get children => _sorted(Kind.child);
   List<ListCategory> get categories => _sorted(Kind.category);
-  List<PlannerList> get lists => _sorted(Kind.list);
+  List<PlannerList> get lists => _placed(Kind.list);
   List<ListItem> get items => _sorted(Kind.item);
   List<CalendarEvent> get events => _sorted(Kind.event);
-  /// Wie angelegt oder zuletzt verschoben, siehe [NotePlace].
-  List<Note> get notes => _sorted<Note>(Kind.note, Kind.privateNote)
-    ..sort((a, b) {
-      final c = _placeOf(a).compareTo(_placeOf(b));
-      return c != 0 ? c : a.id.compareTo(b.id);
-    });
-
-  int _placeOf(Note n) => table(Kind.notePlace)[n.id]?.sort ?? n.sort;
+  List<Note> get notes => _placed(Kind.note, Kind.privateNote);
   List<Member> get members => _sorted(Kind.member);
 
   /// Rezepte nach Name.
@@ -2018,6 +2043,18 @@ class AppData {
   List<PlannerList> listsOf(String? personId) =>
       lists.where((l) => person(l.personId)?.id == personId).toList();
 
+  /// Wo [list] in der Übersicht steht.
+  ListGroupKey groupOf(PlannerList list) => switch (person(list.personId)) {
+        final p? => (personId: p.id, categoryId: null),
+        null => (
+            personId: null,
+            categoryId: category(list.categoryId)?.id,
+          ),
+      };
+
+  List<PlannerList> listsIn(ListGroupKey group) =>
+      lists.where((l) => groupOf(l) == group).toList();
+
   /// Notizen einer Person bzw. (mit `null`) der Familie.
   List<Note> notesOf(String? personId) => notes
       .where((n) => personId == null
@@ -2210,17 +2247,10 @@ class AppData {
   String setAudience(PlannerList old, Audience audience) {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
-    put(PlannerList(
-        id: id,
-        sort: old.sort,
-        name: old.name,
-        icon: old.icon,
-        categoryId: old.categoryId,
-        personId: old.personId,
-        offers: old.offers,
-        showImages: old.showImages,
-        memo: old.memo,
-        tagged: old.tagged));
+    put(old._copy(id: id));
+    if (table(Kind.place)[old.id] case final place?) {
+      put(Place(id: id, sort: place.sort));
+    }
     for (final t in tagsOf(old.id)) {
       addTag(id, t);
       setTagIcon(id, t, tagIcon(old.id, t));
@@ -2331,8 +2361,8 @@ class AppData {
     if (old.audience == audience) return old.id;
     final id = newListId(audience);
     put(old.withId(id));
-    if (table(Kind.notePlace)[old.id] case final place?) {
-      put(NotePlace(id: id, sort: place.sort));
+    if (table(Kind.place)[old.id] case final place?) {
+      put(Place(id: id, sort: place.sort));
     }
     delete(old);
     return id;
@@ -2340,31 +2370,60 @@ class AppData {
 
   /// Stellt die Notiz [id] hinter [after] (`null` = ganz nach oben), unter den
   /// Notizen derselben Person bzw. der Familie.
-  ///
-  /// Ändert möglichst nur ihren Platz: Verschieben zwei Geräte gleichzeitig
-  /// verschiedene Notizen, soll beides gelten.
   void moveNote(String id, {String? after}) {
-    const step = 1000;
     final moved = note(id);
     if (moved == null || id == after) return;
     final others = notesOf(person(moved.personId)?.id)
       ..removeWhere((n) => n.id == id);
     final at =
         after == null ? 0 : others.indexWhere((n) => n.id == after) + 1;
-    if (others.isEmpty || after != null && at == 0) return;
+    if (after != null && at == 0) return;
+    _placeAt(id, others, at);
+  }
+
+  /// Stellt die Liste [id] in [group] vor die Liste [before], ohne sie oder
+  /// wenn sie dort nicht (mehr) steht ans Ende. Liefert, ob das ging: Die
+  /// Liste oder [group] kann inzwischen gelöscht sein.
+  bool moveList(String id, ListGroupKey group, {String? before}) {
+    final old = list(id);
+    if (old == null ||
+        group.personId != null && person(group.personId)?.id != group.personId ||
+        group.categoryId != null && category(group.categoryId) == null) {
+      return false;
+    }
+    final now = listsIn(group);
+    final others = [...now]..removeWhere((l) => l.id == id);
+    var at = others.indexWhere((l) => l.id == before);
+    if (at < 0) at = others.length;
+    if (groupOf(old) != group) {
+      put(old._copy(group: group));
+    } else if (id == before || now[at].id == id) {
+      return true;
+    }
+    _placeAt(id, others, at);
+    return true;
+  }
+
+  /// Gibt [id] den Platz [at] unter [others].
+  ///
+  /// Ändert möglichst nur diesen: Verschieben zwei Geräte gleichzeitig
+  /// Verschiedenes, soll beides gelten.
+  void _placeAt(String id, List<Entity> others, int at) {
+    const step = 1000;
+    if (others.isEmpty) return;
     if (at == 0) {
-      put(NotePlace(id: id, sort: _placeOf(others.first) - step));
+      put(Place(id: id, sort: _placeOf(others.first) - step));
       return;
     }
     final before = _placeOf(others[at - 1]);
     final gap =
         at < others.length ? _placeOf(others[at]) - before : 2 * step;
     var last = before + (gap < 2 ? step : gap ~/ 2);
-    put(NotePlace(id: id, sort: last));
+    put(Place(id: id, sort: last));
     // Ohne Lücke rücken die nächsten nach, bis es wieder passt.
-    for (final n in others.skip(at)) {
-      if (_placeOf(n) > last) break;
-      put(NotePlace(id: n.id, sort: last += step));
+    for (final e in others.skip(at)) {
+      if (_placeOf(e) > last) break;
+      put(Place(id: e.id, sort: last += step));
     }
   }
 
@@ -2430,12 +2489,13 @@ class AppData {
         table(Kind.past).removeWhere((_, p) => (p as PastItem).listId == e.id);
         table(Kind.tag).removeWhere((_, t) => (t as ListTag).listId == e.id);
         table(Kind.share).remove(e.id);
+        table(Kind.place).remove(e.id);
         table(Kind.image)
             .removeWhere((_, p) => (p as ItemImagePart).listId == e.id);
       case Recipe():
         table(Kind.favorite).remove(e.id);
       case Note():
-        table(Kind.notePlace).remove(e.id);
+        table(Kind.place).remove(e.id);
       case Chore():
         // Erledigtes bleibt, es zählt für die Punkte.
         table(Kind.choreClaim)
@@ -2448,7 +2508,7 @@ class AppData {
         _drop(e);
       case ListCategory() ||
             CalendarEvent() ||
-            NotePlace() ||
+            Place() ||
             Member() ||
             Meal() ||
             PastItem() ||

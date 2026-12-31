@@ -6,6 +6,7 @@ import '../icons.dart';
 import '../models.dart';
 import '../widgets/common.dart';
 import '../widgets/list_card.dart';
+import '../widgets/move_lists.dart';
 import 'activity_screen.dart';
 import 'list_editors.dart';
 import 'search_screen.dart';
@@ -42,9 +43,11 @@ class ListsScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final data = state.data;
     final cards = state.listCards;
-    final family = data.listsOf(null);
-    final uncategorized =
-        family.where((l) => data.category(l.categoryId) == null).toList();
+    final uncategorized = data.listsIn(ungrouped);
+    final people = [
+      for (final p in data.people)
+        (person: p, lists: data.listsIn((personId: p.id, categoryId: null))),
+    ];
     final empty = data.lists.isEmpty && data.categories.isEmpty;
     return Scaffold(
       appBar: AppBar(
@@ -88,65 +91,93 @@ class ListsScreen extends StatelessWidget {
       ),
       body: Narrow(
         width: 960,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
-          children: [
-            if (empty)
-              EmptyHint(
-                icon: Icons.checklist,
-                text: 'Noch keine Listen. Fang mit einer eigenen an oder '
-                    'übernimm die Kategorie „Einkaufen“ mit Supermarkt, '
-                    'Drogeriemarkt und Angeboten.',
-                action: FilledButton.tonal(
-                  onPressed: () => state.update(addExamples),
-                  child: const Text('Einkaufslisten anlegen'),
+        child: ListDragArea(
+          builder: (_, dragging) => ListView(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 96),
+            children: [
+              if (empty)
+                EmptyHint(
+                  icon: Icons.checklist,
+                  text: 'Noch keine Listen. Fang mit einer eigenen an oder '
+                      'übernimm die Kategorie „Einkaufen“ mit Supermarkt, '
+                      'Drogeriemarkt und Angeboten.',
+                  action: FilledButton.tonal(
+                    onPressed: () => state.update(addExamples),
+                    child: const Text('Einkaufslisten anlegen'),
+                  ),
                 ),
-              ),
-            if (!cards && uncategorized.isNotEmpty)
-              ListGrid(uncategorized, compact: true),
-            for (final c in data.categories)
-              ListGroup(
-                key: ValueKey(c.id),
-                id: c.id,
-                name: c.name,
-                leading: ListIcon(c.icon),
-                lists: family.where((l) => l.categoryId == c.id).toList(),
-                emptyText: 'Noch keine Liste in dieser Kategorie.',
-                actions: [
-                  (
-                    icon: Icons.edit_outlined,
-                    label: 'Kategorie bearbeiten',
-                    onTap: () =>
-                        showEditor(context, CategoryEditor(category: c)),
-                  ),
-                  (
-                    icon: Icons.add,
-                    label: 'Liste anlegen',
-                    onTap: () =>
-                        showEditor(context, ListEditor(categoryId: c.id)),
-                  ),
-                ],
-              ),
-            if (cards && uncategorized.isNotEmpty) ...[
-              if (data.categories.isNotEmpty)
-                const SectionTitle('Ohne Kategorie')
-              else
-                const SizedBox(height: 12),
-              ListGrid(uncategorized),
-            ],
-            for (final person in data.people)
-              if (data.listsOf(person.id) case final lists
-                  when lists.isNotEmpty)
+              if (!cards && uncategorized.isNotEmpty)
+                ListGroupTarget(
+                  group: ungrouped,
+                  child:
+                      ListGrid(uncategorized, compact: true, movable: true),
+                ),
+              for (final c in data.categories)
                 ListGroup(
-                  key: ValueKey(person.id),
-                  id: person.id,
-                  name: person.name,
-                  leading: PersonAvatar(person, radius: 12),
-                  lists: lists,
+                  key: ValueKey(c.id),
+                  group: (personId: null, categoryId: c.id),
+                  name: c.name,
+                  leading: ListIcon(c.icon),
+                  lists: data.listsIn((personId: null, categoryId: c.id)),
+                  emptyText: 'Noch keine Liste in dieser Kategorie.',
+                  actions: [
+                    (
+                      icon: Icons.edit_outlined,
+                      label: 'Kategorie bearbeiten',
+                      onTap: () =>
+                          showEditor(context, CategoryEditor(category: c)),
+                    ),
+                    (
+                      icon: Icons.add,
+                      label: 'Liste anlegen',
+                      onTap: () =>
+                          showEditor(context, ListEditor(categoryId: c.id)),
+                    ),
+                  ],
                 ),
-          ],
+              if (cards && uncategorized.isNotEmpty)
+                ListGroupTarget(
+                  group: ungrouped,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (data.categories.isNotEmpty)
+                        const SectionTitle(ungroupedName)
+                      else
+                        const SizedBox(height: 12),
+                      ListGrid(uncategorized, movable: true),
+                    ],
+                  ),
+                ),
+              for (final (:person, :lists) in people)
+                if (lists.isNotEmpty) _person(person, lists),
+              // Leere Ziele nur beim Ziehen, und unten, damit nichts verrutscht.
+              if (dragging) ...[
+                for (final (:person, :lists) in people)
+                  if (lists.isEmpty) _person(person, lists),
+                if (uncategorized.isEmpty)
+                  const ListGroupTarget(
+                    group: ungrouped,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.symmetric(horizontal: 12),
+                      leading: Icon(Icons.checklist),
+                      title: Text(ungroupedName),
+                    ),
+                  ),
+              ],
+            ],
+          ),
         ),
       ),
     );
   }
+
+  Widget _person(Person person, List<PlannerList> lists) => ListGroup(
+        key: ValueKey(person.id),
+        group: (personId: person.id, categoryId: null),
+        name: person.name,
+        leading: PersonAvatar(person, radius: 12),
+        lists: lists,
+        emptyText: 'Noch keine Listen.',
+      );
 }
