@@ -46,20 +46,26 @@ class NoteController extends TextEditingController {
       }
     }
 
-    for (final (i, raw) in text.split('\n').indexed) {
-      if (i > 0) add('\n', null);
-      final line = NoteLine.parse(raw);
-      add(line.prefix,
-          line.isList ? TextStyle(color: scheme.primary) : faint);
-      for (final s in line.source) {
-        var look = noteSpanStyle(scheme, s);
-        if (line.type == NoteLineType.heading) {
-          look = look.copyWith(
-              fontWeight: FontWeight.bold,
-              fontSize: line.level == 1 ? 20 : 18);
+    for (final source in noteSource(text)) {
+      if (source.start > 0) add('\n', null);
+      for (final (:start, :line) in source.parts) {
+        // Striche zwischen den Zellen einer Tabelle.
+        add(text.substring(at, start), faint);
+        add(line.prefix,
+            line.isList ? TextStyle(color: scheme.primary) : faint);
+        for (final s in line.source) {
+          var look = noteSpanStyle(scheme, s);
+          if (line.type == NoteLineType.heading) {
+            look = look.copyWith(
+                fontWeight: FontWeight.bold,
+                fontSize: line.level == 1 ? 20 : 18);
+          } else if (source.row == NoteRow.header) {
+            look = look.copyWith(fontWeight: FontWeight.bold);
+          }
+          add(s.text, s.marker ? look.merge(faint) : look);
         }
-        add(s.text, s.marker ? look.merge(faint) : look);
       }
+      add(text.substring(at, source.end), faint);
     }
     return TextSpan(style: style, children: spans);
   }
@@ -141,6 +147,16 @@ class NoteToolbar extends StatelessWidget {
                         icon: Icon(icon),
                         onPressed: () => onChange(change),
                       ),
+                    PopupMenuButton<int>(
+                      tooltip: 'Tabelle',
+                      icon: const Icon(Icons.table_chart_outlined),
+                      iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                      onSelected: (n) => onChange((v) => insertTable(v, n)),
+                      itemBuilder: (_) => [
+                        for (var n = 2; n <= 6; n++)
+                          PopupMenuItem(value: n, child: Text('$n Spalten')),
+                      ],
+                    ),
                   ],
                 ),
               ),

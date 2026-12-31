@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -76,7 +78,16 @@ class _NoteTextState extends State<NoteText> {
       plain = [];
     }
 
-    for (final line in parseNote(widget.text)) {
+    for (final block in parseNote(widget.text)) {
+      final NoteLine line;
+      switch (block) {
+        case NoteTable():
+          flush();
+          children.add(_NoteTableView(block, _spans));
+          continue;
+        case NoteLine():
+          line = block;
+      }
       if (line.type == NoteLineType.text) {
         plain.add(line);
         continue;
@@ -122,7 +133,90 @@ class _NoteTextState extends State<NoteText> {
   }
 }
 
+/// Tabelle, die sich seitlich schieben lässt, wenn sie nicht in die Breite
+/// passt.
+class _NoteTableView extends StatefulWidget {
+  const _NoteTableView(this.table, this.spans);
+
+  final NoteTable table;
+  final List<InlineSpan> Function(NoteLine cell) spans;
+
+  @override
+  State<_NoteTableView> createState() => _NoteTableViewState();
+}
+
+class _NoteTableViewState extends State<_NoteTableView> {
+  /// So schmal dürfen Spalten höchstens werden.
+  static const _minColumn = 120.0;
+
+  final _scroll = ScrollController();
+  final _selection = _LinesDelegate();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _selection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final table = widget.table;
+    final body = theme.textTheme.bodyLarge;
+    final head = body?.copyWith(fontWeight: FontWeight.bold);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: LayoutBuilder(
+        builder: (context, box) => Scrollbar(
+          controller: _scroll,
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            // Platz für den Balken.
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxWidth:
+                      math.max(box.maxWidth, table.columns.length * _minColumn)),
+              child: SelectionContainer(
+                delegate: _selection,
+                child: Table(
+                  defaultColumnWidth: const IntrinsicColumnWidth(),
+                  border: TableBorder.all(
+                      color: theme.colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(8)),
+                  children: [
+                    for (final (i, row) in table.rows.indexed)
+                      TableRow(children: [
+                        for (final (n, cell) in row.indexed)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            child: Text.rich(
+                              TextSpan(children: widget.spans(cell)),
+                              style: i == 0 ? head : body,
+                              textAlign: switch (table.columns[n]) {
+                                NoteAlign.left => TextAlign.left,
+                                NoteAlign.center => TextAlign.center,
+                                NoteAlign.right => TextAlign.right,
+                              },
+                            ),
+                          ),
+                      ]),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Kopiert mehrere Zeilen mit ihren Umbrüchen; sonst hingen sie aneinander.
+/// Zwischen Zellen kommen Tabulatoren, wie es Tabellenprogramme erwarten.
 class _LinesDelegate extends StaticSelectionContainerDelegate {
   static final _mark = RegExp(r'^(•|\d{1,3}[.)])$');
 
@@ -130,10 +224,21 @@ class _LinesDelegate extends StaticSelectionContainerDelegate {
   SelectedContent? getSelectedContent() {
     final out = StringBuffer();
     String? before;
+    double? top;
     for (final s in selectables) {
       final text = s.getSelectedContent()?.plainText;
       if (text == null) continue;
-      if (before != null) out.write(_mark.hasMatch(before) ? ' ' : '\n');
+      final y = MatrixUtils.transformPoint(
+              s.getTransformTo(null), Offset.zero)
+          .dy;
+      if (before != null) {
+        out.write(top == null || (y - top).abs() > 1
+            ? '\n'
+            : _mark.hasMatch(before)
+                ? ' '
+                : '\t');
+      }
+      top = y;
       out.write(text);
       before = text;
     }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
@@ -84,7 +85,8 @@ class PdfText {
   static String _clean(String text) =>
       text.replaceAll('\r\n', '\n').replaceAll('\t', '    ');
 
-  Future<pw.Widget> build(List<PdfPart> parts, {double size = 11}) async {
+  Future<pw.Widget> build(List<PdfPart> parts,
+      {double size = 11, pw.TextAlign? align}) async {
     final spans = <pw.InlineSpan>[];
     for (final part in parts) {
       final style = pw.TextStyle(
@@ -119,6 +121,7 @@ class PdfText {
       flush();
     }
     return pw.RichText(
+      textAlign: align,
       overflow: pw.TextOverflow.span,
       text: pw.TextSpan(
           style: const pw.TextStyle(lineSpacing: 2), children: spans),
@@ -144,19 +147,99 @@ class PdfText {
     );
   }
 
-  /// Schreibt [content] auf A4-Seiten mit Seitenzahlen.
-  Future<Uint8List> save(String title, List<pw.Widget> content) {
+  /// Tabelle mit der Kopfzeile zuerst, die sich auf jeder Seite wiederholt.
+  /// `null`, wenn sie zu breit oder eine Zeile zu hoch für eine Seite ist.
+  Future<List<pw.Widget>?> table(
+      List<List<List<PdfPart>>> rows, List<pw.TextAlign> aligns) async {
+    const pad = 5.0;
+    final width = PdfPageFormat.a4.width - 2 * _margin;
+    // Mit etwas Platz für die Seitenzahl.
+    final height = PdfPageFormat.a4.height - 2 * _margin - 30;
+    final cells = [
+      for (final row in rows)
+        [
+          for (final (i, parts) in row.indexed)
+            pw.Padding(
+                padding:
+                    const pw.EdgeInsets.symmetric(horizontal: pad, vertical: 3),
+                child: await build(parts, align: aligns[i])),
+        ],
+    ];
+
+    final doc = PdfDocument();
+    final page = PdfPage(doc);
+    final context =
+        pw.Context(document: doc, page: page, canvas: page.getGraphics())
+            .inheritFromAll([_theme]);
+    PdfPoint measure(pw.Widget w, [double max = double.infinity]) =>
+        pw.Widget.measure(w,
+            context: context, constraints: pw.BoxConstraints(maxWidth: max));
+
+    // Schmale Spalten so breit wie ihr Inhalt, die anderen teilen den Rest.
+    final widths = [
+      for (var i = 0; i < aligns.length; i++)
+        cells.map((r) => measure(r[i]).x).reduce(math.max) + 0.5,
+    ];
+    final order = [for (var i = 0; i < widths.length; i++) i]
+      ..sort((a, b) => widths[a].compareTo(widths[b]));
+    var rest = width;
+    for (final (n, i) in order.indexed) {
+      final share = rest / (order.length - n);
+      if (widths[i] > share) {
+        if (share < 45) return null;
+        widths[i] = share;
+      }
+      rest -= widths[i];
+    }
+
+    final heights = [
+      for (final r in cells)
+        [for (final (i, c) in r.indexed) measure(c, widths[i]).y]
+            .reduce(math.max),
+    ];
+    final body = heights.skip(1).fold(0.0, math.max);
+    if (heights.first + body > height) return null;
+    return [
+      // Die Kopfzeile soll nicht allein unten auf der Seite stehen.
+      pw.NewPage(freeSpace: heights.take(2).reduce((a, b) => a + b) + 10),
+      pw.SizedBox(height: 4),
+      pw.Table(
+        tableWidth: pw.TableWidth.min,
+        border: pw.TableBorder.all(color: PdfColors.grey500, width: 0.5),
+        columnWidths: {
+          for (final (i, w) in widths.indexed) i: pw.FixedColumnWidth(w),
+        },
+        children: [
+          for (final (i, r) in cells.indexed)
+            pw.TableRow(
+              repeat: i == 0,
+              decoration: i == 0
+                  ? const pw.BoxDecoration(color: PdfColors.grey200)
+                  : null,
+              children: r,
+            ),
+        ],
+      ),
+      pw.SizedBox(height: 6),
+    ];
+  }
+
+  static const _margin = 2 * PdfPageFormat.cm;
+
+  late final _theme = () {
     final [regular, bold, italic, boldItalic] = [
       for (final f in _fonts) pw.Font.ttf(f),
     ];
-    final doc = pw.Document(
-      title: title,
-      theme: pw.ThemeData.withFont(
-          base: regular, bold: bold, italic: italic, boldItalic: boldItalic),
-    );
+    return pw.ThemeData.withFont(
+        base: regular, bold: bold, italic: italic, boldItalic: boldItalic);
+  }();
+
+  /// Schreibt [content] auf A4-Seiten mit Seitenzahlen.
+  Future<Uint8List> save(String title, List<pw.Widget> content) {
+    final doc = pw.Document(title: title, theme: _theme);
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(2 * PdfPageFormat.cm),
+      margin: const pw.EdgeInsets.all(_margin),
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       // Voreingestellt bräche es nach 20 Seiten ab.
       maxPages: 10000,

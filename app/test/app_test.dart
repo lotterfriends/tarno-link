@@ -1749,6 +1749,58 @@ void main() {
     expect(find.byTooltip('Familiennotiz anlegen'), findsOneWidget);
   });
 
+  testWidgets('Notiz mit Tabelle: ansehen, kopieren, einfügen',
+      (tester) async {
+    init();
+    await state.put(const Note(
+        id: 'n',
+        sort: 1,
+        title: 'Plan',
+        text: 'Vorher\n| Tag | Essen |\n|---|--:|\n| Mo | **Suppe** |\nNachher'));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan'));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(of: find.byType(Table), matching: find.text('Suppe')),
+        findsOneWidget);
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+    final region =
+        tester.state<SelectableRegionState>(find.byType(SelectableRegion).last);
+    region.selectAll();
+    await tester.pumpAndSettle();
+    region.contextMenuButtonItems
+        .firstWhere((b) => b.type == ContextMenuButtonType.copy)
+        .onPressed!();
+    await tester.pumpAndSettle();
+    expect(copied, 'Vorher\nTag\tEssen\nMo\tSuppe\nNachher');
+
+    await tester.tap(find.byTooltip('Notiz bearbeiten'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Neu');
+    await tester.ensureVisible(find.byTooltip('Tabelle'));
+    await tester.tap(find.byTooltip('Tabelle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3 Spalten'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.notes.single.text,
+        'Neu\n|  |  |  |\n| --- | --- | --- |\n|  |  |  |');
+    expect(find.byType(Table), findsOneWidget);
+  });
+
   testWidgets('Rezepte in mehrere Kategorien einordnen und filtern',
       (tester) async {
     init();

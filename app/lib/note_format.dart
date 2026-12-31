@@ -1,9 +1,16 @@
+import 'dart:math' show max;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 /// Formatierung von Notizen. Sie steht als Zeichen im Text, wie in Markdown:
 /// `**fett**`, `*kursiv*`, `~~durchgestrichen~~`, `# Überschrift`,
-/// `- Aufzählung`, `1. Nummerierung`. Jede Zeile steht für sich.
+/// `- Aufzählung`, `1. Nummerierung`. Jede Zeile steht für sich, nur Tabellen
+/// gehen über mehrere:
+///
+///     | Tag | Essen |
+///     | --- | ----: |
+///     | Mo  | Suppe |
 enum NoteStyle {
   bold('**'),
   italic('*'),
@@ -34,7 +41,33 @@ class NoteSpan {
 typedef _Pair = ({NoteStyle style, int start, int end});
 typedef _Link = ({int start, int end, String url});
 
-class NoteLine {
+/// Was in der Ansicht untereinander steht: eine Zeile oder eine Tabelle.
+sealed class NoteBlock {
+  /// Ohne Formatzeichen.
+  String get plain;
+}
+
+enum NoteAlign { left, center, right }
+
+class NoteTable implements NoteBlock {
+  NoteTable(this.columns, this.rows);
+
+  final List<NoteAlign> columns;
+
+  /// Zuerst die Kopfzeile. Alle Zeilen haben so viele Zellen wie [columns].
+  final List<List<NoteLine>> rows;
+
+  @override
+  String get plain => [
+        for (final r in rows)
+          [
+            for (final c in r)
+              if (c.plain.isNotEmpty) c.plain,
+          ].join(' | '),
+      ].where((r) => r.isNotEmpty).join('\n');
+}
+
+class NoteLine implements NoteBlock {
   NoteLine._(this.type, this.prefix, this.level, this.mark, this.content);
 
   factory NoteLine.parse(String line) {
@@ -49,8 +82,11 @@ class NoteLine {
       return NoteLine._(
           NoteLineType.number, m[1]!, _level(m[2]!), m[3]!, m[4]!);
     }
-    return NoteLine._(NoteLineType.text, '', 0, '', line);
+    return NoteLine.text(line);
   }
+
+  /// Ohne Überschriften und Listen, etwa in einer Zelle.
+  NoteLine.text(String line) : this._(NoteLineType.text, '', 0, '', line);
 
   static final _heading = RegExp(r'^((#{1,3}) +)(.*)$');
   static final _bullet = RegExp(r'^(([ \t]*)[-*•] +)(.*)$');
@@ -86,6 +122,7 @@ class NoteLine {
           if (!s.marker) s,
       ];
 
+  @override
   String get plain => [
         if (isList) '$mark ',
         for (final s in spans) s.text,
@@ -125,8 +162,126 @@ class NoteLine {
   }
 }
 
-List<NoteLine> parseNote(String text) =>
-    [for (final l in text.replaceAll('\r\n', '\n').split('\n')) NoteLine.parse(l)];
+List<NoteBlock> parseNote(String text) {
+  final blocks = <NoteBlock>[];
+  final lines = noteSource(text.replaceAll('\r\n', '\n'));
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].row == null) {
+      blocks.add(lines[i].parts.single.line);
+      continue;
+    }
+    final aligns = [
+      for (final (:start, :end) in _cells(lines[i + 1].raw))
+        switch (lines[i + 1].raw.substring(start, end).trim()) {
+          final c when c.endsWith(':') =>
+            c.startsWith(':') ? NoteAlign.center : NoteAlign.right,
+          _ => NoteAlign.left,
+        },
+    ];
+    final rows = [_cellLines(lines[i])];
+    for (i++; i + 1 < lines.length && lines[i + 1].row == NoteRow.body; i++) {
+      rows.add(_cellLines(lines[i + 1]));
+    }
+    // Hat eine Zeile mehr Zellen als der Kopf, geht davon nichts verloren.
+    final width = rows.map((r) => r.length).reduce(max);
+    blocks.add(NoteTable([
+      ...aligns,
+      for (var n = aligns.length; n < width; n++) NoteAlign.left,
+    ], [
+      for (final r in rows)
+        [...r, for (var n = r.length; n < width; n++) NoteLine.text('')],
+    ]));
+  }
+  return blocks;
+}
+
+List<NoteLine> _cellLines(NoteSourceLine line) => [
+      for (final p in line.parts)
+        NoteLine.text(p.line.content.trim().replaceAll(r'\|', '|')),
+    ];
+
+enum NoteRow { header, delimiter, body }
+
+/// Eine Zeile, wie sie beim Bearbeiten im Text steht.
+class NoteSourceLine {
+  NoteSourceLine._(this.raw, this.start, this.row);
+
+  final String raw;
+
+  /// Stelle im ganzen Text.
+  final int start;
+
+  /// Was sie in einer Tabelle ist, sonst `null`.
+  final NoteRow? row;
+
+  int get end => start + raw.length;
+
+  /// Was sich darin formatieren lässt: die Zeile selbst oder ihre Zellen.
+  /// `start` ist die Stelle im ganzen Text.
+  late final List<({int start, NoteLine line})> parts = switch (row) {
+    null => [(start: start, line: NoteLine.parse(raw))],
+    NoteRow.delimiter => const [],
+    _ => [
+        for (final c in _cells(raw))
+          (
+            start: start + c.start,
+            line: NoteLine.text(raw.substring(c.start, c.end))
+          ),
+      ],
+  };
+}
+
+List<NoteSourceLine> noteSource(String text) {
+  final raws = text.split('\n');
+  final lines = <NoteSourceLine>[];
+  var start = 0;
+  for (final (i, raw) in raws.indexed) {
+    final row = switch (lines.lastOrNull?.row) {
+      NoteRow.header => NoteRow.delimiter,
+      NoteRow.delimiter || NoteRow.body when _isRow(raw) => NoteRow.body,
+      _ when i + 1 < raws.length && _isHeader(raw, raws[i + 1]) =>
+        NoteRow.header,
+      _ => null,
+    };
+    lines.add(NoteSourceLine._(raw, start, row));
+    start += raw.length + 1;
+  }
+  return lines;
+}
+
+/// Mehr Spalten gelten nicht als Tabelle.
+const _maxColumns = 30;
+
+final _pipe = RegExp(r'(?<!\\)\|');
+final _dashes = RegExp(r'^:?-+:?$');
+
+bool _isRow(String raw) =>
+    _pipe.hasMatch(raw) &&
+    NoteLine.parse(raw).type == NoteLineType.text &&
+    _cells(raw).length <= _maxColumns &&
+    _cells(raw).isNotEmpty;
+
+bool _isHeader(String raw, String next) {
+  if (!_pipe.hasMatch(next) || !_isRow(raw)) return false;
+  final cells = _cells(next);
+  return cells.length == _cells(raw).length &&
+      cells.every((c) => _dashes.hasMatch(next.substring(c.start, c.end).trim()));
+}
+
+/// Zellen einer Tabellenzeile samt Leerzeichen am Rand. Ein `\|` trennt nicht.
+List<({int start, int end})> _cells(String raw) {
+  final end = raw.trimRight().length;
+  var from = raw.length - raw.trimLeft().length;
+  if (raw.startsWith('|', from)) from++;
+  final cells = <({int start, int end})>[];
+  for (final m in _pipe.allMatches(raw)) {
+    if (m.start < from) continue;
+    cells.add((start: from, end: m.start));
+    from = m.end;
+  }
+  if (from < end) cells.add((start: from, end: end));
+  return cells;
+}
 
 /// Text ohne Formatzeichen, für Vorschau und Suche.
 String plainNote(String text) => parseNote(text).map((l) => l.plain).join('\n');
@@ -261,9 +416,12 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
 
   if (selection.isCollapsed) {
     var at = selection.start;
-    final (lineStart, lineEnd) = _lines(text, selection);
-    final line = NoteLine.parse(text.substring(lineStart, lineEnd));
-    final base = lineStart + line.prefix.length;
+    final part = _partAt(text, at);
+    // Zwischen den Zellen einer Tabelle gibt es nichts zu formatieren.
+    if (part == null) return value;
+    final line = part.line;
+    final base = part.start + line.prefix.length;
+    final lineEnd = base + line.content.length;
     // Mitten in einem Formatzeichen: so tun, als stünde der Cursor im Text.
     for (final p in line._pairs) {
       final n = p.style.marker.length;
@@ -300,20 +458,33 @@ TextEditingValue toggleStyle(TextEditingValue value, NoteStyle style) {
   return _toggleRange(value, style);
 }
 
+/// Zeile oder Zelle, in der [at] liegt.
+({int start, NoteLine line})? _partAt(String text, int at) => [
+      for (final l in noteSource(text))
+        if (l.start <= at && at <= l.end) ...l.parts,
+    ]
+        .where((p) =>
+            p.start <= at &&
+            at <= p.start + p.line.prefix.length + p.line.content.length)
+        .firstOrNull;
+
 TextEditingValue _toggleRange(TextEditingValue value, NoteStyle style) {
   final TextEditingValue(:text, :selection) = value;
   final marker = style.marker;
   final size = marker.length;
-  final (from, to) = _lines(text, selection);
   final lines = <({NoteLine line, int start, int a, int b})>[];
-  var offset = from;
-  for (final raw in text.substring(from, to).split('\n')) {
-    final line = NoteLine.parse(raw);
+  final parts = selection.isCollapsed
+      ? [?_partAt(text, selection.start)]
+      : [
+          for (final l in noteSource(text))
+            if (l.start <= selection.end && l.end >= selection.start)
+              ...l.parts,
+        ];
+  for (final (:start, :line) in parts) {
     final s = line.content;
-    final base = offset + line.prefix.length;
+    final base = start + line.prefix.length;
     var a = (selection.start - base).clamp(0, s.length);
     var b = (selection.end - base).clamp(0, s.length);
-    offset += raw.length + 1;
     if (!selection.isCollapsed) {
       while (a < b && _isSpace(s, a)) {
         a++;
@@ -425,19 +596,27 @@ TextEditingValue _apply(
 }
 
 /// Macht die gewählten Zeilen zu Überschriften oder Listen oder nimmt es
-/// zurück.
+/// zurück. Tabellen bleiben, wie sie sind.
 TextEditingValue toggleLines(TextEditingValue value, NoteLineType type) {
   value = _normal(value);
   final (from, to) = _lines(value.text, value.selection);
   final raws = value.text.substring(from, to).split('\n');
   final lines = [for (final r in raws) NoteLine.parse(r)];
-  bool skip(int i) => raws.length > 1 && raws[i].trim().isEmpty;
+  final tables = {
+    for (final l in noteSource(value.text))
+      if (l.row != null) l.start,
+  };
+  final starts = [from];
+  for (final raw in raws) {
+    starts.add(starts.last + raw.length + 1);
+  }
+  bool skip(int i) =>
+      raws.length > 1 && raws[i].trim().isEmpty || tables.contains(starts[i]);
   final off = [
     for (final (i, l) in lines.indexed)
       if (!skip(i)) l,
   ].every((l) => l.type == type);
   final edits = <(int, int, String)>[];
-  var offset = from;
   var number = 1;
   for (final (i, l) in lines.indexed) {
     if (!skip(i)) {
@@ -451,15 +630,84 @@ TextEditingValue toggleLines(TextEditingValue value, NoteLineType type) {
               NoteLineType.bullet => '$indent- ',
               NoteLineType.number => '$indent${number++}. ',
             };
-      edits.add((offset, offset + l.prefix.length, prefix));
+      edits.add((starts[i], starts[i] + l.prefix.length, prefix));
     }
-    offset += raws[i].length + 1;
   }
   return _apply(value, edits);
 }
 
-/// Setzt Listen mit der Eingabetaste fort und beendet sie in einer leeren
-/// Zeile.
+String _emptyRow(int columns) => '|${'  |' * columns}';
+
+/// Fügt unter der Zeile oder Tabelle am Cursor eine leere Tabelle ein.
+TextEditingValue insertTable(TextEditingValue value, int columns) {
+  value = _normal(value);
+  final lines = noteSource(value.text);
+  var i = lines.lastIndexWhere((l) => l.start <= value.selection.end);
+  while (lines[i].row != null &&
+      i + 1 < lines.length &&
+      lines[i + 1].row != null &&
+      lines[i + 1].row != NoteRow.header) {
+    i++;
+  }
+  final line = lines[i];
+  // Leerzeilen halten Tabellen auseinander.
+  final blank = line.raw.trim().isEmpty;
+  final before = blank
+      ? (i > 0 && lines[i - 1].row != null ? '\n' : '')
+      : (line.row != null ? '\n\n' : '\n');
+  final after =
+      i + 1 < lines.length && lines[i + 1].raw.trim().isNotEmpty ? '\n' : '';
+  final from = blank ? line.start : line.end;
+  final row = _emptyRow(columns);
+  return TextEditingValue(
+      text: value.text.replaceRange(from, line.end,
+          '$before$row\n|${' --- |' * columns}\n$row$after'),
+      selection: TextSelection.collapsed(offset: from + before.length + 2));
+}
+
+/// Eingabetaste bei [at]: in einer Tabelle zur nächsten Zelle, nach der letzten
+/// in eine neue Zeile. Eine leere letzte Zeile beendet die Tabelle.
+TextEditingValue? _enterInTable(String text, int at) {
+  final lines = noteSource(text);
+  final i = lines.lastIndexWhere((l) => l.start <= at);
+  final line = lines[i];
+  // Ganz am Anfang der Zeile entsteht darüber eine neue.
+  if (line.row == null || at == line.start) return null;
+  TextEditingValue go(({int start, NoteLine line}) cell) {
+    final s = cell.line.content;
+    final to = s.trim().isEmpty ? (s.isEmpty ? 0 : 1) : s.trimRight().length;
+    return TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: cell.start + to));
+  }
+
+  bool empty(NoteSourceLine l) =>
+      l.parts.every((p) => p.line.content.trim().isEmpty);
+  final below = line.row == NoteRow.header ? i + 2 : i + 1;
+  final next = below < lines.length && lines[below].row == NoteRow.body
+      ? lines[below]
+      : null;
+  if (line.row == NoteRow.body && next == null && empty(line)) {
+    return TextEditingValue(
+        text: text.replaceRange(line.start, line.end, ''),
+        selection: TextSelection.collapsed(offset: line.start));
+  }
+  if (line.parts.where((p) => p.start > at).firstOrNull case final cell?) {
+    return go(cell);
+  }
+  if (next != null && (line.row != NoteRow.body || empty(next))) {
+    return go(next.parts.first);
+  }
+  final header = lines.lastIndexWhere((l) => l.row == NoteRow.header, i);
+  final end = lines[below - 1].end;
+  return TextEditingValue(
+      text: text.replaceRange(
+          end, end, '\n${_emptyRow(lines[header].parts.length)}'),
+      selection: TextSelection.collapsed(offset: end + 3));
+}
+
+/// Setzt Listen und Tabellen mit der Eingabetaste fort und beendet sie in einer
+/// leeren Zeile.
 class NoteListFormatter extends TextInputFormatter {
   const NoteListFormatter({this.maxLength});
 
@@ -476,6 +724,13 @@ class NoteListFormatter extends TextInputFormatter {
         newValue.text[at - 1] != '\n' ||
         newValue.text.replaceRange(at - 1, at, '') != oldValue.text) {
       return newValue;
+    }
+    if (_enterInTable(oldValue.text, at - 1) case final value?) {
+      // Ein Umbruch mitten in der Zeile zerrisse die Tabelle.
+      final tooLong = maxLength != null &&
+          value.text.length > oldValue.text.length &&
+          value.text.characters.length > maxLength!;
+      return tooLong ? oldValue : value;
     }
     final start =
         at < 2 ? 0 : newValue.text.lastIndexOf('\n', at - 2) + 1;
