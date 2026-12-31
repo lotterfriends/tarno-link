@@ -21,6 +21,7 @@ import 'package:tarno_link/notifier.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
+import 'package:tarno_link/screens/lists_screen.dart';
 import 'package:tarno_link/theme.dart';
 import 'package:tarno_link/wall_time.dart';
 import 'package:tarno_link/widgets/account_tiles.dart';
@@ -58,6 +59,47 @@ void main() {
     await tester.pumpWidget(TarnoLinkApp(state: state));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Gruppen der Listenübersicht zuklappen', (tester) async {
+    init();
+    await state.update((d) {
+      ListsScreen.addExamples(d);
+      d
+        ..put(const PlannerList(id: 'o', sort: 9, name: 'Ohne Gruppe'))
+        ..put(const ListItem(id: 'i', sort: 1, listId: 'o', text: 'Eins'))
+        ..put(const Child(id: 'k', sort: 1, name: 'Mia', color: 0))
+        ..put(const PlannerList(
+            id: 'm', sort: 1, name: 'Schulsachen', personId: 'k'));
+    });
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Ohne Gruppe'), lessThan(top('Einkaufen')));
+    // Die Anzahl steht am rechten Rand.
+    expect(tester.getTopRight(find.text('1')).dx, 380);
+    expect(find.text('Nichts offen'), findsNothing);
+
+    await tap(find.text('Einkaufen'));
+    expect(find.text('Supermarkt'), findsNothing);
+    expect(find.text('Schulsachen'), findsOneWidget);
+    await tap(find.text('Mia'));
+    expect(find.text('Schulsachen'), findsNothing);
+    expect(await Repository().loadCollapsed(), {'einkaufen', 'k'});
+
+    await tap(find.byIcon(Icons.keyboard_arrow_right).last);
+    expect(find.text('Schulsachen'), findsOneWidget);
+
+    // Eine neue Liste soll danach zu sehen sein.
+    await tap(find.byTooltip('Mehr zu Einkaufen'));
+    await tap(find.text('Liste anlegen'));
+    expect(find.byType(ListEditor), findsOneWidget);
+    expect(await Repository().loadCollapsed(), isEmpty);
+  });
 
   testWidgets('Einkaufslisten anlegen, Eintrag hinzufügen, abhaken, löschen',
       (tester) async {
