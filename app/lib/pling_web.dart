@@ -15,7 +15,11 @@ Future<void> _play() async {
   // Erst beim Antippen anlegen und fortsetzen: Vorher lassen Browser keinen
   // Ton zu.
   final context = _context ??= web.AudioContext();
-  if (context.state != 'running') unawaited(context.resume().toDart);
+  final running = context.state == 'running'
+      ? Future<void>.value()
+      : context.resume().toDart.timeout(const Duration(seconds: 1));
+  // Der Fehler zählt erst unten, nach dem Laden.
+  running.ignore();
   final web.AudioBuffer sound;
   try {
     sound = await (_sound ??= _load(context));
@@ -24,6 +28,8 @@ Future<void> _play() async {
     _sound = null;
     rethrow;
   }
+  // Lässt der Browser keinen Ton zu, soll er nicht später nachkommen.
+  await running;
   context.createBufferSource()
     ..buffer = sound
     ..connect(context.destination)

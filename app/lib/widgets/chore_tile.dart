@@ -64,6 +64,8 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
   }
   final before = state.data.choreScore(who?.id)?.number;
   var done = false;
+  // Nicht erst nach dem Speichern: Safari erlaubt Ton nur direkt beim Antippen.
+  state.pling();
   await state.update((d) {
     done = d.finishChore(entry.chore.id, entry.number, who?.id,
         at: DateTime.now());
@@ -71,7 +73,6 @@ Future<void> _finish(BuildContext context, ChoreEntry entry,
       state.markFollowed(ChoreTurn.idOf(entry.chore.id, entry.number + 1));
     }
   });
-  if (done) state.pling();
   final after = state.data.choreScore(who?.id);
   final up = before != null && after != null && after.number > before;
   messenger
