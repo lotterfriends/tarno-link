@@ -18,6 +18,7 @@ import 'package:tarno_link/main.dart';
 import 'package:tarno_link/format.dart';
 import 'package:tarno_link/models.dart';
 import 'package:tarno_link/notifier.dart';
+import 'package:tarno_link/pling.dart';
 import 'package:tarno_link/repository.dart';
 import 'package:tarno_link/screens/event_editor.dart';
 import 'package:tarno_link/screens/list_editors.dart';
@@ -37,6 +38,13 @@ class _Permission extends Notifier {
 
   @override
   Future<bool> request() async => granted;
+}
+
+class _Pling extends Pling {
+  int count = 0;
+
+  @override
+  void play() => count++;
 }
 
 void main() {
@@ -173,6 +181,49 @@ void main() {
     expect(state.data.items.single.text, 'Milch');
     // Übersteht einen Neustart.
     expect((await Repository().load()).items.single.text, 'Milch');
+  });
+
+  testWidgets('Pling beim Abhaken, abschaltbar', (tester) async {
+    init();
+    final pling = _Pling();
+    state = AppState(Repository(), AppData(), localOnly: true, pling: pling);
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Heute'))
+      ..put(ListItem(id: 'a', sort: 1, listId: 'l', text: 'Müll', due: today()))
+      ..put(Chore(id: 'c', sort: 1, title: 'Saugen', points: 5, due: today())));
+    await start(tester);
+    Finder box(String label) => find.byWidgetPredicate(
+        (w) => w is Checkbox && w.semanticLabel == '$label erledigt');
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(box('Müll'));
+    expect(pling.count, 1);
+    // Zurücknehmen bleibt still.
+    await tap(box('Müll'));
+    expect(state.data.items.single.done, isFalse);
+    expect(pling.count, 1);
+    await tap(box('Saugen'));
+    expect(pling.count, 2);
+
+    await tap(find.text('Einstellungen').last);
+    final toggle = find.text('Pling beim Abhaken');
+    await tester.scrollUntilVisible(toggle, 200,
+        scrollable: find.byType(Scrollable).last);
+    await tap(toggle);
+    expect(state.plingOn, isFalse);
+    // Übersteht einen Neustart.
+    expect(await Repository().loadFlag(Repository.kPling, orElse: true),
+        isFalse);
+    await state.setDone(state.data.items.single, true);
+    expect(pling.count, 2);
+    // Beim Einschalten zur Probe.
+    await tap(toggle);
+    expect(pling.count, 3);
   });
 
   testWidgets('Akzentfarbe wählen', (tester) async {
