@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
-  <!-- Vorlage der App-Icons. Der sichtbare Bereich eines Android-Icons sind die mittleren 72 Einheiten. -->
-  <rect width="108" height="108" fill="#2F6690"/>
-  <path d="M54 30 L78 50 V74 A4 4 0 0 1 74 78 H34 A4 4 0 0 1 30 74 V50 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/>
-  <path d="M42 60 L51 69 L67 51" fill="none" stroke="#C25E00" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Vorlage der App-Icons: zwei Erwachsene, davor ein Kind. Der sichtbare Bereich eines Android-Icons sind die mittleren 72 Einheiten. -->
+  <rect width="108" height="108" fill="#4A5DB0"/>
+  <path d="M33.79,38.27 a7.99,7.99 0 1 0 15.98,0 a7.99,7.99 0 1 0 -15.98,0 Z M30.97,59.42 a10.81,10.81 0 0 1 21.62,0 V73.75 a4,4 0 0 1 -4,4 H34.97 a4,4 0 0 1 -4,-4 Z" fill="#FFFFFF"/>
+  <path d="M58.23,38.27 a7.99,7.99 0 1 0 15.98,0 a7.99,7.99 0 1 0 -15.98,0 Z M55.41,59.42 a10.81,10.81 0 0 1 21.62,0 V73.75 a4,4 0 0 1 -4,4 H59.41 a4,4 0 0 1 -4,-4 Z" fill="#FFB77C"/>
+  <path d="M47.89,57.07 a6.11,6.11 0 1 0 12.22,0 a6.11,6.11 0 1 0 -12.22,0 Z M46.48,73.05 a7.52,7.52 0 0 1 15.04,0 V73.75 a4,4 0 0 1 -4,4 H50.48 a4,4 0 0 1 -4,-4 Z" fill="#86D6A3" stroke="#4A5DB0" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/>
 </svg>
