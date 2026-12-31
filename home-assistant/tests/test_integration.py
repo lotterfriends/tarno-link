@@ -304,7 +304,7 @@ async def test_calendar(hass: HomeAssistant, family: Family, hass_ws_client: Web
     ]
     assert "2027-01-26" not in [first for first, _ in await days()]
 
-    rule = {**moved, "rrule": "FREQ=WEEKLY;BYDAY=MO,TH"}
+    rule = {**moved, "rrule": "FREQ=MONTHLY;BYDAY=3TU"}
     assert not (await send("create", event=rule))["success"]
 
 

@@ -12,9 +12,9 @@ enum RepeatUnit {
   final String label;
 }
 
-/// Wiederholung eines Listeneintrags: alle [every] Tage, Wochen, Monate oder
-/// Jahre. Beim Abhaken entsteht daraus der nächste Eintrag, siehe
-/// `AppData.setDone`.
+/// Wiederholung: alle [every] Tage, Wochen, Monate oder Jahre. Bei
+/// Listeneinträgen entsteht daraus beim Abhaken der nächste, siehe
+/// `AppData.setDone`. Bei Terminen zählt sie ab dem Beginn, siehe [forEvent].
 class ItemRepeat {
   const ItemRepeat._(this.unit, this.every,
       {this.weekdays = const [], this.monthDay});
@@ -60,6 +60,46 @@ class ItemRepeat {
             ? day
             : due.day);
   }
+
+  /// Für einen Termin: Ein einzelner Wochentag und der Tag im Monat folgen aus
+  /// dessen Beginn und stehen nicht dabei.
+  ItemRepeat get forEvent => ItemRepeat(unit,
+      every: every, weekdays: weekdays.length > 1 ? weekdays : const []);
+
+  /// Alle Wiederholungen eines Termins mit dem Beginn [start], der immer
+  /// dazugehört. Gibt es den Tag im Monat nicht (31., 29. Februar), gilt der
+  /// letzte Tag des Monats. Was weit vor dem Tag [from] liegt, fehlt.
+  Iterable<DateTime> startsOf(DateTime start, DateTime from) sync* {
+    // Mit etwas Reserve überspringen.
+    final skipped = max(0, from.difference(start).inDays ~/ maxDays - 1);
+    if (skipped == 0) yield start;
+    final monday = addDays(start, 1 - start.weekday);
+    for (var n = skipped;; n++) {
+      final step = n * every;
+      final starts = switch (unit) {
+        RepeatUnit.day => [addDays(start, step)],
+        RepeatUnit.week when weekdays.isEmpty => [addDays(start, 7 * step)],
+        RepeatUnit.week => [
+            for (final d in weekdays) addDays(monday, 7 * step + d - 1),
+          ],
+        RepeatUnit.month => [inMonth(start, start.month + step, start.day)],
+        RepeatUnit.year => [
+            inMonth(start, start.month + 12 * step, start.day),
+          ],
+      };
+      yield* starts.where((s) => s.isAfter(start));
+    }
+  }
+
+  /// So viele Tage liegen höchstens zwischen zwei Wiederholungen.
+  int get maxDays =>
+      every *
+      switch (unit) {
+        RepeatUnit.day => 1,
+        RepeatUnit.week => 7,
+        RepeatUnit.month => 31,
+        RepeatUnit.year => 366,
+      };
 
   /// Erster passender Termin ab [from].
   DateTime firstFrom(DateTime from) {
@@ -121,6 +161,12 @@ class ItemRepeat {
         ? base
         : '$base: ${weekdays.map((d) => dayNames[d - 1]).join(', ')}';
   }
+
+  /// [label] mitten im Satz.
+  String get inlineLabel => switch (label) {
+        'Wochentage' => 'an Wochentagen',
+        final l => l[0].toLowerCase() + l.substring(1),
+      };
 
   bool get _isWorkdays =>
       weekdays.length == workdays.length && weekdays.every(workdays.contains);

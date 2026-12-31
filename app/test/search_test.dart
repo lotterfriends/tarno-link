@@ -158,7 +158,7 @@ void main() {
 
   test('Termine mit dem nächsten Vorkommen, Vergangenes danach', () {
     CalendarEvent event(String id, DateTime start,
-            {Repeat repeat = Repeat.none, DateTime? until}) =>
+            {ItemRepeat? repeat, DateTime? until}) =>
         CalendarEvent(
             id: id,
             sort: 1,
@@ -172,9 +172,9 @@ void main() {
     [
       event('früher', DateTime.utc(2026, 3, 1)),
       event('später', DateTime.utc(2030, 1, 1)),
-      event('jährlich', DateTime.utc(2020, 2, 29), repeat: Repeat.yearly),
+      event('jährlich', DateTime.utc(2020, 2, 29), repeat: ItemRepeat(RepeatUnit.year)),
       event('beendet', DateTime.utc(2026, 1, 5),
-          repeat: Repeat.weekly, until: DateTime.utc(2026, 1, 20)),
+          repeat: ItemRepeat(RepeatUnit.week), until: DateTime.utc(2026, 1, 20)),
     ].forEach(d.put);
     expect([
       for (final e in hits('zahnarzt', data: d).events)

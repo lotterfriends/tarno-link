@@ -524,17 +524,15 @@ class ListItem extends Entity {
   }
 }
 
-enum Repeat {
-  none('Einmalig'),
-  daily('Täglich'),
-  weekly('Wöchentlich'),
-  biweekly('Alle zwei Wochen'),
-  monthly('Monatlich'),
-  yearly('Jährlich');
-
-  const Repeat(this.label);
-  final String label;
-}
+/// Wiederholungen von Terminen, die einen Namen haben. So stehen sie auch in den
+/// Daten, damit ältere App-Versionen sie verstehen.
+final _namedRepeats = {
+  'daily': ItemRepeat(RepeatUnit.day),
+  'weekly': ItemRepeat(RepeatUnit.week),
+  'biweekly': ItemRepeat(RepeatUnit.week, every: 2),
+  'monthly': ItemRepeat(RepeatUnit.month),
+  'yearly': ItemRepeat(RepeatUnit.year),
+};
 
 class CalendarEvent extends Entity {
   const CalendarEvent({
@@ -548,7 +546,7 @@ class CalendarEvent extends Entity {
     this.parentIds = const [],
     this.location = '',
     this.note = '',
-    this.repeat = Repeat.none,
+    this.repeat,
     this.repeatUntil,
     this.skip = const [],
     this.by,
@@ -568,7 +566,9 @@ class CalendarEvent extends Entity {
   final List<String> parentIds;
   final String location;
   final String note;
-  final Repeat repeat;
+
+  /// Gezählt ab [start], siehe [ItemRepeat.forEvent]; `null` = einmalig.
+  final ItemRepeat? repeat;
 
   /// Letzter Tag, an dem eine Wiederholung beginnen darf.
   final DateTime? repeatUntil;
@@ -601,6 +601,12 @@ class CalendarEvent extends Entity {
         by: by,
       );
 
+  /// Name der Wiederholung in den Daten, wenn sie einen hat.
+  String? get _repeatName => _namedRepeats.entries
+      .where((n) => n.value.label == repeat?.label)
+      .firstOrNull
+      ?.key;
+
   @override
   Kind get kind => Kind.event;
 
@@ -615,7 +621,11 @@ class CalendarEvent extends Entity {
         if (parentIds.isNotEmpty) 'parents': parentIds,
         if (location.isNotEmpty) 'location': location,
         if (note.isNotEmpty) 'note': note,
-        if (repeat != Repeat.none) 'repeat': repeat.name,
+        // Ein eigenes Feld: Ältere Versionen erwarten in `repeat` einen Namen.
+        if (_repeatName case final name?)
+          'repeat': name
+        else if (repeat != null)
+          'interval': repeat!.toJson(),
         if (repeatUntil != null) 'until': formatDay(repeatUntil!),
         if (skip.isNotEmpty) 'skip': skip,
         if (by != null) 'by': by,
@@ -637,7 +647,8 @@ class CalendarEvent extends Entity {
       parentIds: (j['parents'] as List?)?.cast<String>().toList() ?? const [],
       location: j['location'] as String? ?? '',
       note: j['note'] as String? ?? '',
-      repeat: Repeat.values.asNameMap()[j['repeat']] ?? Repeat.none,
+      repeat: _namedRepeats[j['repeat']] ??
+          ItemRepeat.fromJson(j['interval'])?.forEvent,
       repeatUntil: until == null ? null : parseWall(until),
       skip: (j['skip'] as List?)?.cast<String>().toList() ?? const [],
       by: j['by'] as String?,

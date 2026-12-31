@@ -56,7 +56,7 @@
       "message": "Der Text ist zu lang für Tarno Link"
     },
     "unsupported_rule": {
-      "message": "Diese Wiederholung kennt Tarno Link nicht. Möglich sind täglich, wöchentlich, alle zwei Wochen, monatlich und jährlich, jeweils am Tag des ersten Termins"
+      "message": "Diese Wiederholung kennt Tarno Link nicht. Möglich sind alle 1 bis 99 Tage, Wochen, Monate oder Jahre, jeweils am Tag des ersten Termins, bei Wochen auch an mehreren Wochentagen"
     }
   }
 }
