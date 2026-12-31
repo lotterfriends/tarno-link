@@ -8,6 +8,9 @@ import '../models.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
 
+/// Schnellauswahl für die Dauer eines Termins, in Minuten.
+const _durations = [15, 20, 30, 60];
+
 /// Termin anlegen oder ändern. Bei Wiederholungen gilt die Änderung für alle;
 /// löschen lässt sich auch nur das gewählte Vorkommen ([occurrence]).
 class EventEditor extends StatefulWidget {
@@ -240,6 +243,22 @@ class _EventEditorState extends State<EventEditor> {
           }),
         ),
         _when(start: true),
+        if (!_allDay) ...[
+          const Text('Dauer'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final d in _durations.map((m) => Duration(minutes: m)))
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: Text('${d.inMinutes} Min.'),
+                  selected: _end.difference(_start) == d,
+                  onSelected: (_) => _setEnd(_start.add(d)),
+                ),
+            ],
+          ),
+        ],
         _when(start: false),
         DropdownButtonFormField<Repeat>(
           initialValue: _repeat,

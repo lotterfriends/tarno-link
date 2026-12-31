@@ -1466,6 +1466,47 @@ void main() {
     }
   });
 
+  testWidgets('Termin: Dauer per Schnellauswahl', (tester) async {
+    init();
+    await start(tester);
+    // Kurz vor Mitternacht reicht der Termin in den nächsten Tag.
+    final begin = today().add(const Duration(hours: 23, minutes: 50));
+    await state.put(CalendarEvent(
+        id: 'e',
+        sort: 1,
+        title: 'Turnen',
+        start: begin,
+        end: begin.add(const Duration(minutes: 45))));
+    showEditor(tester.element(find.byType(Scaffold).first),
+        EventEditor(event: state.data.event('e')));
+    await tester.pumpAndSettle();
+    Finder chip(int minutes) =>
+        find.widgetWithText(ChoiceChip, '$minutes Min.');
+    bool selected(int minutes) =>
+        tester.widget<ChoiceChip>(chip(minutes)).selected;
+    expect([15, 20, 30, 60].where(selected), isEmpty);
+    for (final minutes in [15, 60, 30, 20]) {
+      await tester.ensureVisible(chip(minutes));
+      await tester.tap(chip(minutes));
+      await tester.pumpAndSettle();
+      expect([15, 20, 30, 60].where(selected), [minutes]);
+    }
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+    expect(state.data.events.single.start, begin);
+    expect(state.data.events.single.end,
+        begin.add(const Duration(minutes: 20)));
+
+    // Ganztägige Termine haben keine Dauer in Minuten.
+    showEditor(
+        tester.element(find.byType(Scaffold).first), const EventEditor());
+    await tester.pumpAndSettle();
+    expect(selected(60), isTrue);
+    await tester.tap(find.text('Ganztägig'));
+    await tester.pumpAndSettle();
+    expect(chip(60), findsNothing);
+  });
+
   testWidgets('Elternteile haben im Reiter Familie dasselbe wie Kinder',
       (tester) async {
     init();
