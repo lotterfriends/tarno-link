@@ -36,6 +36,7 @@ KINDS = {
     "k": ("id", "name"),
     "m": ("id", "name"),
     "b": ("id", "list", "item"),
+    "y": ("id", "list"),
 }
 
 
@@ -231,8 +232,13 @@ class Planner:
     # Listeneinträge
 
     def items(self, list_id: str) -> list[Value]:
-        """Einträge einer Liste."""
-        return [item for item in self.all("i") if item["list"] == list_id]
+        """Einträge einer Liste, wie angelegt oder zuletzt verschoben (`y`)."""
+
+        def place(item: Value) -> tuple[int, str]:
+            moved = self.get("y", item["id"]) or self.get("y", _series(item["id"])) or item
+            return moved.get("sort", 0), item["id"]
+
+        return sorted((item for item in self.all("i") if item["list"] == list_id), key=place)
 
     def add_item(self, list_id: str, text: str, due: Wall | None, note: str | None) -> None:
         """Neuer Eintrag."""
@@ -298,7 +304,7 @@ class Planner:
         return self._following(before, following["id"], checked) == following
 
     def delete_item(self, item: Value) -> None:
-        """Löscht einen Eintrag samt Bildern und merkt ihn für die Vorschläge."""
+        """Löscht einen Eintrag samt Bildern und Platz und merkt ihn für die Vorschläge."""
         self._remember(item)
         series = _series(item["id"])
         siblings = (i for i in self.items(item["list"]) if i["id"] != item["id"])
@@ -306,6 +312,10 @@ class Planner:
             for image in self.all("b"):
                 if image["item"] == series and image["list"] == item["list"]:
                     self._remove("b", image["id"])
+            if self.get("y", series):
+                self._remove("y", series)
+        if item["id"] != series and self.get("y", item["id"]):
+            self._remove("y", item["id"])
         self._remove("i", item["id"])
 
     def _remember(self, item: Value) -> None:

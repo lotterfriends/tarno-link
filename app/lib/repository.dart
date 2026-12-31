@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'image_store.dart';
+import 'item_sort.dart';
 import 'models.dart';
 import 'sync/cross_tab_lock.dart';
 import 'sync/sync_service.dart';
@@ -47,6 +48,9 @@ class Repository {
 
   /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät).
   static const _kCollapsed = 'lists.collapsed';
+
+  /// Gewählte Sortierung je Liste (nur dieses Gerät).
+  static const _kItemSorts = 'lists.sorts';
 
   Future<void> _lock = Future.value();
 
@@ -157,6 +161,17 @@ class Repository {
   Future<void> saveCollapsed(Set<String> ids) => ids.isEmpty
       ? _prefs.remove(_kCollapsed)
       : _prefs.setStringList(_kCollapsed, [...ids]);
+
+  Future<Map<String, ItemSort>> loadItemSorts() async => {
+        for (final MapEntry(:key, :value) in (jsonDecode(
+                await _prefs.getString(_kItemSorts) ?? '{}') as Map)
+            .entries)
+          key as String: ?ItemSort.parse(value),
+      };
+
+  Future<void> saveItemSorts(Map<String, ItemSort> sorts) => sorts.isEmpty
+      ? _prefs.remove(_kItemSorts)
+      : _prefs.setString(_kItemSorts, jsonEncode(sorts));
 
   Future<int?> loadAccent() => _prefs.getInt(_kAccent);
 

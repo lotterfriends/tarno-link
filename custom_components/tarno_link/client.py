@@ -39,11 +39,11 @@ PUSH_RECORDS = 100
 MAX_RECORD = 48 * 1024 - 28
 
 # Diese Arten schreibt die Integration. Von den übrigen fehlen ihr Teile, die sie nicht braucht (`slim`).
-WRITTEN = ("i", "e", "p")
+WRITTEN = ("i", "e", "p", "y")
 
 
 # Erhöhen, wenn die Integration Datensätze versteht, die sie bisher übergangen hat: Dann lädt sie alles neu.
-FORMAT = 1
+FORMAT = 2
 
 
 class TarnoLinkError(Exception):

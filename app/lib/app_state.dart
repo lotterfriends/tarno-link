@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
 import 'activity.dart';
+import 'item_sort.dart';
 import 'models.dart';
 import 'notifier.dart';
 import 'permissions.dart';
@@ -49,6 +50,7 @@ class AppState extends ChangeNotifier {
     this.notify = false,
     this.notifyEvents = false,
     this.collapsed = const {},
+    this.itemSorts = const {},
     this.listCards = false,
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
@@ -107,6 +109,10 @@ class AppState extends ChangeNotifier {
   /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät): IDs von
   /// Kategorien und Personen.
   Set<String> collapsed;
+
+  /// Gewählte Sortierung je Liste (nur dieses Gerät); fehlt sie, gilt die
+  /// eigene Reihenfolge, siehe [AppData.moveItem].
+  Map<String, ItemSort> itemSorts;
 
   /// Listenübersicht mit Karten statt schmaler Zeilen (nur dieses Gerät).
   bool listCards;
@@ -614,6 +620,8 @@ class AppState extends ChangeNotifier {
     await _repo.saveAccent(null);
     collapsed = const {};
     await _repo.saveCollapsed(collapsed);
+    itemSorts = const {};
+    await _repo.saveItemSorts(itemSorts);
     _replace(AppData());
   }
 
@@ -669,6 +677,18 @@ class AppState extends ChangeNotifier {
     collapsed = on ? {...collapsed, id} : ({...collapsed}..remove(id));
     notifyListeners();
     await _repo.saveCollapsed(collapsed);
+  }
+
+  /// `null` = eigene Reihenfolge.
+  Future<void> setItemSort(String listId, ItemSort? sort) async {
+    if (itemSorts[listId] == sort) return;
+    itemSorts = {
+      for (final MapEntry(:key, :value) in itemSorts.entries)
+        if (key != listId && data.list(key) != null) key: value,
+      listId: ?sort,
+    };
+    notifyListeners();
+    await _repo.saveItemSorts(itemSorts);
   }
 
   Future<void> setAccent(int? accent) async {
