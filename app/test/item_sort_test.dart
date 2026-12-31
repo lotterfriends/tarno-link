@@ -106,6 +106,31 @@ void main() {
     expect(d.table(Kind.itemPlace), isEmpty);
   });
 
+  test('Zwei offene derselben Reihe lassen sich einzeln verschieben', () {
+    AppData data() => _data(const [])
+      ..put(const ListItem(id: 'x', sort: 1000, listId: 'l', text: 'T0'))
+      ..put(const ListItem(id: 'x~1', sort: 1000, listId: 'l', text: 'T1'))
+      ..put(const ListItem(id: 'b', sort: 2000, listId: 'l', text: 'T2'))
+      ..put(const ItemPlace(id: 'x', sort: 1500, listId: 'l'));
+    var d = data()..moveItem('x', after: 'x~1');
+    expect(_order(d), '102');
+    d = data()..moveItem('b', after: 'x');
+    expect(_order(d), '021');
+    d.moveItem('x~1');
+    expect(_order(d), '102');
+
+    final id = d.setAudience(_list, Audience.personal);
+    expect(_order(d, id), '102');
+    final first = d.itemsOf(id).first;
+    final belongings = d.belongingsOf(first);
+    d.delete(first);
+    expect(_order(d, id), '02');
+    d.restore(first, belongings);
+    expect(_order(d, id), '102');
+    [...d.itemsOf(id)].forEach(d.delete);
+    expect(d.table(Kind.itemPlace), isEmpty);
+  });
+
   test('Sortieren nach Termin, Text und Erstellung', () {
     ListItem item(String id, int sort, String text, [String? due]) => ListItem(
         id: id,

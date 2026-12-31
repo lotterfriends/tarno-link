@@ -117,7 +117,7 @@ Verschlüsselt darf ein Datensatz höchstens 48 KB groß sein.
 | `q` | Aus dem Pool übernommenes Mal | `chore`, `turn`, `person` (wer es übernommen hat). `id` wie bei `z`. Eigener Datensatz, damit ein Übernehmen ohne Netz das Erledigen nicht überschreibt; ohne Wirkung, sobald es `z` gibt oder `h` `people` hat |
 | `w` | Level der Familie | `levels`: Liste aus `name` und `points`, aufsteigend, das erste mit 0. `id` ist `levels`. Fehlt der Datensatz, gelten die Vorgaben der App |
 | `x` | Platz einer Notiz | nur `id` (dieselbe wie bei `n` oder `v`, im selben Vault) und `sort`; erst da, wenn sie jemand verschoben hat, sonst gilt das `sort` der Notiz. Eigener Datensatz, damit Verschieben keine gleichzeitige Änderung am Text überschreibt. Zieht die Notiz in einen anderen Bereich um, zieht er mit |
-| `y` | Platz eines Listeneintrags | `list`, `id` (die des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung) und `sort`; erst da, wenn ihn jemand verschoben hat. Eigener Datensatz aus demselben Grund wie `x`. Wechselt der Eintrag die Liste, zieht er mit |
+| `y` | Platz eines Listeneintrags | `list`, `id` (die des Eintrags ohne `~N`: gilt für alle Einträge einer Wiederholung; sind davon mehrere offen, hat jeder seinen eigenen mit der ganzen ID, der dann vorgeht) und `sort`; erst da, wenn ihn jemand verschoben hat. Eigener Datensatz aus demselben Grund wie `x`. Wechselt der Eintrag die Liste, zieht er mit |
 
 Alle haben außerdem `id` und `sort` (Reihenfolge, Zeitpunkt des Anlegens in ms). Für verschobene Notizen gilt stattdessen das `sort` aus `x`, für verschobene Listeneinträge das aus `y`.
 

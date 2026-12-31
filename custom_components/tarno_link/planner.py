@@ -235,7 +235,7 @@ class Planner:
         """Einträge einer Liste, wie angelegt oder zuletzt verschoben (`y`)."""
 
         def place(item: Value) -> tuple[int, str]:
-            moved = self.get("y", _series(item["id"])) or item
+            moved = self.get("y", item["id"]) or self.get("y", _series(item["id"])) or item
             return moved.get("sort", 0), item["id"]
 
         return sorted((item for item in self.all("i") if item["list"] == list_id), key=place)
@@ -314,6 +314,8 @@ class Planner:
                     self._remove("b", image["id"])
             if self.get("y", series):
                 self._remove("y", series)
+        if item["id"] != series and self.get("y", item["id"]):
+            self._remove("y", item["id"])
         self._remove("i", item["id"])
 
     def _remember(self, item: Value) -> None:

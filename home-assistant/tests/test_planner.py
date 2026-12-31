@@ -136,6 +136,12 @@ def test_moved_items() -> None:
     planner.delete_item(records["i:b~1"])
     assert planner.changes["y:b"] is None
 
+    # Ein eigener Platz geht dem der Reihe vor.
+    planner = Planner(records | {"y:b~1": {"id": "b~1", "sort": 3, "list": "l"}})
+    assert [item["text"] for item in planner.items("l")] == ["A", "B"]
+    planner.delete_item(records["i:b~1"])
+    assert planner.changes["y:b~1"] is None
+
 
 def test_occurrences() -> None:
     """Wiederholte Termine, auch mit Lücken und Ende."""

@@ -914,6 +914,8 @@ class NotePlace extends Entity {
 /// Platz eines Listeneintrags, sobald ihn jemand verschoben hat, wie
 /// [NotePlace]. [ListItem.sort] bleibt der Zeitpunkt des Anlegens. [id] ist
 /// [ListItem.series]: Der nächste einer Wiederholung steht so am selben Platz.
+/// Sind mehrere derselben Reihe offen, hat jeder seinen eigenen mit der ID des
+/// Eintrags; er geht vor.
 class ItemPlace extends Entity {
   const ItemPlace(
       {required super.id, required super.sort, required this.listId});
@@ -1976,12 +1978,29 @@ class AppData {
         });
 
   ItemPlace? _itemPlace(ListItem i) =>
-      table(Kind.itemPlace)[i.series] as ItemPlace?;
+      (table(Kind.itemPlace)[i.id] ?? table(Kind.itemPlace)[i.series])
+          as ItemPlace?;
 
   int _itemPlaceOf(ListItem i) => _itemPlace(i)?.sort ?? i.sort;
 
-  void _putItemPlace(ListItem i, int sort) =>
-      put(ItemPlace(id: i.series, sort: sort, listId: i.listId));
+  void _putItemPlace(ListItem i, int sort) => put(ItemPlace(
+      id: table(Kind.itemPlace).containsKey(i.id) ? i.id : i.series,
+      sort: sort,
+      listId: i.listId));
+
+  /// Gibt offenen Einträgen derselben Reihe unter [open] je einen eigenen Platz.
+  void _splitItemPlaces(List<ListItem> open) {
+    final count = <String, int>{};
+    for (final i in open) {
+      count.update(i.series, (n) => n + 1, ifAbsent: () => 1);
+    }
+    final own = [
+      for (final i in open)
+        if (count[i.series]! > 1)
+          ItemPlace(id: i.id, sort: _itemPlaceOf(i), listId: i.listId),
+    ];
+    own.forEach(put);
+  }
 
   /// Stellt den offenen Eintrag [id] in seiner Liste hinter [after] (`null` =
   /// ganz nach oben).
@@ -1993,11 +2012,12 @@ class AppData {
     const step = 1000;
     final moved = _item(id);
     if (moved == null || moved.done || id == after) return;
-    final others = itemsOf(moved.listId)
-      ..removeWhere((i) => i.done || i.id == id);
+    final open = itemsOf(moved.listId)..removeWhere((i) => i.done);
+    final others = open.where((i) => i.id != id).toList();
     final at =
         after == null ? 0 : others.indexWhere((i) => i.id == after) + 1;
     if (others.isEmpty || after != null && at == 0) return;
+    _splitItemPlaces(open);
     if (at == others.length) {
       _putItemPlace(moved, max(newSort(), _itemPlaceOf(others.last) + 1));
       return;
@@ -2056,7 +2076,13 @@ class AppData {
 
   /// Was mit [item] gelöscht wird und [restore] zurückbringt: Bilder und Platz.
   List<Entity> belongingsOf(ListItem item) =>
-      [...imagePartsOf(item), ?_itemPlace(item)];
+      [
+        ...imagePartsOf(item),
+        ...{
+          ?table(Kind.itemPlace)[item.id],
+          ?table(Kind.itemPlace)[item.series],
+        },
+      ];
 
   /// Entfernt Bilder von vor [before], deren Eintrag es nicht mehr gibt, etwa
   /// weil ihn jemand löschte, während ein anderer ohne Netz ein Bild anhängte.
@@ -2301,9 +2327,13 @@ class AppData {
     }
     final series = <String, String>{};
     for (final i in itemsOf(old.id)) {
-      final copy = i.copyTo(id, series: series.putIfAbsent(i.series, newId));
-      put(copy);
-      if (_itemPlace(i) case final place?) _putItemPlace(copy, place.sort);
+      put(i.copyTo(id, series: series.putIfAbsent(i.series, newId)));
+    }
+    for (final p in table(Kind.itemPlace).values.cast<ItemPlace>().toList()) {
+      final [of, ...number] = p.id.split('~');
+      final item = series[of];
+      if (p.listId != old.id || item == null) continue;
+      put(ItemPlace(id: [item, ...number].join('~'), sort: p.sort, listId: id));
     }
     final images = <String, String>{};
     for (final p in imageParts.toList()) {
@@ -2379,6 +2409,7 @@ class AppData {
   /// mehr zeigt, seine Bilder und seinen Platz.
   void _drop(ListItem item) {
     table(Kind.item).remove(item.id);
+    if (item.id != item.series) table(Kind.itemPlace).remove(item.id);
     if (itemsOf(item.listId).any((i) => i.series == item.series)) return;
     table(Kind.itemPlace).remove(item.series);
     for (final p in imagePartsOf(item)) {
