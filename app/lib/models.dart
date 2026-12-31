@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'item_repeat.dart';
+import 'item_step.dart';
 import 'wall_time.dart';
 
 /// Arten von Einträgen. Der [prefix] steht im Namen des Datensatzes beim
@@ -321,6 +322,7 @@ class ListItem extends Entity {
     this.validUntil,
     this.tag,
     this.personIds = const [],
+    this.steps = const [],
   });
 
   final String listId;
@@ -371,6 +373,10 @@ class ListItem extends Entity {
   /// Wem der Eintrag zugeordnet ist ([Person]en); leer = niemandem. Siehe
   /// [AppData.assignedTo].
   final List<String> personIds;
+
+  /// Unteraufgaben in ihrer Reihenfolge. Sie haken den Eintrag nicht ab, und
+  /// er nicht sie; der nächste einer Wiederholung beginnt mit offenen.
+  final List<ItemStep> steps;
 
   bool pausedOn(DateTime today) => pause?.activeOn(today) ?? false;
 
@@ -442,6 +448,7 @@ class ListItem extends Entity {
     DateTime? Function()? validUntil,
     String? Function()? tag,
     List<String>? personIds,
+    List<ItemStep>? steps,
   }) =>
       ListItem(
         id: id ?? this.id,
@@ -464,6 +471,7 @@ class ListItem extends Entity {
         validUntil: validUntil == null ? this.validUntil : validUntil(),
         tag: tag == null ? this.tag : tag(),
         personIds: personIds ?? this.personIds,
+        steps: steps ?? this.steps,
       );
 
   @override
@@ -493,6 +501,7 @@ class ListItem extends Entity {
         if (validUntil != null) 'until': formatDay(validUntil!),
         if (tag != null) 'tag': tag,
         if (personIds.isNotEmpty) 'people': personIds,
+        if (steps.isNotEmpty) 'steps': [for (final s in steps) s.toJson()],
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) {
@@ -520,6 +529,7 @@ class ListItem extends Entity {
       validUntil: until == null ? null : parseWall(until),
       tag: j['tag'] as String?,
       personIds: [...?(j['people'] as List?)?.whereType<String>()],
+      steps: ItemStep.listFromJson(j['steps']),
     );
   }
 }
@@ -2083,6 +2093,16 @@ class AppData {
     if (_item(nextId) == null) put(_following(item, nextId, at));
   }
 
+  /// Hakt die Unteraufgabe [stepId] des offenen Eintrags [id] ab bzw. wieder
+  /// auf. In einer Merkliste geht das wie bei Einträgen nicht.
+  void setStepDone(String id, String stepId, bool done) {
+    final item = _item(id);
+    if (item == null || item.done || _inMemo(item)) return;
+    put(item._copy(steps: [
+      for (final s in item.steps) s.id == stepId ? s.withDone(done) : s,
+    ]));
+  }
+
   /// Überträgt, was ein Besucher über den Link der Liste [listId] abgehakt hat.
   /// Zurücknehmen kann er nur, was über den Link abgehakt wurde, und Pausiertes
   /// kann die Familie nach seinem letzten Abruf pausiert haben. `true`, wenn
@@ -2130,6 +2150,7 @@ class AppData {
         pause: () => null,
         // Galt nur für das bisherige Angebot.
         validUntil: () => null,
+        steps: [for (final s in item.steps) s.withDone(false)],
       );
 
   /// Ist [next] noch so, wie es beim Abhaken von [item] entstanden ist?

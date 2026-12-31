@@ -85,6 +85,18 @@ def test_checking_a_repeated_item_and_back() -> None:
     assert planner.get("i", "a") == item and planner.get("i", "a~1") is None
 
 
+def test_follow_up_starts_with_open_steps() -> None:
+    steps = [{"id": "x", "text": "Filter", "done": True}, {"id": "y", "text": "Salz"}]
+    item = {"id": "a", "sort": 1, "list": "l", "text": "Pflege", "due": "2026-12-30"}
+    item |= {"repeat": {"unit": "week", "every": 1, "days": [3]}, "steps": steps}
+    planner = Planner({"l:l": {"id": "l", "name": "Haus"}, "i:a": item})
+    planner.set_done(item, True, NOW)
+    assert planner.get("i", "a")["steps"] == steps
+    assert planner.get("i", "a~1")["steps"] == [{"id": "x", "text": "Filter"}, {"id": "y", "text": "Salz"}]
+    planner.set_done(planner.get("i", "a"), False, NOW)
+    assert planner.get("i", "a") == item and planner.get("i", "a~1") is None
+
+
 def test_changed_follow_up_stays() -> None:
     """Was jemand am nächsten Eintrag geändert hat, geht beim Aufhaken nicht verloren."""
     item = {"id": "a", "list": "l", "text": "x", "due": "2026-12-30", "repeat": {"unit": "day", "every": 1}}

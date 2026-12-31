@@ -14,6 +14,7 @@ import '../wall_time.dart';
 import '../widgets/common.dart';
 import '../widgets/item_images.dart';
 import '../widgets/item_links.dart';
+import '../widgets/item_steps.dart';
 import '../widgets/item_text.dart';
 import '../widgets/move_items.dart';
 import '../widgets/reappear.dart';
@@ -320,12 +321,17 @@ class _ListScreenState extends State<ListScreen> {
                     onChanged: (v) => setItemDone(context, item, v),
                   ),
         title: ItemTitle(shown),
-        subtitle: details == null && !showImages && !peopleBelow
+        subtitle: details == null &&
+                !showImages &&
+                !peopleBelow &&
+                item.steps.isEmpty
             ? null
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ?details,
+                  if (item.steps.isNotEmpty)
+                    StepsView(item, onChanged: stepChanger(context, item)),
                   if (peopleBelow)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),

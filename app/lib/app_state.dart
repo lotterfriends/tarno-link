@@ -569,6 +569,11 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  Future<void> setStepDone(ListItem item, String stepId, bool done) {
+    if (done) pling();
+    return update((d) => d.setStepDone(item.id, stepId, done));
+  }
+
   /// Was hier zuletzt durch Abhaken entstanden ist, und wann.
   (String, DateTime)? _followed;
 

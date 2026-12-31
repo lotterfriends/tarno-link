@@ -10,6 +10,7 @@ import '../shared_list.dart';
 import '../theme.dart';
 import '../wall_time.dart';
 import '../widgets/common.dart';
+import '../widgets/item_steps.dart';
 import '../widgets/item_text.dart';
 
 /// Ansicht einer per Link freigegebenen Liste, ohne Konto und ohne Zugriff auf
@@ -177,11 +178,11 @@ class _SharedListScreenState extends State<SharedListScreen>
                               item.done ? scheme.primary : scheme.onSurfaceVariant),
                 ),
           title: ItemTitle(item),
-          subtitle: itemDetails(context, item, 
+          subtitle: withSteps(item, itemDetails(context, item,
               checked: item.guest,
               tag: item.done || item.pausedOn(today())
                   ? item.tag
-                  : null),
+                  : null)),
           trailing: item.price == null
               ? null
               : Text(formatPrice(item.price!),

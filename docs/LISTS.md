@@ -24,6 +24,7 @@ Eine JSON-Datei in UTF-8. Die Datei ist nicht verschlüsselt.
           "due": "2027-01-05",
           "repeat": { "unit": "week", "every": 1, "days": [2] },
           "note": "die roten",
+          "steps": [{ "text": "wiegen" }, { "text": "waschen", "done": true }],
           "links": ["https://example.org/"],
           "tag": "Obst",
           "people": ["Mia"]
@@ -61,6 +62,7 @@ Pflicht sind `format`, `version`, `lists`, je Liste `items` und je Eintrag `text
 | `due` | Termin als Ortszeit: `2027-01-05` oder `2027-01-05T15:00` |
 | `repeat` | `unit` (`day`, `week`, `month`, `year`), `every` (1 bis 99), bei Wochen `days` (1 = Montag), bei Monaten und Jahren `day` (Tag des Monats) |
 | `pause` | Pause der Wiederholung: `from` und, wenn sie endet, `until` |
+| `steps` | Unteraufgaben in ihrer Reihenfolge, je `text` und `done`, höchstens 100 |
 | `links` | Webadressen, höchstens 10 |
 | `tag` | Tag |
 | `people` | Namen der zugeordneten Personen; unbekannte entfallen beim Import |
@@ -70,11 +72,13 @@ Pflicht sind `format`, `version`, `lists`, je Liste `items` und je Eintrag `text
 
 ## Fremde Formate
 
+**Unteraufgaben** übernimmt die App aus allen Quellen, die welche haben: Checklisten in Trello und TickTick, Schritte in Microsoft To Do, untergeordnete Aufgaben in Todoist, Asana, Google Tasks und iCalendar, eingerückte Punkte in Text und Markdown. Die App kennt nur eine Ebene, tiefere kommen in dieselbe. Hat eine Unteraufgabe selbst einen Termin, eine Notiz oder Ähnliches, wird sie ein eigener Eintrag.
+
 Die App erkennt das Format am Inhalt. ZIP-Dateien durchsucht sie nach allem, was sie kennt.
 
 | Quelle | Datei | Besonderheiten |
 | --- | --- | --- |
-| Microsoft To Do | Text aus „Kopie senden“, JSON aus Microsoft Graph | Emoji vor dem Namen wird das Icon der Liste, `✭` der Tag „Wichtig“ |
+| Microsoft To Do | Text aus „Kopie senden“, JSON aus Microsoft Graph | Emoji vor dem Namen wird das Icon der Liste, `✭` der Tag „Wichtig“, `✔` heißt erledigt |
 | Todoist | CSV eines Projekts, ZIP der Sicherung | Abschnitte werden Tags. Termine in Worten („jeden Montag“) stehen in der Notiz |
 | TickTick | CSV der Sicherung | Ordner werden Kategorien |
 | Google Tasks | `Tasks.json` oder ZIP aus Google Takeout | |
@@ -88,6 +92,6 @@ Die App erkennt das Format am Inhalt. ZIP-Dateien durchsucht sie nach allem, was
 
 Was die App nicht kennt, landet nach Möglichkeit in der Notiz:
 
-- **Unteraufgaben** werden Zeilen der Notiz (`☐ offen`, `☑ erledigt`). Haben sie selbst einen Termin, eine Notiz oder Ähnliches, werden sie eigene Einträge.
 - **Weitere Tags** neben dem ersten, denn ein Eintrag hat höchstens einen.
+- **Unteraufgaben** über die hundertste hinaus.
 - **Wiederholungen**, die sich nicht abbilden lassen, etwa „jeden zweiten Dienstag im Monat“.

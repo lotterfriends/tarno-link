@@ -82,7 +82,10 @@ ImportSource _readOwn(_Json json) {
       people: _strings(j['people']),
       images: _strings(j['images']),
       series: series is num ? series.toInt() : null,
-    );
+    )..steps.addAll([
+        for (final s in _maps(j['steps']))
+          TransferItem(_s(s['text']), done: s['done'] == true),
+      ]);
   }
 
   return ImportSource('Tarno Link', [

@@ -124,6 +124,8 @@ ImportSource? readCsv(String text, String name, {bool certain = false}) {
   return null;
 }
 
+final _check = RegExp(r'^\s*([▫▪])\s*(.*)$');
+
 ImportSource _readTickTick(List<Map<String, String>> rows) {
   final lists = <(String, String), TransferList>{};
   final byId = <String, TransferItem>{};
@@ -138,8 +140,15 @@ ImportSource _readTickTick(List<Map<String, String>> rows) {
         note: of('content')
             .replaceAll('\r\n', '\n')
             .replaceAll('\r', '\n')
-            .replaceAll('▫', '☐ ')
-            .replaceAll('▪', '☑ '));
+            .split('\n')
+            .where((l) => !_check.hasMatch(l))
+            .join('\n'));
+    // Checklisten stehen dort im Inhalt.
+    for (final line in of('content').split(RegExp('[\r\n]+'))) {
+      if (_check.firstMatch(line) case final m?) {
+        item.steps.add(TransferItem(m[2]!, done: m[1] == '▪'));
+      }
+    }
     final due = looseDate(
         of('due date').isEmpty ? of('start date') : of('due date'));
     if (due != null) {

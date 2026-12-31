@@ -339,7 +339,7 @@ class _ImportEditorState extends State<ImportEditor> {
       ..showSnackBar(SnackBar(
         content: Text('$what importiert'
             '${result.shortened == 0 ? '' : ', bei ${result.shortened} davon '
-                'war die Notiz zu lang und ist gekürzt'}'),
+                'war der Inhalt zu lang und ist gekürzt'}'),
         persist: false,
         action: SnackBarAction(
             label: 'Rückgängig', onPressed: () => state.update(result.undo)),
@@ -394,7 +394,10 @@ class _ImportEditorState extends State<ImportEditor> {
                 Text(count(source.lists.single),
                     style: theme.textTheme.titleSmall),
                 for (final i in source.lists.single.items.take(5))
-                  Text('${i.done ? '☑' : '☐'} ${i.text}',
+                  Text(
+                      '${i.done ? '☑' : '☐'} ${i.text}'
+                      '${i.steps.isEmpty ? '' : ' (${i.steps.length} '
+                          '${i.steps.length == 1 ? 'Unteraufgabe' : 'Unteraufgaben'})'}',
                       maxLines: 1, overflow: TextOverflow.ellipsis),
                 if (source.lists.single.items.length > 5)
                   Text('und ${source.lists.single.items.length - 5} weitere',

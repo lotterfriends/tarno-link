@@ -1183,6 +1183,63 @@ void main() {
     expect(find.text('1 Bild'), findsOneWidget);
   });
 
+  testWidgets('Unteraufgaben anlegen, abhaken und ändern', (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'l', sort: 1, name: 'Haus'))
+      ..put(ListItem(
+          id: 'i', sort: 1, listId: 'l', text: 'Kuchen', due: today(),
+          repeat: ItemRepeat(RepeatUnit.week, weekdays: [today().weekday]))));
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    List<(String, bool)> steps([String id = 'i']) => [
+          for (final s in (state.data.table(Kind.item)[id] as ListItem).steps)
+            (s.text, s.done),
+        ];
+    await tap(find.text('Listen').last);
+    await tap(find.text('Haus'));
+    await tap(find.text('Kuchen'));
+    final field = find.widgetWithText(TextField, 'Unteraufgabe hinzufügen');
+    await tester.enterText(field, 'Eier');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    // Noch in der Eingabe, zählt aber mit.
+    await tester.enterText(field, 'Mehl');
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Eier', false), ('Mehl', false)]);
+
+    await tap(find.text('0 von 2'));
+    await tap(find.text('Mehl'));
+    expect(steps(), [('Eier', false), ('Mehl', true)]);
+    expect(find.text('1 von 2'), findsOneWidget);
+
+    // Während des Bearbeitens hakt jemand anderes ab.
+    await tap(find.text('Kuchen'));
+    final eggs = (state.data.items.single).steps.first.id;
+    await state.update((d) => d.setStepDone('i', eggs, true));
+    await tester.enterText(find.widgetWithText(TextField, 'Mehl'), 'Zucker');
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Eier', true), ('Zucker', true)]);
+
+    await state.setDone(state.data.items.single, true);
+    expect(steps(), [('Eier', true), ('Zucker', true)]);
+    expect(steps('i~1'), [('Eier', false), ('Zucker', false)]);
+    await state.setDone(state.data.items.first, false);
+    expect(state.data.items, hasLength(1));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    await tap(find.text('Kuchen'));
+    await tap(find.byTooltip('Unteraufgabe entfernen').first);
+    await tap(find.text('Speichern'));
+    expect(steps(), [('Zucker', true)]);
+  });
+
   testWidgets('Listen importieren und exportieren', (tester) async {
     init();
     await state.update(ListsScreen.addExamples);

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import '../icons.dart';
 import '../item_images.dart';
 import '../item_repeat.dart';
+import '../item_step.dart';
 import '../models.dart';
 import '../recipe_import/recipe_page.dart';
 import '../sync/sync_service.dart';
@@ -69,7 +70,7 @@ class TransferItem {
   /// und sich deshalb die Bilder teilen.
   int? series;
 
-  /// Unteraufgaben. Die App hat keine, siehe [flatten].
+  /// Unteraufgaben, siehe [flatten].
   final List<TransferItem> steps = [];
 
   void addNote(String line) => note = note.isEmpty ? line : '$note\n$line';
@@ -86,29 +87,31 @@ class TransferItem {
       tags.isEmpty &&
       images.isEmpty;
 
-  /// Unteraufgaben, die nur aus Text bestehen, werden Zeilen der Notiz, die
-  /// übrigen eigene Einträge dahinter: So geht nichts verloren.
+  /// Bringt die Unteraufgaben auf eine Ebene, die App kennt nur eine. Was mehr
+  /// als Text hat, etwa einen eigenen Termin, wird ein eigener Eintrag dahinter:
+  /// So geht nichts verloren.
   List<TransferItem> flatten() {
     final all = [this];
-    final lines = <String>[];
-    void walk(TransferItem step, int depth) {
+    final flat = <TransferItem>[];
+    void walk(TransferItem step) {
       if (!step._plain) {
         all.addAll(step.flatten());
         return;
       }
-      if (step.text.trim().isNotEmpty) {
-        lines.add('${'  ' * depth}${step.done ? '☑' : '☐'} ${step.text}');
+      final text = _oneLine(step.text);
+      if (text.isNotEmpty) {
+        // Was nicht mehr passt, bleibt in der Notiz.
+        flat.length < ItemStep.maxCount && text.length <= ItemStep.maxText
+            ? flat.add(TransferItem(text, done: step.done))
+            : addNote('${step.done ? '☑' : '☐'} $text');
       }
-      for (final s in step.steps) {
-        walk(s, depth + 1);
-      }
+      step.steps.forEach(walk);
     }
 
-    for (final s in steps) {
-      walk(s, 0);
-    }
-    steps.clear();
-    lines.forEach(addNote);
+    steps.forEach(walk);
+    steps
+      ..clear()
+      ..addAll(flat);
     return all;
   }
 }
@@ -268,7 +271,7 @@ class ImportResult {
   /// Kategorien und Personen, bei denen jetzt neue Listen stehen.
   final groups = <String>{};
 
-  /// Einträge, deren Notiz für die Übertragung zu lang war.
+  /// Einträge, die für die Übertragung zu lang waren.
   int shortened = 0;
 
   void undo(AppData d) {
@@ -386,7 +389,7 @@ ImportResult addLists(
         final n = followUps[s] = (followUps[s] ?? -1) + 1;
         if (n > 0) id = '$id~$n';
       }
-      ListItem make(String note, List<String> links) => ListItem(
+      ListItem make(String note, List<ItemStep> steps) => ListItem(
             id: id,
             sort: at,
             listId: target!.id,
@@ -398,20 +401,29 @@ ImportResult addLists(
             repeat: i.repeat,
             pause: i.pause,
             note: note,
-            links: links,
+            links: i.links,
             store: i.store,
             price: i.price,
             validUntil: i.validUntil,
             tag: i.tags.firstOrNull,
             personIds: {for (final p in i.people) ?person(p)}.toList(),
+            steps: steps,
           );
-      var item = make(i.note, i.links);
+      final steps = [
+        for (final s in i.steps)
+          ItemStep(id: newId(), text: s.text, done: s.done),
+      ];
+      var item = make(i.note, steps);
       if (!SyncService.fits(item)) {
         result.shortened++;
         var length = i.note.length;
         while (!SyncService.fits(item) && length > 0) {
           length ~/= 2;
-          item = make(length == 0 ? '' : _cut(i.note, length), i.links);
+          item = make(length == 0 ? '' : _cut(i.note, length), steps);
+        }
+        while (!SyncService.fits(item) && steps.isNotEmpty) {
+          steps.removeLast();
+          item = make('', [...steps]);
         }
       }
       d.put(item);
@@ -476,6 +488,11 @@ Future<String> exportLists(AppData d, List<String> ids,
             'repeat': ?i.repeat?.toJson(),
             'pause': ?i.pause?.toJson(),
             if (i.note.isNotEmpty) 'note': i.note,
+            if (i.steps.isNotEmpty)
+              'steps': [
+                for (final s in i.steps)
+                  {'text': s.text, if (s.done) 'done': true},
+              ],
             if (i.links.isNotEmpty) 'links': i.links,
             'tag': ?d.tagNamed(id, i.tag),
             'store': ?i.store,

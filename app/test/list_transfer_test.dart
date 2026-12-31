@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tarno_link/item_images.dart';
 import 'package:tarno_link/item_repeat.dart';
+import 'package:tarno_link/item_step.dart';
 import 'package:tarno_link/list_transfer/dates.dart';
 import 'package:tarno_link/list_transfer/read_lists.dart';
 import 'package:tarno_link/list_transfer/transfer.dart';
@@ -17,6 +18,9 @@ List<String> texts(TransferList l) => [
       for (final i in l.items)
         '${i.done ? 'x ' : ''}${i.text}${i.tags.map((t) => ' #$t').join()}',
     ];
+
+List<String> steps(TransferItem i) =>
+    [for (final s in i.steps) '${s.done ? 'x ' : ''}${s.text}'];
 
 void main() {
   Uint8List bytes(String s) => utf8.encode(s);
@@ -60,7 +64,7 @@ void main() {
       ]);
       expect(shop.items[0].due, DateTime.utc(2027, 1, 5));
       expect(shop.items[1].links, ['https://example.org/brot']);
-      expect(shop.items[2].note, '☑ flüssig');
+      expect(steps(shop.items[2]), ['x flüssig']);
       expect(shop.items[3].note, 'für die Gäste');
       expect(texts(garden), ['Erde']);
     });
@@ -126,7 +130,8 @@ void main() {
       final l = s.lists.single;
       expect(l.name, 'Umzug');
       expect(texts(l), ['Kartons, groß #Wichtig', 'Geschirr #Küche']);
-      expect(l.items[0].note, '20 Stück\n☐ Klebeband');
+      expect(l.items[0].note, '20 Stück');
+      expect(steps(l.items[0]), ['Klebeband']);
       expect(l.items[0].due, DateTime.utc(2027, 1, 5));
       expect(l.items[1].note, 'zwei\nZeilen\nTermin: jeden Montag');
     });
@@ -153,9 +158,11 @@ void main() {
       expect(lawn.dueHasTime, isFalse);
       expect(lawn.repeat?.unit, RepeatUnit.week);
       expect(lawn.tags, ['Sommer']);
-      expect(lawn.note, '☑ Rand\nTags: Draußen, Wichtig');
+      expect(lawn.note, 'Tags: Draußen, Wichtig');
+      expect(steps(lawn), ['x Rand']);
       expect(inbox.category, isNull);
-      expect(inbox.items.single.note, '☐ Hose\n☑ Hemd');
+      expect(steps(inbox.items.single), ['Hose', 'x Hemd']);
+      expect(inbox.items.single.note, isEmpty);
     });
 
     test('Asana und andere Tabellen', () {
@@ -166,7 +173,7 @@ void main() {
       expect(asana.format, 'Asana');
       expect(asana.lists.single.name, 'Urlaub');
       expect(texts(asana.lists.single), ['Zelt #Ausrüstung']);
-      expect(asana.lists.single.items.single.note, '☑ Heringe');
+      expect(steps(asana.lists.single.items.single), ['x Heringe']);
 
       final outlook = readListsFile(
           'Aufgaben.csv',
@@ -191,7 +198,8 @@ void main() {
     expect(texts(l), ['Blumen, drinnen gießen #Haus, Hof']);
     expect(l.items.single.due, DateTime.utc(2027, 1, 5));
     expect(l.items.single.repeat, isNotNull);
-    expect(l.items.single.note, '☑ Kaktus\nTags: Grün');
+    expect(l.items.single.note, 'Tags: Grün');
+    expect(steps(l.items.single), ['x Kaktus']);
     expect(
         () => readListsText('BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:x\n'
             'END:VEVENT\nEND:VCALENDAR'),
@@ -243,7 +251,8 @@ void main() {
       expect(texts(todo), ['Steuer']);
       expect(todo.items.single.due, DateTime.utc(2027, 1, 5));
       expect(todo.items.single.dueHasTime, isFalse);
-      expect(todo.items.single.note, 'Ordner\n☑ Belege');
+      expect(todo.items.single.note, 'Ordner');
+      expect(steps(todo.items.single), ['x Belege']);
       expect(pack.name, 'Packliste');
       expect(texts(pack), ['x Zahnbürste', 'Buch']);
     });
@@ -274,7 +283,8 @@ void main() {
       expect(s.lists.map((l) => (l.name, l.category)),
           [('Jetzt', 'Renovieren'), ('Später', 'Renovieren')]);
       expect(texts(s.lists.first), ['Abkleben', 'Streichen #Flur']);
-      expect(s.lists.first.items.last.note, 'weiß\n☑ Farbe');
+      expect(s.lists.first.items.last.note, 'weiß');
+      expect(steps(s.lists.first.items.last), ['x Farbe']);
       expect(texts(s.lists.last), ['x Boden']);
     });
 
@@ -293,7 +303,8 @@ void main() {
         },
       ]));
       expect(texts(s.lists.single), ['Bericht #Wichtig']);
-      expect(s.lists.single.items.single.note, 'A & B\n☑ Teil 1');
+      expect(s.lists.single.items.single.note, 'A & B');
+      expect(steps(s.lists.single.items.single), ['x Teil 1']);
     });
 
     test('Unbekanntes und Beschädigtes', () {
@@ -349,7 +360,11 @@ void main() {
           personIds: const ['mia']))
       ..put(ListItem(
           id: 'o', sort: 3, listId: 'l', text: 'Butter', store: 'REWE',
-          price: 199, validUntil: DateTime.utc(2027, 1, 9)));
+          price: 199, validUntil: DateTime.utc(2027, 1, 9),
+          steps: const [
+            ItemStep(id: 'x', text: 'gesalzen', done: true),
+            ItemStep(id: 'y', text: 'weich'),
+          ]));
 
     test('Hin und zurück bleibt alles erhalten', () async {
       final d = full();
@@ -370,7 +385,10 @@ void main() {
       final result = addLists(to, s.lists, images: images);
       final list = result.lists.single;
       Map<String, dynamic> plain(Entity e) => e.toJson()
-        ..removeWhere((k, _) => const {'id', 'sort', 'list', 'next'}.contains(k));
+        ..removeWhere((k, _) => const {'id', 'sort', 'list', 'next'}.contains(k))
+        ..update('steps',
+            (v) => [for (final s in v as List) {...s as Map}..remove('id')],
+            ifAbsent: () => null);
       expect(plain(list), plain(d.list('l')!));
       expect(to.itemsOf(list.id).map(plain), d.itemsOf('l').map(plain));
       expect(to.tagsOf(list.id), ['Leer', 'Obst']);
@@ -428,14 +446,18 @@ void main() {
         'lists': [
           {'name': 'A', 'items': [
             {'text': 'ü' * 600, 'note': '€' * 40000},
+            {'text': 'Viele', 'steps': [
+              for (var i = 0; i < 120; i++) {'text': '$i${'€' * 490}'},
+            ]},
           ]},
         ],
       }));
       final result = addLists(d, s.lists);
-      expect(result.shortened, 1);
-      expect(SyncService.fits(d.items.single), isTrue);
-      expect(d.items.single.text.length, lessThanOrEqualTo(500));
-      expect(d.items.single.note, startsWith('ü' * 600));
+      expect(result.shortened, 2);
+      expect(d.items.every(SyncService.fits), isTrue);
+      expect(d.items.last.steps, isNotEmpty);
+      expect(d.items.first.text.length, lessThanOrEqualTo(500));
+      expect(d.items.first.note, startsWith('ü' * 600));
     });
   });
 }

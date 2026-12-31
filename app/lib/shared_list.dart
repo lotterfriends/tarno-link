@@ -45,7 +45,7 @@ class SharedList {
 
   static const _itemFields = {
     'id', 'sort', 'text', 'done', 'due', //
-    'repeat', 'pause', 'note', 'store', 'price', 'until',
+    'repeat', 'pause', 'note', 'store', 'price', 'until', 'steps',
   };
 
   /// Inhalt der Freigabe von [list]; gleicher Stand ergibt gleichen Text.
