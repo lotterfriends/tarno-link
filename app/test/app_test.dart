@@ -1185,6 +1185,75 @@ void main() {
     expect(texts('a'), ['Butter', 'Käse', 'Kaffee', 'Nudeln']);
   });
 
+  testWidgets('Preis hinter dem Angebot kommt ins Preisfeld', (tester) async {
+    init();
+    await state.update((d) => d
+      ..put(const PlannerList(id: 'a', sort: 1, name: 'Angebote', offers: true))
+      ..put(const PlannerList(id: 'e', sort: 2, name: 'Einkaufen'))
+      ..put(const ListItem(
+          id: 'k', sort: 1, listId: 'a', text: 'Kaffee', done: true)));
+    List<(String, int?)> items(String list) => [
+          for (final i in state.data.itemsOf(list))
+            if (!i.done) (i.text, i.price)
+        ];
+    Future<void> open(String list) async {
+      await tester.tap(find.text(list));
+      await tester.pumpAndSettle();
+      if (find.byTooltip('Hinzufügen').evaluate().isEmpty) {
+        await tester.tap(find.byType(FloatingActionButton));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    Future<void> type(String text) async {
+      await tester.enterText(find.byType(TextField).last, text);
+      await tester.pumpAndSettle();
+    }
+
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await open('Angebote');
+    await type('Butter 1.99');
+    await tester.tap(find.byTooltip('Hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(items('a'), [('Butter', 199)]);
+    // Der Vorschlag bleibt trotz Preis stehen und übernimmt ihn.
+    await type('Kaf 4,49');
+    await tester.tap(find.widgetWithText(ActionChip, 'Kaffee'));
+    await tester.pumpAndSettle();
+    expect(items('a'), unorderedEquals([('Butter', 199), ('Kaffee', 449)]));
+
+    Future<void> edit(String from, String text, {String? price}) async {
+      await tester.tap(find.text(from));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, from), text);
+      if (price != null) {
+        final field = find.widgetWithText(TextField, 'Preis');
+        await tester.ensureVisible(field);
+        await tester.enterText(field, price);
+      }
+      await tester.tap(find.text('Speichern'));
+      await tester.pumpAndSettle();
+    }
+
+    await edit('Butter', 'Butter 2,49 €');
+    expect(items('a'), contains(('Butter', 249)));
+    // Preisfeld selbst geleert: Der Text bleibt, wie er ist.
+    await edit('Butter', 'Butter 1,5', price: '');
+    expect(items('a'), contains(('Butter 1,5', null)));
+
+    await tester.tap(find.byTooltip('Eingabe schließen'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await open('Einkaufen');
+    await type('Butter 1,99');
+    await tester.tap(find.byTooltip('Hinzufügen'));
+    await tester.pumpAndSettle();
+    expect(items('e'), [('Butter 1,99', null)]);
+  });
+
   testWidgets('Tags einschalten, vergeben, gruppieren, entfernen',
       (tester) async {
     init();

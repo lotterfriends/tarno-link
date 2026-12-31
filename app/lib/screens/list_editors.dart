@@ -525,10 +525,10 @@ class _ItemEditorState extends State<ItemEditor> {
   late final _text = TextEditingController(text: _old.text);
   late final _note = TextEditingController(text: _old.note);
   late final _store = TextEditingController(text: _old.store);
-  late final _price = TextEditingController(
-      text: _old.price == null
-          ? ''
-          : (_old.price! / 100).toStringAsFixed(2).replaceAll('.', ','));
+  late final _oldPrice = _old.price == null
+      ? ''
+      : (_old.price! / 100).toStringAsFixed(2).replaceAll('.', ',');
+  late final _price = TextEditingController(text: _oldPrice);
   late DateTime? _due = _old.due;
   late bool _dueHasTime = _old.dueHasTime;
   late ItemRepeat? _repeat = _old.repeat;
@@ -632,8 +632,14 @@ class _ItemEditorState extends State<ItemEditor> {
     final isNew = widget.point != null;
     // Was die gewählte Liste nicht zeigt, bekommt eine neue Aufgabe nicht.
     final offer = !isNew || target.offers;
-    final text = _text.text.trim();
-    final price = offer ? parsePrice(_price.text) : null;
+    var text = _text.text.trim();
+    var price = offer ? parsePrice(_price.text) : null;
+    // Preis hinter den Text geschrieben. Wer das Preisfeld selbst ändert, meint
+    // den Text wörtlich.
+    if (target.offers && text != _old.text && _price.text == _oldPrice) {
+      final split = splitPrice(text);
+      if (split.price != null) (:text, :price) = split;
+    }
     setState(() {
       _textError = text.isEmpty ? 'Bitte einen Text eingeben' : null;
       _priceError = offer && _price.text.trim().isNotEmpty && price == null

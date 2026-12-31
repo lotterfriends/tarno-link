@@ -180,3 +180,30 @@ int? parsePrice(String s) {
   if (m == null) return null;
   return int.parse(m[1]!) * 100 + int.parse((m[2] ?? '').padRight(2, '0'));
 }
+
+final _priceAtEnd = RegExp(
+    r'^(.*?\S)\s+(?:(€)\s*)?(\d{1,6}(?:([.,])\d{1,2})?)\s*(€|euro?)?$',
+    caseSensitive: false);
+
+/// Trennt einen Preis am Ende ab: „Butter 1,99“, „Butter 1.99 €“. Ganze Zahlen
+/// zählen nur mit Währung, sonst wären „Eier 10“ zehn Euro.
+({String text, int? price}) splitPrice(String s) {
+  final text = s.trim();
+  final none = (text: text, price: null);
+  final m = _priceAtEnd.firstMatch(text);
+  if (m == null) return none;
+  if (m[2] == null && m[5] == null) {
+    if (m[4] == null) return none;
+    // „bis 31.12“ ist ein Datum.
+    if (m[4] == '.' &&
+        RegExp(r'(^|\s)(ab|am|bis|vom)$', caseSensitive: false)
+            .hasMatch(m[1]!)) {
+      return none;
+    }
+  }
+  // „Butter: 1,99“, „Butter für 1,99“
+  final name = m[1]!
+      .replaceFirst(RegExp(r'(\s+(für|nur)|\s*[-–:,=])$', caseSensitive: false), '')
+      .trim();
+  return name.isEmpty ? none : (text: name, price: parsePrice(m[3]!));
+}
