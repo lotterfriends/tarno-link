@@ -46,6 +46,9 @@
     "access_refused": {
       "message": "The access to Tarno Link is no longer valid"
     },
+    "birthday": {
+      "message": "Birthdays can only be changed in Tarno Link, on the person"
+    },
     "cannot_connect": {
       "message": "The Tarno Link server cannot be reached"
     },

@@ -247,6 +247,15 @@ class _PersonScreenState extends State<PersonScreen> {
               Text(person.name,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineMedium),
+              if (person.birthday case final born?)
+                Text(
+                    [
+                      formatBirthday(born),
+                      if (ageInMonths(born, today()) case final age
+                          when age >= 0)
+                        formatAge(age),
+                    ].join(' · '),
+                    textAlign: TextAlign.center),
               if (account != null)
                 Text(account,
                     textAlign: TextAlign.center,

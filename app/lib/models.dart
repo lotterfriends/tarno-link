@@ -153,13 +153,20 @@ sealed class Person extends Entity {
     required super.sort,
     required this.name,
     this.photo,
+    this.birthday,
   });
 
   final String name;
 
   /// Kleines JPEG, base64-kodiert (siehe photo.dart).
   final String? photo;
+
+  /// Tag der Geburt. Steht jedes Jahr im Kalender, siehe `birthdays`.
+  final DateTime? birthday;
 }
+
+DateTime? _birthdayOf(Map<String, dynamic> j) =>
+    j['birthday'] == null ? null : dayOf(parseWall(j['birthday'] as String));
 
 class Child extends Person {
   const Child({
@@ -168,6 +175,7 @@ class Child extends Person {
     required super.name,
     this.color = 0,
     super.photo,
+    super.birthday,
   });
 
   /// Platz in der Palette (siehe `personColors`).
@@ -183,6 +191,7 @@ class Child extends Person {
         'name': name,
         'color': color,
         if (photo != null) 'photo': photo,
+        if (birthday != null) 'birthday': formatDay(birthday!),
       };
 
   factory Child.fromJson(Map<String, dynamic> j) => Child(
@@ -191,6 +200,7 @@ class Child extends Person {
         name: j['name'] as String,
         color: (j['color'] as num?)?.toInt() ?? 0,
         photo: j['photo'] as String?,
+        birthday: _birthdayOf(j),
       );
 }
 
@@ -753,6 +763,7 @@ class Member extends Person {
     required super.sort,
     required super.name,
     super.photo,
+    super.birthday,
     this.color,
     this.accent,
     this.childId,
@@ -783,6 +794,7 @@ class Member extends Person {
           int? color,
           int? Function()? accent,
           String? Function()? photo,
+          DateTime? Function()? birthday,
           String? Function()? childId,
           bool? childRole,
           bool? removed}) =>
@@ -793,6 +805,7 @@ class Member extends Person {
         color: color ?? this.color,
         accent: accent == null ? this.accent : accent(),
         photo: photo == null ? this.photo : photo(),
+        birthday: birthday == null ? this.birthday : birthday(),
         childId: childId == null ? this.childId : childId(),
         childRole: childRole ?? this.childRole,
         removed: removed ?? this.removed,
@@ -809,6 +822,7 @@ class Member extends Person {
         if (color != null) 'color': color,
         if (accent != null) 'accent': accent,
         if (photo != null) 'photo': photo,
+        if (birthday != null) 'birthday': formatDay(birthday!),
         if (childId != null) 'child': childId,
         if (childRole) 'childRole': true,
         if (removed) 'removed': true,
@@ -821,6 +835,7 @@ class Member extends Person {
         color: (j['color'] as num?)?.toInt(),
         accent: (j['accent'] as num?)?.toInt(),
         photo: j['photo'] as String?,
+        birthday: _birthdayOf(j),
         childId: j['child'] as String?,
         childRole: j['childRole'] == true,
         removed: j['removed'] == true,

@@ -129,7 +129,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     entry: e,
                     day: e.isOn(today()) ? today() : e.firstDay,
                     showDay: true,
-                    excerpt: query.excerpt(e.event!.note))),
+                    excerpt: query.excerpt(e.event?.note ?? ''))),
             ..._section('Haushalt', found.chores,
                 (c) => ChoreTile(c, key: ValueKey(c.chore.id), showDay: true)),
             ..._section('Notizen', found.notes, (n) => _note(n, query, data)),

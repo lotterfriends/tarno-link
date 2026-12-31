@@ -3,13 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../format.dart';
 import '../models.dart';
 import '../photo.dart';
 import '../theme.dart';
+import '../wall_time.dart';
 import '../widgets/common.dart';
 
 /// Kind anlegen oder [person] ändern. Konten entstehen und verschwinden unter
-/// „Familienmitglieder“, hier geht es nur um Name, Bild und Farbe.
+/// „Familienmitglieder“, hier geht es nur um Name, Bild, Geburtstag und
+/// Farbe.
 class PersonEditor extends StatefulWidget {
   const PersonEditor({super.key, this.person});
 
@@ -26,6 +29,7 @@ class _PersonEditorState extends State<PersonEditor> {
       ? _freeColor()
       : personColorIndex(context.read<AppState>().data, _old);
   late String? _photo = _old?.photo;
+  late DateTime? _birthday = _old?.birthday;
   late final _accountBefore =
       context.read<AppState>().data.accountsOf(_old?.id ?? '').firstOrNull?.id;
   late String? _account = _accountBefore;
@@ -73,6 +77,15 @@ class _PersonEditorState extends State<PersonEditor> {
     });
   }
 
+  Future<void> _pickBirthday() async {
+    final now = today();
+    final old = _birthday;
+    final day = await pickDay(
+        context, old == null || old.isAfter(now) ? now : old,
+        first: DateTime.utc(1900), last: now, yearFirst: old == null);
+    if (day != null && mounted) setState(() => _birthday = day);
+  }
+
   Future<bool> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) {
@@ -83,7 +96,11 @@ class _PersonEditorState extends State<PersonEditor> {
     if (_old case final Member old) {
       // Rolle und Verknüpfung können sich inzwischen geändert haben.
       await state.update((d) => d.put((d.member(old.id) ?? old)
-          .copyWith(name: name, color: _color, photo: () => _photo)));
+          .copyWith(
+              name: name,
+              color: _color,
+              photo: () => _photo,
+              birthday: () => _birthday)));
     } else {
       final id = _old?.id ?? newId();
       await state.update((d) {
@@ -93,6 +110,7 @@ class _PersonEditorState extends State<PersonEditor> {
           name: name,
           color: _color,
           photo: _photo,
+          birthday: _birthday,
         ));
         if (_account != _accountBefore) {
           d.relink(id, from: _accountBefore, to: _account);
@@ -133,7 +151,12 @@ class _PersonEditorState extends State<PersonEditor> {
             m,
     ];
     final preview = Child(
-        id: '', sort: 0, name: _name.text.trim(), color: _color, photo: _photo);
+        id: '',
+        sort: 0,
+        name: _name.text.trim(),
+        color: _color,
+        photo: _photo,
+        birthday: _birthday);
     return EditorFrame(
       title: switch (_old) {
         null => 'Neues Kind',
@@ -177,6 +200,13 @@ class _PersonEditorState extends State<PersonEditor> {
           textCapitalization: TextCapitalization.words,
           decoration: InputDecoration(labelText: 'Name', errorText: _error),
           onChanged: (_) => setState(() {}),
+        ),
+        PickerField(
+          label: 'Geburtstag',
+          icon: Icons.cake_outlined,
+          value: _birthday == null ? null : formatBirthday(_birthday!),
+          onTap: _pickBirthday,
+          onClear: () => setState(() => _birthday = null),
         ),
         if (_old is! Member && state.sync.account != null)
           accounts.isEmpty

@@ -308,6 +308,28 @@ async def test_calendar(hass: HomeAssistant, family: Family, hass_ws_client: Web
     assert not (await send("create", event=rule))["success"]
 
 
+async def test_birthdays(hass: HomeAssistant, family: Family, hass_ws_client: WebSocketGenerator) -> None:
+    """Geburtstage stehen im Kalender und lassen sich dort nicht ändern."""
+    family.put("k:mia", name="Mia", color=0, birthday="2021-05-05")
+    await connect(hass, await family.add_access())
+    entity = "calendar.tarno_link_mia"
+    await eventually(hass, lambda: hass.states.get(entity).attributes.get("message", "").startswith("Mia wird "))
+    for calendar in (entity, CALENDAR):
+        found = await call(
+            hass,
+            "calendar.get_events",
+            calendar,
+            start_date_time="2027-01-01 00:00:00",
+            end_date_time="2028-12-31 00:00:00",
+        )
+        events = [(e["start"], e["end"], e["summary"]) for e in found[calendar]["events"]]
+        assert events == [("2027-05-05", "2027-05-06", "Mia wird 6"), ("2028-05-05", "2028-05-06", "Mia wird 7")]
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "calendar/event/delete", "entity_id": CALENDAR, "uid": "birthday:mia"})
+    assert not (await client.receive_json())["success"]
+    assert family.get("k:mia")
+
+
 async def test_examples_in_the_readme(hass: HomeAssistant, family: Family) -> None:
     """Die Automationen aus dem README laufen so, wie sie dort stehen."""
     await connect(hass, await family.add_access())

@@ -190,6 +190,9 @@ SearchResults search(AppData data, String query,
           if (q.matches([e.title, e.location, e.note],
               o.people(data).map((p) => p.name)))
             o,
+    for (final o in nextBirthdays(data, day))
+      if (personId == null || o.birthdayOf!.id == personId)
+        if (q.matches(['Geburtstag'], [o.birthdayOf!.name])) o,
   ]..sort(compareEntries);
   found.events = [
     ...events.where((e) => !e.lastDay.isBefore(day)),

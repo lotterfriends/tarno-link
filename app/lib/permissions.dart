@@ -8,7 +8,7 @@ enum Permission {
   /// Konten einladen, entfernen, Rollen ändern, Zugänge für Home Assistant.
   manageFamily,
 
-  /// Kinder anlegen und löschen, Name, Bild und Farbe aller ändern.
+  /// Kinder anlegen und löschen, Name, Bild, Geburtstag und Farbe aller ändern.
   managePeople,
 
   /// Listen und Tagebücher nur für Eltern sehen und anlegen.

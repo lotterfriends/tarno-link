@@ -19,6 +19,9 @@ type Wall = date | datetime
 # Steht statt eines Kontos an allem, was Home Assistant abgehakt oder eingetragen hat (app/lib/activity.dart).
 BY = "home-assistant"
 
+# So beginnt die ID eines Geburtstags (app/lib/calendar.dart).
+BIRTHDAY = "birthday:"
+
 # Längeres schlägt die App nicht vor (`PastItem.maxLength`).
 MAX_SUGGESTION = 100
 
@@ -57,6 +60,8 @@ def readable(name: str, value: Any) -> bool:
             next_due(value["repeat"], parse_wall(value["due"]), date.min)
         if "pause" in value:
             is_paused(value, date.min)
+    if kind in "km" and "birthday" in value:
+        parse_day(value["birthday"])
     if kind == "e":
         next(event_starts(value))
         if "until" in value:
@@ -345,6 +350,16 @@ class Planner:
         if person is None:
             return self.all("e")
         return [event for event in self.all("e") if person in self.people_of(event)]
+
+    def birthdays(self, person: str | None = None) -> list[Value]:
+        """Geburtstage aller oder einer Person, in der Form jährlicher Termine. Sie stehen in keinem Datensatz."""
+        found = {}
+        for _, record_id in self.people():
+            if (who := self.person(record_id)) and "birthday" in who and person in (None, who["id"]):
+                day = format_wall(parse_day(who["birthday"]))
+                event = {"id": BIRTHDAY + who["id"], "title": who["name"], "start": day, "end": day}
+                found[who["id"]] = event | {"repeat": "yearly"}
+        return list(found.values())
 
     def people_of(self, event: Value) -> set[str]:
         """IDs der Beteiligten."""

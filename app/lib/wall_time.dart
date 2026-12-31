@@ -26,6 +26,16 @@ DateTime inMonth(DateTime t, int month, int day) {
       t.year, month, day < last ? day : last, t.hour, t.minute);
 }
 
+/// Volle Monate von [birthday] bis [day], vor der Geburt negativ. Wer am
+/// 29. Februar geboren ist, wird in anderen Jahren am 28. älter.
+int ageInMonths(DateTime birthday, DateTime day) {
+  final months =
+      (day.year - birthday.year) * 12 + day.month - birthday.month;
+  return day.isBefore(inMonth(birthday, birthday.month + months, birthday.day))
+      ? months - 1
+      : months;
+}
+
 /// Montag der Woche von [day].
 DateTime mondayOf(DateTime day) => addDays(dayOf(day), 1 - day.weekday);
 

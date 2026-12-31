@@ -226,3 +226,22 @@ def test_unreadable() -> None:
     for bad in ({"due": "morgen"}, {"id": "y"}, {"text": None}):
         with pytest.raises((ValueError, KeyError, TypeError)):
             readable("i:x", item | bad)
+
+
+def test_birthdays() -> None:
+    """Wie `birthdays` in der App: jede Person einmal, ein verknüpftes Konto zählt als das Kind."""
+    planner = Planner(
+        {
+            "k:mia": {"id": "mia", "name": "Mia", "birthday": "2024-02-29"},
+            "m:a": {"id": "a", "name": "Anna", "birthday": "1990-07-01"},
+            "m:m": {"id": "m", "name": "Konto", "child": "mia", "childRole": True, "birthday": "2000-01-01"},
+            "m:x": {"id": "x", "name": "Weg", "removed": True, "birthday": "2000-01-01"},
+            "m:o": {"id": "o", "name": "Ohne"},
+        }
+    )
+    assert sorted(event["id"] for event in planner.birthdays()) == ["birthday:a", "birthday:mia"]
+    [mia] = planner.birthdays("mia")
+    found = [start for start, _ in occurrences(mia, date(2023, 1, 1), date(2026, 12, 31))]
+    assert found == [date(2024, 2, 29), date(2025, 2, 28), date(2026, 2, 28)]
+    with pytest.raises(ValueError):
+        readable("k:mia", {"id": "mia", "name": "Mia", "birthday": "gestern"})

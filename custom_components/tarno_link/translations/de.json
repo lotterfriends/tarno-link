@@ -46,6 +46,9 @@
     "access_refused": {
       "message": "Der Zugang zu Tarno Link gilt nicht mehr"
     },
+    "birthday": {
+      "message": "Geburtstage lassen sich nur in Tarno Link bei der Person ändern"
+    },
     "cannot_connect": {
       "message": "Der Server von Tarno Link ist nicht erreichbar"
     },
