@@ -28,6 +28,7 @@ import 'package:tarno_link/widgets/account_tiles.dart';
 import 'package:tarno_link/widgets/common.dart';
 import 'package:tarno_link/widgets/entry_tile.dart';
 import 'package:tarno_link/widgets/item_images.dart';
+import 'package:tarno_link/widgets/reappear.dart';
 
 import 'memory_images.dart';
 
@@ -453,6 +454,43 @@ void main() {
                     day: next.due!)))));
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byTooltip('Müll fortsetzen'), findsOneWidget);
+  });
+
+  testWidgets('Tägliches verschwindet beim Abhaken kurz', (tester) async {
+    init();
+    await state.put(const PlannerList(id: 'l', sort: 1, name: 'Haushalt'));
+    await state.put(ListItem(
+        id: 'i',
+        sort: 1,
+        listId: 'l',
+        text: 'Müll',
+        due: today(),
+        repeat: ItemRepeat(RepeatUnit.day)));
+    await start(tester);
+    await tester.tap(find.text('Listen').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Haushalt').first);
+    await tester.pumpAndSettle();
+    double height() => tester.getSize(find.byType(Reappear)).height;
+    final usual = height();
+    expect(usual, greaterThan(40));
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(state.data.items.where((i) => !i.done).single.due,
+        addDays(today(), 1));
+    // Ohne Höhe zählt er für den Test als nicht sichtbar.
+    expect(find.text('Müll'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(height(), usual);
+
+    // Zurückgenommen steht der alte sofort wieder da.
+    await tester.tap(find.text('Rückgängig'));
+    await tester.pump();
+    await tester.pump();
+    expect(state.data.items.single.due, today());
+    expect(height(), usual);
   });
 
   testWidgets('Wiederholung pausieren und fortsetzen', (tester) async {
