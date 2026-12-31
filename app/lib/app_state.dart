@@ -45,6 +45,8 @@ class AppState extends ChangeNotifier {
     this.localOnly = false,
     this.notify = false,
     this.notifyEvents = false,
+    this.collapsed = const {},
+    this.listCards = false,
     Notifier? notifier,
     Stream<void> Function()? networkChanges,
   }) : _notifier = notifier ?? Notifier() {
@@ -94,6 +96,13 @@ class AppState extends ChangeNotifier {
 
   /// Ebenso, wenn andere einen Termin eintragen.
   bool notifyEvents;
+
+  /// Zugeklappte Gruppen der Listenübersicht (nur dieses Gerät): IDs von
+  /// Kategorien und Personen.
+  Set<String> collapsed;
+
+  /// Listenübersicht mit Karten statt schmaler Zeilen (nur dieses Gerät).
+  bool listCards;
 
   SyncAccount? _account;
   bool? _signedIn;
@@ -565,6 +574,8 @@ class AppState extends ChangeNotifier {
     await _repo.saveFlag(Repository.kLocalOnly, false);
     localAccent = null;
     await _repo.saveAccent(null);
+    collapsed = const {};
+    await _repo.saveCollapsed(collapsed);
     _replace(AppData());
   }
 
@@ -599,6 +610,19 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     notifyListeners();
     await _repo.saveThemeMode(mode);
+  }
+
+  Future<void> setListCards(bool on) async {
+    listCards = on;
+    notifyListeners();
+    await _repo.saveFlag(Repository.kListCards, on);
+  }
+
+  Future<void> setCollapsed(String id, bool on) async {
+    if (collapsed.contains(id) == on) return;
+    collapsed = on ? {...collapsed, id} : ({...collapsed}..remove(id));
+    notifyListeners();
+    await _repo.saveCollapsed(collapsed);
   }
 
   Future<void> setAccent(int? accent) async {
