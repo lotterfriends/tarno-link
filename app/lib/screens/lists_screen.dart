@@ -99,11 +99,8 @@ class ListsScreen extends StatelessWidget {
                   iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
                   itemBuilder: (_) => [
                     PopupMenuItem(
-                      onTap: () {
-                        // Damit die neue Liste danach zu sehen ist.
-                        state.setCollapsed(c.id, false);
-                        showEditor(context, ListEditor(categoryId: c.id));
-                      },
+                      onTap: () =>
+                          showEditor(context, ListEditor(categoryId: c.id)),
                       child: const Text('Liste anlegen'),
                     ),
                     PopupMenuItem(

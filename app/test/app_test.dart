@@ -97,8 +97,19 @@ void main() {
     // Eine neue Liste soll danach zu sehen sein.
     await tap(find.byTooltip('Mehr zu Einkaufen'));
     await tap(find.text('Liste anlegen'));
-    expect(find.byType(ListEditor), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'Baumarkt');
+    await tap(find.text('Speichern'));
+    expect(find.byType(ListEditor), findsNothing);
+    expect(find.text('Baumarkt'), findsOneWidget);
     expect(await Repository().loadCollapsed(), isEmpty);
+
+    // Bleibt sie in ihrer Gruppe, bleibt auch die zugeklappt.
+    await state.setCollapsed('einkaufen', true);
+    await tester.pumpAndSettle();
+    await tap(find.text('Ohne Gruppe'));
+    await tap(find.byTooltip('Liste bearbeiten'));
+    await tap(find.text('Speichern'));
+    expect(state.collapsed, {'einkaufen'});
   });
 
   testWidgets('Einkaufslisten anlegen, Eintrag hinzufügen, abhaken, löschen',

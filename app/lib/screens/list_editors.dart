@@ -137,6 +137,12 @@ class _ListEditorState extends State<ListEditor> {
       }
       id = d.setAudience(list, _audience);
     });
+    // In einer zugeklappten Gruppe wäre die Liste sonst nicht zu sehen.
+    final group = _person ?? _category;
+    if (group != null &&
+        (_old == null || group != (_old.personId ?? _old.categoryId))) {
+      await state.setCollapsed(group, false);
+    }
     widget.onSaved?.call(id);
     return true;
   }
@@ -371,8 +377,8 @@ class _CategoryEditorState extends State<CategoryEditor> {
     final state = context.read<AppState>();
     if (!await confirmDelete(context,
         title: 'Kategorie löschen?',
-        text: 'Die Listen darin bleiben erhalten und stehen dann unter '
-            '„Ohne Kategorie“.')) {
+        text: 'Die Listen darin bleiben erhalten und stehen dann oben '
+            'in der Übersicht.')) {
       return false;
     }
     await state.delete(_old!);

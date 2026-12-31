@@ -136,7 +136,8 @@ class ListGrid extends StatelessWidget {
         runSpacing: compact ? 0 : gap,
         children: [
           for (final l in lists)
-            SizedBox(width: width, 
+            SizedBox(
+                width: width,
                 child: (compact ? _row : _card)(context, l, _open(l, data))),
         ],
       );
