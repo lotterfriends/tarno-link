@@ -1548,8 +1548,10 @@ void main() {
     await tester.pump();
     await state.update((d) => d.moveNote('f2'));
     await tester.pump();
-    await g.moveBy(const Offset(0, -40));
-    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await g.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
     await g.up();
     await tester.pumpAndSettle();
     expect(shown(), ['Drei', 'Eins', 'Zwei']);
