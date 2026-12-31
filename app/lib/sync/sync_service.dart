@@ -186,8 +186,11 @@ class SyncService extends ChangeNotifier {
     this._leaderLockName = 'tarno-link-sync-leader',
     Stream<void> Function()? networkChanges,
     FutureOr<void Function()> Function(String name)? leaderLock,
+    this._tabs,
   })  : _networkChanges = networkChanges ?? platformNetworkChanges,
-        _leaderLock = leaderLock ?? acquireSyncLeadership;
+        _leaderLock = leaderLock ?? acquireSyncLeadership {
+    _tabSub = _tabs?.messages.listen(_onTab);
+  }
 
   /// Standard-Server, z. B. `flutter build web --dart-define=SYNC_URL=…`.
   static const defaultUrl = String.fromEnvironment('SYNC_URL');
@@ -233,6 +236,15 @@ class SyncService extends ChangeNotifier {
 
   /// Je Abgleich ein eigener Name, sonst schlössen sie sich gegenseitig aus.
   final String _leaderLockName;
+
+  /// Verbindung zu den anderen Tabs, für [present]; `null` = es gibt keine.
+  final TabChannel? _tabs;
+  StreamSubscription<String>? _tabSub;
+
+  /// Konten, die die App gerade offen haben, samt dem eigenen. Leer ohne
+  /// Verbindung, bei älteren Servern und solange [setOpen] nicht gemeldet hat,
+  /// dass hier jemand hinsieht.
+  Set<String> present = const {};
 
   /// Wird aufgerufen, nachdem Änderungen anderer Geräte gespeichert wurden.
   void Function(AppData data)? onRemoteData;
@@ -335,6 +347,15 @@ class SyncService extends ChangeNotifier {
   bool _helloSent = false;
   int _generation = 0;
   bool _live = false;
+
+  /// Sieht hier jemand hin, und in welchen anderen Tabs?
+  bool _open = false;
+  final _openTabs = <String>{};
+  final _tabId = '${Random().nextInt(0x7fffffff)}';
+
+  /// Der Server nimmt PRESENCE an; was ihm zuletzt gemeldet wurde.
+  bool _presenceKnown = false;
+  bool _presenceSent = false;
 
   int _attempt = 0;
   Timer? _retryTimer;
@@ -539,6 +560,56 @@ class SyncService extends ChangeNotifier {
     if (enabled) _reset();
   }
 
+  // ---------------------------------------------------------------------------
+  // Wer hat die App offen?
+
+  /// Meldet, ob jemand die App hier vor sich hat.
+  void setOpen(bool open) {
+    if (_open == open) return;
+    _open = open;
+    _tellTabs();
+    _sendPresence();
+  }
+
+  void _sendPresence() {
+    final open = _open || _openTabs.isNotEmpty;
+    if (!_live || !_presenceKnown || open == _presenceSent) return;
+    _presenceSent = open;
+    _channel?.sink.add(encodePresence(open));
+    // Der Server meldet dann keine Änderungen mehr.
+    if (!open) _setPresent(const {});
+  }
+
+  void _setPresent(Set<String> accounts) {
+    if (setEquals(present, accounts)) return;
+    present = accounts;
+    if (_releaseLeader != null) _sharePresent();
+    _notify();
+  }
+
+  // Im Browser hat nur ein Tab die Verbindung. Die anderen sagen ihm, ob
+  // jemand hinsieht, und bekommen von ihm die Konten.
+
+  void _tellTabs() =>
+      _tabs?.send(jsonEncode({'tab': _tabId, 'open': _open}));
+
+  void _sharePresent() =>
+      _tabs?.send(jsonEncode({'present': present.toList()}));
+
+  void _onTab(String message) {
+    final leader = _releaseLeader != null;
+    switch (jsonDecode(message)) {
+      case {'ask': true}:
+        if (_open) _tellTabs();
+      case {'tab': final String tab, 'open': final bool open} when leader:
+        open ? _openTabs.add(tab) : _openTabs.remove(tab);
+        _sendPresence();
+        if (open) _sharePresent();
+      case {'present': final List<dynamic> accounts} when !leader:
+        _setPresent(accounts.cast<String>().toSet());
+    }
+  }
+
   /// App geht in den Hintergrund.
   void pause() {
     _pausedAt ??= DateTime.now();
@@ -591,7 +662,10 @@ class SyncService extends ChangeNotifier {
     _graceTimer?.cancel();
     _netSub?.cancel();
     _netSub = null;
+    _tabSub?.cancel();
     _shutdown();
+    // Erst danach: Beim Trennen erfahren es die anderen Tabs noch.
+    _tabs?.close();
     super.dispose();
   }
 
@@ -642,6 +716,8 @@ class SyncService extends ChangeNotifier {
         return;
       }
       _releaseLeader = release;
+      _openTabs.clear();
+      _tabs?.send(jsonEncode({'ask': true}));
       _onlineLostAt = DateTime.now();
       _connect();
     });
@@ -876,6 +952,9 @@ class SyncService extends ChangeNotifier {
     _helloSent = false;
     _live = false;
     _inflight = null;
+    _presenceKnown = false;
+    _presenceSent = false;
+    _setPresent(const {});
   }
 
   void _onClosed(int gen, Object? reason) {
@@ -988,9 +1067,13 @@ class SyncService extends ChangeNotifier {
         _onLogin(gen, m);
       case AccountOkMessage(:final response):
         // Anmeldung angenommen, HELLO ist schon unterwegs.
+        _presenceKnown = response['presence'] == true;
+        _sendPresence();
         _enqueue(() => _onRole(gen, Role.of(response['role'])));
       case ShareCheckedMessage():
         onShareChecked?.call();
+      case PresentMessage(:final accounts):
+        if (_presenceSent) _setPresent(accounts);
       case VaultDeletedMessage():
         // Sofort, nicht erst in der Warteschlange: Sonst verbindet der Retry
         // nach dem Trennen des Servers neu und bekommt die Meldung erneut.
@@ -1135,6 +1218,7 @@ class SyncService extends ChangeNotifier {
     _stableTimer?.cancel();
     _stableTimer = Timer(_stableAfter, () => _attempt = 0);
     _notify();
+    _sendPresence();
     _schedulePush();
   }
 

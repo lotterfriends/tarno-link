@@ -133,7 +133,7 @@ class FamilyScreen extends StatelessWidget {
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.all(12),
-        leading: PersonAvatar(p, radius: 28),
+        leading: PersonAvatar(p, radius: 28, showOpen: true),
         title: Text(p.name, style: Theme.of(context).textTheme.titleLarge),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,7 +242,7 @@ class _PersonScreenState extends State<PersonScreen> {
             notes: notes,
             personId: personId,
             before: [
-              Center(child: PersonAvatar(person, radius: 56)),
+              Center(child: PersonAvatar(person, radius: 56, showOpen: true)),
               const SizedBox(height: 12),
               Text(person.name,
                   textAlign: TextAlign.center,

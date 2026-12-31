@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show sqrt1_2;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -97,12 +98,15 @@ class ServingsStepper extends StatelessWidget {
 
 /// Bild einer Person, ohne Bild der Anfangsbuchstabe auf ihrer Farbe. Ein mit
 /// einem Kind verknüpftes Konto sieht aus wie das Kind. Ist es groß genug, steht
-/// unten rechts im Kreis das Alter, wenn der Geburtstag bekannt ist.
+/// unten rechts im Kreis das Alter, wenn der Geburtstag bekannt ist. Mit
+/// [showOpen] zeigt oben rechts ein grüner Kreis, dass sie die App offen hat.
 class PersonAvatar extends StatelessWidget {
-  const PersonAvatar(this.person, {super.key, this.radius = 20});
+  const PersonAvatar(this.person,
+      {super.key, this.radius = 20, this.showOpen = false});
 
   final Person person;
   final double radius;
+  final bool showOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -133,18 +137,46 @@ class PersonAvatar extends StatelessWidget {
       final born? when state.showAge && radius >= _minForAge => ageInMonths(born, today()),
       _ => -1,
     };
-    if (age < 0) return picture;
+    final open = showOpen && state.isOpenFor(shown);
+    if (age < 0 && !open) return picture;
+    final dot = radius * .3 + 6;
+    // Mitte des Kreises auf dem Rand des Bildes.
+    final inset = radius * (1 - sqrt1_2) - dot / 2;
     return Stack(
       clipBehavior: Clip.none,
       children: [
         picture,
-        Positioned(right: -2, bottom: -2, child: _Age(age, size: radius * .5 + 12)),
+        if (age >= 0)
+          Positioned(right: -2, bottom: -2, child: _Age(age, size: radius * .5 + 12)),
+        if (open) Positioned(right: inset, top: inset, child: _OpenDot(size: dot)),
       ],
     );
   }
 
   /// Auf kleineren Bildern wäre das Alter nicht zu lesen.
   static const _minForAge = 28;
+}
+
+/// Grüner Kreis: Die Person hat die App gerade offen.
+class _OpenDot extends StatelessWidget {
+  const _OpenDot({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Hat die App gerade offen',
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: const Color(0xFF2EAD4B),
+            border: Border.all(
+                color: Theme.of(context).colorScheme.surfaceContainerLow, width: 2),
+          ),
+        ),
+      );
 }
 
 /// Alter in einem Kreis: „5J“, bei Babys „7M“.

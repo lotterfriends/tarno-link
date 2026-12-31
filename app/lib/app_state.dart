@@ -60,7 +60,8 @@ class AppState extends ChangeNotifier {
   }) : _notifier = notifier ?? Notifier() {
     sync = SyncService(_repo.parts[Audience.family]!,
         onRemoteData: (next) => _onRemoteData(Audience.family, next),
-        networkChanges: networkChanges)
+        networkChanges: networkChanges,
+        tabs: openTabChannel('tarno-link-present'))
       ..addListener(_onSyncChanged);
     PrivateArea area(Audience a) => PrivateArea._(
         a,
@@ -132,6 +133,7 @@ class AppState extends ChangeNotifier {
 
   SyncAccount? _account;
   bool? _signedIn;
+  Set<String> _present = const {};
   bool? _backgroundSync;
   bool _addingMember = false;
   bool _movingAccent = false;
@@ -170,7 +172,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Hat [person] die App gerade offen? Bei einem Kind zählen die Konten, die
+  /// zu ihm gehören.
+  bool isOpenFor(Person person) => switch (person) {
+        Member() => sync.present.contains(person.id),
+        Child() =>
+          data.accountsOf(person.id).any((m) => sync.present.contains(m.id)),
+      };
+
+  /// Jemand hat die App hier vor sich.
+  void opened() => sync.setOpen(true);
+
   void pauseSync() {
+    sync.setOpen(false);
     sync.pause();
     for (final area in areas) {
       area.sync.pause();
@@ -187,6 +201,7 @@ class AppState extends ChangeNotifier {
   }
 
   void resumeSync() {
+    opened();
     sync.resume();
     for (final area in areas) {
       area.sync.resume();
@@ -408,7 +423,10 @@ class AppState extends ChangeNotifier {
 
   void _onSyncChanged() {
     // Den Verbindungsstatus zeigen nur die Einstellungen, die selbst zuhören.
-    if (_signedIn != sync.enabled || _account != sync.account) {
+    if (_signedIn != sync.enabled ||
+        _account != sync.account ||
+        !identical(_present, sync.present)) {
+      _present = sync.present;
       _signedIn = sync.enabled;
       _account = sync.account;
       notifyListeners();

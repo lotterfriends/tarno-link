@@ -14,6 +14,10 @@
  *                      accounts.ts). Hat eine Familie Mitglieder, muss vor HELLO
  *                      `{"op":"session","token":…}` stehen; auf die Antwort muss
  *                      der Client nicht warten.
+ *   0x07 PRESENCE      u8 offen (0 oder 1) – ob jemand die App gerade vor sich
+ *                      hat; ohne diese Nachricht gilt 0. Nur senden, wenn die
+ *                      Antwort auf `session` `"presence":true` enthält: Ältere
+ *                      Server trennen bei unbekannten Nachrichten.
  *
  * Server → Client
  *   0x81 CHANGES       varint n, n × { varint seq, key, varint len, data }
@@ -35,6 +39,9 @@
  *   0x87 AUTH_OK       proof[32] – Anmeldung angenommen; der Nachweis zeigt
  *                      dem Client, dass der Server den privaten Schlüssel hat.
  *   0x88 ACCOUNT_OK    JSON-Objekt (UTF-8), Antwort auf ACCOUNT in derselben Reihenfolge
+ *   0x8A PRESENT       JSON-Liste (UTF-8) der Konten, die die App offen haben. Geht
+ *                      nur an Verbindungen, die selbst offen gemeldet sind: gleich
+ *                      danach und bei jeder Änderung.
  *   0x8F ERROR         u8 code, UTF-8-Text
  *
  * Der Server kennt weder den Sync-Code noch die Schlüssel: `vault` und `key`
@@ -52,6 +59,7 @@ export const Op = {
   ping: 0x04,
   auth: 0x05,
   account: 0x06,
+  presence: 0x07,
   changes: 0x81,
   synced: 0x82,
   ack: 0x83,
@@ -62,6 +70,7 @@ export const Op = {
   accountOk: 0x88,
   /** Ein Besucher hat in einer Freigabe dieses Vaults etwas abgehakt; ohne Inhalt. */
   shareChecked: 0x89,
+  present: 0x8a,
   error: 0x8f,
 } as const;
 
@@ -119,6 +128,7 @@ export type ClientMessage =
   | { op: typeof Op.push; reqId: number; records: SyncRecord[] }
   | { op: typeof Op.deleteVault }
   | { op: typeof Op.ping }
+  | { op: typeof Op.presence; open: boolean }
   | { op: typeof Op.auth; ephPub: Buffer; mac: Buffer }
   | { op: typeof Op.account; request: Record<string, unknown> };
 
@@ -224,6 +234,9 @@ export function decodeClientMessage(buf: Buffer, limits: Limits): ClientMessage 
     case Op.ping:
       msg = { op };
       break;
+    case Op.presence:
+      msg = { op, open: r.u8() !== 0 };
+      break;
     case Op.auth:
       msg = { op, ephPub: Buffer.from(r.bytes(32)), mac: Buffer.from(r.bytes(32)) };
       break;
@@ -316,6 +329,10 @@ export function encodeAuthOk(proof: Uint8Array): Buffer {
 
 export const SHARE_CHECKED = Buffer.from([Op.shareChecked]);
 
+export function encodePresent(accounts: string[]): Buffer {
+  return Buffer.concat([Buffer.from([Op.present]), Buffer.from(JSON.stringify(accounts), 'utf8')]);
+}
+
 export function encodeAccountOk(response: Record<string, unknown>): Buffer {
   return Buffer.concat([Buffer.from([Op.accountOk]), Buffer.from(JSON.stringify(response), 'utf8')]);
 }
@@ -338,6 +355,10 @@ export function encodePush(reqId: number, records: SyncRecord[]): Buffer {
 
 export function encodeAuth(ephPub: Uint8Array, mac: Uint8Array): Buffer {
   return Buffer.concat([Buffer.from([Op.auth]), ephPub, mac]);
+}
+
+export function encodePresence(open: boolean): Buffer {
+  return Buffer.from([Op.presence, open ? 1 : 0]);
 }
 
 export function encodeAccount(request: Record<string, unknown>): Buffer {

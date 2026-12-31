@@ -838,7 +838,7 @@ export class Accounts {
       case 'session': {
         ctx.account = await this.store.bySession(sha256(bytes(req, 'token', 32)));
         if (!ctx.account) throw fail(ErrorCode.sessionInvalid, 'Bitte neu anmelden');
-        return { id: ctx.account.id, role: ctx.account.role };
+        return { id: ctx.account.id, role: ctx.account.role, presence: true };
       }
       case 'logout':
         await this.store.removeSession(sha256(bytes(req, 'token', 32)));

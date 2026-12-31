@@ -4,9 +4,11 @@
 //   SYNC_TEST_URL=http://127.0.0.1:18080 flutter test test/sync_integration_test.dart
 //
 // Ohne SYNC_TEST_URL wird er übersprungen.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -26,6 +28,7 @@ import 'package:tarno_link/sync/account_client.dart';
 import 'package:tarno_link/sync/sync_crypto.dart';
 import 'package:tarno_link/sync/sync_records.dart';
 import 'package:tarno_link/sync/sync_service.dart';
+import 'package:tarno_link/sync/tab_coordination.dart';
 import 'package:tarno_link/wall_time.dart';
 
 import 'memory_images.dart';
@@ -75,6 +78,42 @@ class FakeDevice {
     });
     sync.localChanged();
   }
+}
+
+/// Tabs eines Browsers: gemeinsame Nachrichten, einer hat die Verbindung.
+class FakeTabs {
+  final _all = <FakeTab>[];
+  Future<void> _lock = Future.value();
+
+  Future<void Function()> lock(String name) {
+    final before = _lock;
+    final released = Completer<void>();
+    _lock = released.future;
+    return before.then((_) => () {
+          if (!released.isCompleted) released.complete();
+        });
+  }
+}
+
+class FakeTab implements TabChannel {
+  FakeTab(this._tabs) {
+    _tabs._all.add(this);
+  }
+  final FakeTabs _tabs;
+  final _messages = StreamController<String>();
+
+  @override
+  Stream<String> get messages => _messages.stream;
+
+  @override
+  void send(String message) {
+    for (final t in _tabs._all) {
+      if (t != this) t._messages.add(message);
+    }
+  }
+
+  @override
+  void close() => _tabs._all.remove(this);
 }
 
 class FakeNotifier extends Notifier {
@@ -373,8 +412,25 @@ void main() {
     expect(a.state.data.parents.map((m) => m.name), ['Anna']);
     expect(b.state.can(Permission.manageFamily), isFalse);
 
+    // Wer die App offen hat, sehen nur alle, die sie auch offen haben.
+    final kid = a.state.data.child('k')!;
+    final anna = a.state.data.parents.single;
+    a.state.opened();
+    await waitFor(() => a.state.isOpenFor(anna), 'Anna sieht sich selbst');
+    expect(a.state.isOpenFor(kid), isFalse);
+    expect(b.state.sync.present, isEmpty);
+    b.state.opened();
+    await waitFor(() => a.state.isOpenFor(kid), 'Anna sieht Mia');
+    await waitFor(() => b.state.isOpenFor(anna), 'Mia sieht Anna');
+    b.state.pauseSync();
+    await waitFor(() => !a.state.isOpenFor(kid), 'Mia ist weg');
+    expect(b.state.sync.present, isEmpty);
+    b.state.resumeSync();
+    await waitFor(() => a.state.isOpenFor(kid), 'Mia ist zurück');
+
     // Fehlt das eigene Konto in den Daten, trägt es sich selbst ein.
     await b.state.accounts.logout();
+    await waitFor(() => !a.state.isOpenFor(kid), 'Mia ist abgemeldet');
     await a.state.delete(a.state.data.member(mia.id)!);
     await b.state.accounts.login(
         server: server, user: 'mia$suffix', password: 'noch ein passwort');
@@ -493,6 +549,47 @@ void main() {
     expect(a2.state.unlocked, isFalse);
     await a.state.accounts.remove(a.state.sync.account!.id);
     expect(a.state.data.lists, isEmpty);
+  }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
+
+  test('Mehrere Tabs: offen ist die App, solange jemand einen davon sieht',
+      () async {
+    final phone = await FakePhone.start();
+    await phone.state.accounts.register(
+        server: (url: url!, key: null),
+        user: 'tabs${DateTime.now().microsecondsSinceEpoch}',
+        password: 'langes passwort',
+        name: 'Anna');
+    phone.state.opened();
+    final account = phone.state.sync.account!;
+    final me = {account.id};
+    // Dasselbe Konto im Browser; das Telefon geht zu.
+    final storage = FakeStorage();
+    final tabs = FakeTabs();
+    SyncService tab() => SyncService(storage,
+        networkChanges: () => const Stream.empty(),
+        leaderLock: tabs.lock,
+        tabs: FakeTab(tabs));
+    final first = tab();
+    final second = tab();
+    addTearDown(second.dispose);
+    await first.enable(
+        url: url, code: phone.state.sync.code!, join: true, account: account);
+    await waitFor(() => first.status == SyncStatus.online, 'erster Tab online');
+    await second.start();
+    expect(second.status, SyncStatus.otherTab);
+    expect(first.present, isEmpty);
+
+    second.setOpen(true);
+    await waitFor(() => setEquals(second.present, me), 'über den ersten Tab');
+    second.setOpen(false);
+    await waitFor(() => first.present.isEmpty && second.present.isEmpty, 'zu');
+
+    // Schließt der Tab mit der Verbindung, übernimmt der andere.
+    second.setOpen(true);
+    await waitFor(() => setEquals(second.present, me), 'wieder offen');
+    first.dispose();
+    await waitFor(() => second.status == SyncStatus.online, 'übernommen');
+    await waitFor(() => setEquals(second.present, me), 'weiter offen');
   }, skip: url == null ? 'SYNC_TEST_URL nicht gesetzt' : false);
 
   test('Persönliche Listen: auf allen eigenen Geräten, bei niemandem sonst',

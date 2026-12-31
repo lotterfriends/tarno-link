@@ -10,6 +10,7 @@ class SyncOp {
   static const ping = 0x04;
   static const auth = 0x05;
   static const account = 0x06;
+  static const presence = 0x07;
   static const changes = 0x81;
   static const synced = 0x82;
   static const ack = 0x83;
@@ -19,6 +20,7 @@ class SyncOp {
   static const authOk = 0x87;
   static const accountOk = 0x88;
   static const shareChecked = 0x89;
+  static const present = 0x8a;
   static const error = 0x8f;
 }
 
@@ -108,6 +110,12 @@ class ShareCheckedMessage extends ServerMessage {
   const ShareCheckedMessage();
 }
 
+/// Konten, die die App gerade offen haben.
+class PresentMessage extends ServerMessage {
+  const PresentMessage(this.accounts);
+  final Set<String> accounts;
+}
+
 class VaultDeletedMessage extends ServerMessage {
   const VaultDeletedMessage();
 }
@@ -194,6 +202,9 @@ ServerMessage decodeServerMessage(Uint8List buf) {
       return const VaultDeletedMessage();
     case SyncOp.shareChecked:
       return const ShareCheckedMessage();
+    case SyncOp.present:
+      return PresentMessage(
+          (jsonDecode(utf8.decode(buf.sublist(r.pos))) as List).cast<String>().toSet());
     case SyncOp.challenge:
       return ChallengeMessage(r.bytes(32));
     case SyncOp.authOk:
@@ -262,5 +273,8 @@ Uint8List encodeAccount(Map<String, Object?> request) => (_Writer()
       ..u8(SyncOp.account)
       ..bytes(utf8.encode(jsonEncode(request))))
     .finish();
+
+Uint8List encodePresence(bool open) =>
+    Uint8List.fromList([SyncOp.presence, open ? 1 : 0]);
 
 final pingFrame = Uint8List.fromList([SyncOp.ping]);

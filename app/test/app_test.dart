@@ -2212,6 +2212,39 @@ void main() {
     expect((a.name, a.color, a.childRole), ('Mama', 1, true));
   });
 
+  testWidgets('Grüner Kreis am Bild, wenn jemand die App offen hat',
+      (tester) async {
+    init();
+    final now = today();
+    await state.update((d) => d
+      ..put(Child(
+          id: 'k', sort: 1, name: 'Mia', birthday: DateTime.utc(now.year - 5)))
+      ..put(const Child(id: 'b', sort: 2, name: 'Ben'))
+      ..put(const Member(id: 'a', sort: 1, name: 'Anna'))
+      ..put(const Member(
+          id: 'm', sort: 2, name: 'mia', childId: 'k', childRole: true)));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    final open = find.bySemanticsLabel(RegExp('Hat die App gerade offen'));
+    expect(open, findsNothing);
+
+    state.sync
+      ..present = {'m'}
+      ..clearNotice();
+    await tester.pumpAndSettle();
+    expect(open, findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.pumpAndSettle();
+    expect(open, findsOneWidget);
+
+    state.sync
+      ..present = const {}
+      ..clearNotice();
+    await tester.pumpAndSettle();
+    expect(open, findsNothing);
+  });
+
   testWidgets('Geburtstag: Alter am Bild, im Kalender, wieder entfernen',
       (tester) async {
     init();
