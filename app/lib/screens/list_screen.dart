@@ -22,6 +22,7 @@ import '../widgets/search_field.dart';
 import '../widgets/share_dialog.dart';
 import 'list_editors.dart';
 import 'page_images_screen.dart';
+import 'transfer_editors.dart';
 
 /// Märkte, die eine Angebotsliste zur Auswahl anbietet, bevor eigene
 /// eingetragen sind.
@@ -680,15 +681,27 @@ class _ListScreenState extends State<ListScreen> {
                             list: list,
                             onSaved: _onSaved)),
                   ),
-                  if (expired.isNotEmpty)
-                    PopupMenuButton<void>(
-                      itemBuilder: (_) => [
+                  PopupMenuButton<void>(
+                    tooltip: 'Mehr',
+                    itemBuilder: (_) => [
+                      if (expired.isNotEmpty)
                         PopupMenuItem(
                           onTap: () => _remove(expired),
                           child: const Text('Abgelaufene löschen'),
                         ),
-                      ],
-                    ),
+                      PopupMenuItem(
+                        onTap: () =>
+                            showEditor(context, ImportEditor(into: list.id)),
+                        child: const Text('Einträge importieren'),
+                      ),
+                      PopupMenuItem(
+                        onTap: () => showDialog<void>(
+                            context: context,
+                            builder: (_) => ExportDialog(list: list)),
+                        child: const Text('Liste exportieren'),
+                      ),
+                    ],
+                  ),
                   const SizedBox(width: 8),
                 ],
           bottom: ListHeader(

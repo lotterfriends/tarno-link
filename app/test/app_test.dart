@@ -1183,6 +1183,61 @@ void main() {
     expect(find.text('1 Bild'), findsOneWidget);
   });
 
+  testWidgets('Listen importieren und exportieren', (tester) async {
+    init();
+    await state.update(ListsScreen.addExamples);
+    final picker = FakePicker(
+        utf8.encode('🎒Schule\n\n  ❏ Hefte\n  ❏ Kleber ✭\n  ✔ Stifte\n'),
+        name: 'Data.txt');
+    FilePickerPlatform.instance = picker;
+    await start(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.text('Listen').last);
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Listen importieren'));
+    await tap(find.text('Datei wählen'));
+    expect(find.text('Erkannt: Microsoft To Do'), findsOneWidget);
+    expect(find.text('3 Einträge, 1 erledigt'), findsOneWidget);
+    await tap(find.text('Einkaufen').last);
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.text('3 Einträge importiert'), findsOneWidget);
+    final list = state.data.lists.last;
+    expect((list.name, list.icon, list.categoryId),
+        ('Schule', '🎒', 'einkaufen'));
+    expect(state.data.itemsOf(list.id).map((i) => (i.text, i.done, i.tag)),
+        [('Hefte', false, null), ('Kleber', false, 'Wichtig'),
+          ('Stifte', true, null)]);
+
+    await tap(find.text('Schule'));
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Liste exportieren'));
+    await tap(find.text('Speichern'));
+    expect(find.text('Datei gespeichert'), findsOneWidget);
+    final file = picker.saved.entries.single;
+    expect(file.key, 'Schule ${formatDay(today())}.json');
+    expect(utf8.decode(file.value), contains('"text": "Kleber"'));
+
+    // Eingefügter Text in die geöffnete Liste, dann doch nicht.
+    ScaffoldMessenger.of(tester.element(find.byType(Scaffold).last))
+        .removeCurrentSnackBar();
+    await tap(find.byTooltip('Mehr'));
+    await tap(find.text('Einträge importieren'));
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(find.textContaining('Bitte eine Datei wählen'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '- Lineal');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(FilledButton, 'Importieren'));
+    expect(state.data.itemsOf(list.id), hasLength(4));
+    await tap(find.text('Rückgängig'));
+    expect(state.data.itemsOf(list.id), hasLength(3));
+  });
+
   testWidgets('Ohne Konto erst die Anmeldung, Eingaben werden geprüft',
       (tester) async {
     init();

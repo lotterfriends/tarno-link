@@ -29,10 +29,46 @@ class BrokenImages extends MemoryImages {
       throw StateError('voll');
 }
 
-/// Dateiauswahl, die immer [bytes] liefert.
+/// Dateiauswahl, die immer [bytes] liefert und sich Gespeichertes merkt.
 class FakePicker extends FilePickerPlatform {
-  FakePicker(this.bytes);
+  FakePicker(this.bytes, {this.name = 'datei'});
   final Uint8List bytes;
+  final String name;
+  final saved = <String, Uint8List>{};
+
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async =>
+      _PickedFile(bytes, name);
+
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    saved[fileName] = bytes;
+    return Uri.file('/tmp/$fileName');
+  }
 
   @override
   Future<List<PlatformFile>> pickFiles({
@@ -48,12 +84,15 @@ class FakePicker extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async =>
-      [_PickedFile(bytes)];
+      [_PickedFile(bytes, name)];
 }
 
 final class _PickedFile extends PlatformFile {
-  _PickedFile(this._bytes);
+  _PickedFile(this._bytes, this.name);
   final Uint8List _bytes;
+
+  @override
+  final String name;
 
   @override
   Future<Uint8List> readAsBytes() async => _bytes;
