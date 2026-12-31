@@ -50,7 +50,7 @@ AppData fullData() => AppData()
       parentIds: const ['m2'],
       location: 'Halle',
       note: 'Schuhe',
-      repeat: Repeat.weekly,
+      repeat: ItemRepeat(RepeatUnit.week),
       repeatUntil: parseWall('2027-06-30'),
       skip: const ['2027-01-12'],
       by: 'm'))

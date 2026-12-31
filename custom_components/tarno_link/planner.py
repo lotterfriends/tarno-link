@@ -10,6 +10,7 @@ import secrets
 import time
 from collections.abc import Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from itertools import count, islice
 from typing import Any
 
 type Value = dict[str, Any]
@@ -20,8 +21,6 @@ BY = "home-assistant"
 
 # Längeres schlägt die App nicht vor (`PastItem.maxLength`).
 MAX_SUGGESTION = 100
-
-REPEATS = {"daily": 1, "weekly": 7, "biweekly": 14, "monthly": 31, "yearly": 366}
 
 ITEM_FIELDS = (
     *("id", "sort", "list", "text", "done", "doneBy", "guest", "doneAt", "due", "repeat", "pause", "next", "note"),
@@ -58,7 +57,7 @@ def readable(name: str, value: Any) -> bool:
         if "pause" in value:
             is_paused(value, date.min)
     if kind == "e":
-        span(value)
+        next(event_starts(value))
         if "until" in value:
             parse_day(value["until"])
     return True
@@ -108,6 +107,7 @@ def _in_month[T: Wall](value: T, months: int, day: int) -> T:
 
 
 UNITS = ("day", "week", "month", "year")
+MAX_EVERY = 99
 
 
 def _repeats(item: Value) -> bool:
@@ -115,8 +115,12 @@ def _repeats(item: Value) -> bool:
     return "repeat" in item and item["repeat"].get("unit") in UNITS
 
 
+def _every(repeat: Value) -> int:
+    return min(MAX_EVERY, max(1, int(repeat.get("every", 1))))
+
+
 def _after[T: Wall](repeat: Value, due: T) -> T:
-    every = min(99, max(1, int(repeat.get("every", 1))))
+    every = _every(repeat)
     match repeat["unit"]:
         case "day":
             return due + timedelta(days=every)
@@ -349,7 +353,7 @@ class Planner:
     def edit_event(self, event: Value, content: Value) -> None:
         """Ersetzt alles außer den Personen. Gelöschte Wiederholungen bleiben gelöscht."""
         kept = {field: event[field] for field in ("id", "sort", "children", "parents", "by") if field in event}
-        if "repeat" in content and "skip" in event:
+        if event_repeat(content) and "skip" in event:
             kept["skip"] = event["skip"]
         self._put("e", kept | content)
 
@@ -381,45 +385,78 @@ def span(event: Value) -> tuple[Wall, Wall]:
     return start, end
 
 
-def _nth[T: Wall](start: T, repeat: str, number: int) -> T:
-    if repeat in ("monthly", "yearly"):
-        return _in_month(start, number * (12 if repeat == "yearly" else 1), start.day)
-    return start + timedelta(days=REPEATS[repeat] * number)
+# Wiederholungen mit einem Namen in `repeat`; alle anderen stehen in `interval`.
+REPEATS: dict[str, Value] = {
+    "daily": {"unit": "day", "every": 1},
+    "weekly": {"unit": "week", "every": 1},
+    "biweekly": {"unit": "week", "every": 2},
+    "monthly": {"unit": "month", "every": 1},
+    "yearly": {"unit": "year", "every": 1},
+}
+REPEAT_FIELDS = ("repeat", "interval", "until")
+# So viele Tage dauert eine Einheit höchstens.
+UNIT_DAYS = {"day": 1, "week": 7, "month": 31, "year": 366}
+
+
+def event_repeat(event: Value) -> Value | None:
+    """Wiederholung mit `unit`, `every` und `days`. Eine aus einer neueren App-Version gilt wie dort als keine."""
+    if repeat := REPEATS.get(event.get("repeat", "")):
+        return repeat
+    interval = event.get("interval")
+    return interval if interval and interval.get("unit") in UNITS else None
+
+
+def event_starts(event: Value, first: date = date.min) -> Iterator[Wall]:
+    """Beginn jeder Wiederholung, ohne `until` und `skip`. Was weit vor `first` liegt, fehlt."""
+    start, _ = span(event)
+    if not (repeat := event_repeat(event)):
+        yield start
+        return
+    every, unit = _every(repeat), repeat["unit"]
+    days = sorted(set(repeat.get("days", ()))) if unit == "week" else []
+    skipped = max(0, (first - day_of(start)).days // (every * UNIT_DAYS[unit]) - 1)
+    # Der Beginn gehört immer dazu, auch an einem anderen Wochentag.
+    if not skipped:
+        yield start
+    for number in count(skipped):
+        step = number * every
+        if unit in ("month", "year"):
+            starts = [_in_month(start, step * (12 if unit == "year" else 1), start.day)]
+        elif len(days) > 1:
+            starts = [start + timedelta(days=7 * step + day - start.isoweekday()) for day in days]
+        else:
+            starts = [start + timedelta(days=step * UNIT_DAYS[unit])]
+        yield from (begin for begin in starts if begin > start)
 
 
 def occurrences(event: Value, first: date, last: date) -> Iterator[tuple[Wall, Wall]]:
     """Beginn und Ende jedes Vorkommens, das einen der Tage berührt."""
     start, end = span(event)
     length = end - start
-    # Eine Wiederholung aus einer neueren App-Version gilt wie dort als einmalig.
-    if (repeat := event.get("repeat")) not in REPEATS:
-        if day_of(start) <= last and day_of(end) >= first:
-            yield start, end
-        return
-    until = min(last, parse_day(event["until"])) if "until" in event else last
-    number = max(0, ((first - day_of(start)).days - length.days) // REPEATS[repeat] - 1)
-    while day_of(begin := _nth(start, repeat, number)) <= until:
-        if day_of(begin).isoformat() not in event.get("skip", ()) and day_of(begin + length) >= first:
+    until = min(last, parse_day(event["until"])) if event_repeat(event) and "until" in event else last
+    # Einen Tag mehr: Über Mitternacht zählt `length.days` ihn nicht mit.
+    for begin in event_starts(event, first - timedelta(days=length.days + 1)):
+        if day_of(begin) > until:
+            return
+        if event_repeat(event) and day_of(begin).isoformat() in event.get("skip", ()):
+            continue
+        if day_of(begin + length) >= first:
             yield begin, begin + length
-        number += 1
 
 
-FREQUENCIES = {
-    ("DAILY", 1): "daily",
-    ("WEEKLY", 1): "weekly",
-    ("WEEKLY", 2): "biweekly",
-    ("MONTHLY", 1): "monthly",
-    ("YEARLY", 1): "yearly",
-}
+FREQUENCIES = {"DAILY": "day", "WEEKLY": "week", "MONTHLY": "month", "YEARLY": "year"}
 WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
 def to_rule(event: Value) -> str | None:
     """Wiederholung als RRULE."""
-    if (repeat := event.get("repeat")) not in REPEATS:
+    if not (repeat := event_repeat(event)):
         return None
-    frequency, interval = next(key for key, value in FREQUENCIES.items() if value == repeat)
-    rule = f"FREQ={frequency}" + (f";INTERVAL={interval}" if interval > 1 else "")
+    rule = "FREQ=" + next(key for key, unit in FREQUENCIES.items() if unit == repeat["unit"])
+    if (every := _every(repeat)) > 1:
+        rule += f";INTERVAL={every}"
+    if repeat["unit"] == "week" and len(days := sorted(set(repeat.get("days", ())))) > 1:
+        rule += ";BYDAY=" + ",".join(WEEKDAYS[day - 1] for day in days)
     if "until" in event:
         rule += f";UNTIL={parse_day(event['until']):%Y%m%d}" + ("T235959" if "T" in event["start"] else "")
     return rule
@@ -436,27 +473,38 @@ def _last_day(until: str, start: Wall, zone: tzinfo) -> date:
 
 
 def from_rule(rule: str, start: Wall, zone: tzinfo) -> Value:
-    """Felder `repeat` und `until` zu einer RRULE. UnsupportedRule, wenn Tarno Link sie nicht abbilden kann.
+    """Felder `repeat` oder `interval` und `until` zu einer RRULE. UnsupportedRule, wenn Tarno Link sie nicht abbilden kann.
 
     `zone` ist die Zeitzone von `start`.
     """
     parts = dict(part.split("=", 1) for part in rule.upper().removeprefix("RRULE:").split(";") if part)
-    parts.pop("WKST", None)
-    frequency = parts.pop("FREQ")
+    week_start = parts.pop("WKST", "MO")
+    unit = FREQUENCIES.get(parts.pop("FREQ"))
+    repeat: Value = {"unit": unit, "every": int(parts.pop("INTERVAL", 1))}
+    # Ein einzelner Wochentag muss wie der Tag im Monat aus dem Beginn folgen.
+    if unit == "week" and "," in (weekdays := parts.get("BYDAY", "")):
+        del parts["BYDAY"]
+        days = {WEEKDAYS.index(day) + 1 for day in weekdays.split(",") if day in WEEKDAYS}
+        # Tarno Link zählt Wochen ab Montag. Der Beginn darf an einem anderen Wochentag liegen, wie in der App.
+        if repeat["every"] > 1 and week_start != "MO":
+            raise UnsupportedRule(rule)
+        if len(days) > 1:
+            repeat["days"] = sorted(days)
     # Was ohnehin aus dem Beginn folgt, darf dabeistehen.
     implied = {
-        "WEEKLY": {"BYDAY": WEEKDAYS[start.weekday()]},
-        "MONTHLY": {"BYMONTHDAY": str(start.day)},
-        "YEARLY": {"BYMONTHDAY": str(start.day), "BYMONTH": str(start.month)},
-    }.get(frequency, {})
+        "week": {"BYDAY": WEEKDAYS[start.weekday()]},
+        "month": {"BYMONTHDAY": str(start.day)},
+        "year": {"BYMONTHDAY": str(start.day), "BYMONTH": str(start.month)},
+    }.get(unit or "", {})
     parts = {key: value for key, value in parts.items() if implied.get(key) != value}
-    repeat = FREQUENCIES.get((frequency, int(parts.pop("INTERVAL", 1))))
-    until, count = parts.pop("UNTIL", None), parts.pop("COUNT", None)
-    if not repeat or parts:
+    until, number = parts.pop("UNTIL", None), parts.pop("COUNT", None)
+    if not unit or not 1 <= repeat["every"] <= MAX_EVERY or parts:
         raise UnsupportedRule(rule)
-    content: Value = {"repeat": repeat}
+    named = next((name for name, value in REPEATS.items() if value == repeat), None)
+    content: Value = {"repeat": named} if named else {"interval": repeat}
     if until:
         content["until"] = _last_day(until, start, zone).isoformat()
-    elif count:
-        content["until"] = day_of(_nth(start, repeat, int(count) - 1)).isoformat()
+    elif number:
+        event = {"start": format_wall(start), "end": format_wall(start)} | content
+        content["until"] = day_of(next(islice(event_starts(event), int(number) - 1, None))).isoformat()
     return content

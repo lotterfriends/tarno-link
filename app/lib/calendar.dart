@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'chores.dart';
 import 'models.dart';
 import 'wall_time.dart';
@@ -71,46 +69,19 @@ class CalendarEntry {
   bool isOn(DateTime day) => !firstDay.isAfter(day) && !lastDay.isBefore(day);
 }
 
-/// Die [n]-te Wiederholung des Beginns. Gibt es den Tag im Monat nicht
-/// (31., 29. Februar), gilt der letzte Tag des Monats.
-DateTime _nth(DateTime start, Repeat repeat, int n) {
-  switch (repeat) {
-    case Repeat.none:
-      return start;
-    case Repeat.daily:
-      return addDays(start, n);
-    case Repeat.weekly:
-      return addDays(start, 7 * n);
-    case Repeat.biweekly:
-      return addDays(start, 14 * n);
-    case Repeat.monthly:
-    case Repeat.yearly:
-      return inMonth(start,
-          start.month + (repeat == Repeat.yearly ? 12 * n : n), start.day);
-  }
-}
-
 /// Vorkommen von [e], die einen der Tage [from] bis [to] (einschließlich)
 /// berühren.
 Iterable<CalendarEntry> occurrences(
     CalendarEvent e, DateTime from, DateTime to) sync* {
   final length = e.end.difference(e.start);
-  if (e.repeat == Repeat.none) {
+  final repeat = e.repeat;
+  if (repeat == null) {
     final o = CalendarEntry.event(e, e.start, e.end);
     if (!o.firstDay.isAfter(to) && !o.lastDay.isBefore(from)) yield o;
     return;
   }
-  // Weit zurückliegende Wiederholungen überspringen (mit etwas Reserve).
-  final gap = from.difference(e.start).inDays - length.inDays;
-  final step = switch (e.repeat) {
-    Repeat.daily => 1,
-    Repeat.weekly => 7,
-    Repeat.biweekly => 14,
-    Repeat.monthly => 31,
-    Repeat.yearly || Repeat.none => 366,
-  };
-  for (var n = max(0, gap ~/ step - 1);; n++) {
-    final start = _nth(e.start, e.repeat, n);
+  for (final start
+      in repeat.startsOf(e.start, addDays(from, -length.inDays))) {
     final day = dayOf(start);
     if (day.isAfter(to)) return;
     if (e.repeatUntil != null && day.isAfter(e.repeatUntil!)) return;
@@ -126,10 +97,10 @@ CalendarEntry nearestOccurrence(CalendarEvent e, DateTime day) {
   final first = dayOf(e.start);
   final from = first.isAfter(day) ? first : day;
   final last = e.repeatUntil ?? first;
-  // Der 29. Februar kann acht Jahre auf sich warten lassen, Gelöschtes
-  // dazwischen kommt noch dazu.
-  return occurrences(e, day, addDays(from, 366 * 10)).firstOrNull ??
-      occurrences(e, addDays(last, -366 * 2), last).lastOrNull ??
+  // Mit Reserve für einzeln gelöschte Wiederholungen.
+  final gap = e.repeat?.maxDays ?? 0;
+  return occurrences(e, day, addDays(from, 366 + 10 * gap)).firstOrNull ??
+      occurrences(e, addDays(last, -366 - 2 * gap), last).lastOrNull ??
       CalendarEntry.event(e, e.start, e.end);
 }
 

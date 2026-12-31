@@ -123,18 +123,57 @@ def test_occurrences() -> None:
     assert found[0] == (datetime(2026, 12, 29, 22), datetime(2026, 12, 30, 2)) and len(found) == 2
 
 
+@pytest.mark.parametrize(
+    ("interval", "start", "last", "expected"),
+    [
+        ({"unit": "day", "every": 2}, "2027-01-01", "2027-01-06", ["01-01", "01-03", "01-05"]),
+        ({"unit": "week", "every": 5}, "2027-01-04", "2027-03-20", ["01-04", "02-08", "03-15"]),
+        ({"unit": "month", "every": 3}, "2027-01-31", "2027-08-01", ["01-31", "04-30", "07-31"]),
+        (
+            {"unit": "week", "every": 2, "days": [1, 3]},
+            *("2027-01-06", "2027-02-01"),
+            ["01-06", "01-18", "01-20", "02-01"],
+        ),
+        ({"unit": "week", "every": 1, "days": [1, 3]}, "2027-01-05", "2027-01-11", ["01-05", "01-06", "01-11"]),
+        ({"unit": "moon", "every": 1}, "2027-01-05", "2027-01-11", ["01-05"]),
+    ],
+)
+def test_custom_intervals(interval: dict, start: str, last: str, expected: list[str]) -> None:
+    """Eigene Abstände, wie in der App."""
+    event = {"id": "e", "title": "x", "start": start, "end": start, "interval": interval}
+    assert readable("e:e", event)
+    found = [begin for begin, _ in occurrences(event, date(2027, 1, 1), date.fromisoformat(last))]
+    assert [f"{begin:%m-%d}" for begin in found] == expected
+    # Weit nach dem Beginn fehlt nichts.
+    late = [begin for begin, _ in occurrences(event, date(2036, 1, 1), date(2037, 1, 1))]
+    every = [begin for begin, _ in occurrences(event, date(2027, 1, 1), date(2037, 1, 1))]
+    assert late == [begin for begin in every if begin >= date(2036, 1, 1)]
+
+
 def test_rules() -> None:
     """RRULE hin und zurück."""
     start = datetime(2026, 12, 30, 15)
-    for rule in ("FREQ=DAILY", "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270131T235959", "FREQ=YEARLY"):
+    for rule in (
+        *("FREQ=DAILY", "FREQ=WEEKLY;INTERVAL=2;UNTIL=20270131T235959", "FREQ=YEARLY"),
+        *("FREQ=DAILY;INTERVAL=2", "FREQ=WEEKLY;INTERVAL=5", "FREQ=MONTHLY;INTERVAL=3", "FREQ=WEEKLY;BYDAY=MO,WE"),
+    ):
         content = from_rule(rule, start, NOW.tzinfo)
         assert to_rule({"start": "2026-12-30T15:00"} | content) == rule
     assert from_rule("FREQ=WEEKLY;BYDAY=WE;COUNT=3", start, NOW.tzinfo) == {"repeat": "weekly", "until": "2027-01-13"}
+    content = from_rule("FREQ=WEEKLY;BYDAY=WE,MO;COUNT=4;WKST=SU", start, NOW.tzinfo)
+    assert content == {"interval": {"unit": "week", "every": 1, "days": [1, 3]}, "until": "2027-01-11"}
+    # Beginn an einem anderen Wochentag: Was die App so anlegt, muss sich auch ändern lassen.
+    assert from_rule("FREQ=WEEKLY;BYDAY=MO,TH", start, NOW.tzinfo) == {
+        "interval": {"unit": "week", "every": 1, "days": [1, 4]}
+    }
     # Ende in UTC: 00:30 Uhr am 31. gehört noch dazu, eine Stunde vorher nicht mehr.
     for hour, last in (("23", "2026-12-31"), ("22", "2026-12-30")):
         rule = f"FREQ=DAILY;UNTIL=20261230T{hour}3000Z"
         assert from_rule(rule, datetime(2026, 12, 1, 0, 30), NOW.tzinfo)["until"] == last
-    for rule in ("FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=DAILY;INTERVAL=2", "FREQ=MONTHLY;BYDAY=1MO"):
+    for rule in (
+        *("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=SU"),
+        *("FREQ=DAILY;INTERVAL=100", "FREQ=MONTHLY;BYDAY=1MO", "FREQ=HOURLY"),
+    ):
         with pytest.raises(UnsupportedRule):
             from_rule(rule, start, NOW.tzinfo)
 
