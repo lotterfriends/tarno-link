@@ -25,16 +25,17 @@ Future<Uint8List> notePdf(Note note,
     ]),
     pw.SizedBox(height: 12),
   ];
-  for (final line in parseNote(note.text)) {
+  for (final block in parseNote(note.text)) {
+    final NoteLine line;
+    switch (block) {
+      case NoteTable():
+        content.addAll(await _table(text, block));
+        continue;
+      case NoteLine():
+        line = block;
+    }
     final heading = line.type == NoteLineType.heading;
-    final parts = [
-      for (final s in line.spans)
-        PdfPart(s.text,
-            bold: heading || s.styles.contains(NoteStyle.bold),
-            italic: s.styles.contains(NoteStyle.italic),
-            strike: s.styles.contains(NoteStyle.strike),
-            link: s.link),
-    ];
+    final parts = _parts(line, bold: heading);
     if (line.plain.trim().isEmpty) {
       content.add(pw.SizedBox(height: 10));
     } else if (heading) {
@@ -53,4 +54,47 @@ Future<Uint8List> notePdf(Note note,
     }
   }
   return text.save(note.title.isEmpty ? 'Notiz' : note.title, content);
+}
+
+List<PdfPart> _parts(NoteLine line, {bool bold = false}) => [
+      for (final s in line.spans)
+        PdfPart(s.text,
+            bold: bold || s.styles.contains(NoteStyle.bold),
+            italic: s.styles.contains(NoteStyle.italic),
+            strike: s.styles.contains(NoteStyle.strike),
+            link: s.link),
+    ];
+
+Future<List<pw.Widget>> _table(PdfText text, NoteTable table) async {
+  final widgets = await text.table([
+    for (final (i, row) in table.rows.indexed)
+      [for (final cell in row) _parts(cell, bold: i == 0)],
+  ], [
+    for (final c in table.columns)
+      switch (c) {
+        NoteAlign.left => pw.TextAlign.left,
+        NoteAlign.center => pw.TextAlign.center,
+        NoteAlign.right => pw.TextAlign.right,
+      },
+  ]);
+  if (widgets != null) return widgets;
+  // Sie passt nicht auf die Seite: jede Zelle für sich, mit ihrer Überschrift.
+  final [head, ...rows] = table.rows;
+  return [
+    if (rows.isEmpty)
+      for (final h in head)
+        if (h.plain.isNotEmpty) await text.build(_parts(h, bold: true)),
+    for (final row in rows) ...[
+      for (final (i, cell) in row.indexed)
+        if (cell.plain.isNotEmpty)
+          await text.build([
+            if (head[i].plain.isNotEmpty) ...[
+              ..._parts(head[i], bold: true),
+              const PdfPart(': ', bold: true),
+            ],
+            ..._parts(cell),
+          ]),
+      pw.SizedBox(height: 8),
+    ],
+  ];
 }
