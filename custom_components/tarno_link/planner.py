@@ -485,8 +485,8 @@ def from_rule(rule: str, start: Wall, zone: tzinfo) -> Value:
     if unit == "week" and "," in (weekdays := parts.get("BYDAY", "")):
         del parts["BYDAY"]
         days = {WEEKDAYS.index(day) + 1 for day in weekdays.split(",") if day in WEEKDAYS}
-        # Tarno Link zählt Wochen ab Montag.
-        if start.isoweekday() not in days or (repeat["every"] > 1 and week_start != "MO"):
+        # Tarno Link zählt Wochen ab Montag. Der Beginn darf an einem anderen Wochentag liegen, wie in der App.
+        if repeat["every"] > 1 and week_start != "MO":
             raise UnsupportedRule(rule)
         if len(days) > 1:
             repeat["days"] = sorted(days)

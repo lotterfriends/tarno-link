@@ -162,12 +162,16 @@ def test_rules() -> None:
     assert from_rule("FREQ=WEEKLY;BYDAY=WE;COUNT=3", start, NOW.tzinfo) == {"repeat": "weekly", "until": "2027-01-13"}
     content = from_rule("FREQ=WEEKLY;BYDAY=WE,MO;COUNT=4;WKST=SU", start, NOW.tzinfo)
     assert content == {"interval": {"unit": "week", "every": 1, "days": [1, 3]}, "until": "2027-01-11"}
+    # Beginn an einem anderen Wochentag: Was die App so anlegt, muss sich auch ändern lassen.
+    assert from_rule("FREQ=WEEKLY;BYDAY=MO,TH", start, NOW.tzinfo) == {
+        "interval": {"unit": "week", "every": 1, "days": [1, 4]}
+    }
     # Ende in UTC: 00:30 Uhr am 31. gehört noch dazu, eine Stunde vorher nicht mehr.
     for hour, last in (("23", "2026-12-31"), ("22", "2026-12-30")):
         rule = f"FREQ=DAILY;UNTIL=20261230T{hour}3000Z"
         assert from_rule(rule, datetime(2026, 12, 1, 0, 30), NOW.tzinfo)["until"] == last
     for rule in (
-        *("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;BYDAY=MO,TH", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=SU"),
+        *("FREQ=WEEKLY;BYDAY=MO", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;WKST=SU"),
         *("FREQ=DAILY;INTERVAL=100", "FREQ=MONTHLY;BYDAY=1MO", "FREQ=HOURLY"),
     ):
         with pytest.raises(UnsupportedRule):

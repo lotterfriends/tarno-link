@@ -2033,6 +2033,45 @@ void main() {
     expect(find.text('Einschulung'), findsNothing);
   });
 
+  testWidgets('Seite einer Person: drei Termine, alle auf Wunsch',
+      (tester) async {
+    init();
+    CalendarEvent event(int days) => CalendarEvent(
+        id: 't$days',
+        sort: 1,
+        title: 'Termin $days',
+        start: addDays(today(), days),
+        end: addDays(today(), days),
+        allDay: true,
+        childIds: const ['k']);
+    await state.update((d) => d
+      ..put(const Child(id: 'k', sort: 1, name: 'Mia'))
+      ..put(event(1))
+      ..put(event(2))
+      ..put(event(3)));
+    await start(tester);
+    await tester.tap(find.text('Familie').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, 'Mia'));
+    await tester.pumpAndSettle();
+    expect(find.text('Termin 3'), findsOneWidget);
+    expect(find.textContaining('Alle in den nächsten'), findsNothing);
+
+    await state.update((d) => d
+      ..put(event(60))
+      ..put(event(61)));
+    await tester.pumpAndSettle();
+    expect(find.text('Termin 3'), findsOneWidget);
+    expect(find.text('Termin 60'), findsNothing);
+    await tester.tap(find.text('Alle in den nächsten 60 Tagen (4)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Termin 60'), findsOneWidget);
+    expect(find.text('Termin 61'), findsNothing);
+    await tester.tap(find.text('Weniger anzeigen'));
+    await tester.pumpAndSettle();
+    expect(find.text('Termin 60'), findsNothing);
+  });
+
   testWidgets('Rezept anlegen, einplanen, Zutaten auf die Einkaufsliste',
       (tester) async {
     init();
